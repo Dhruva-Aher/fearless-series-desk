@@ -18,23 +18,26 @@ const label: Record<PoolStressLevel, string> = {
 };
 
 const meaning: Record<PoolStressLevel, string> = {
-  main: "A C9 role regularly plays this champion.",
-  pocket: "Situational pick — confirm the player can play it.",
-  none: "Nobody is tagged for this champion in the demo pool.",
+  main: "Illustrative pool tag: Main (not live roster data).",
+  pocket: "Illustrative pool tag: Pocket (not live roster data).",
+  none: "No role is tagged for this champion in the illustrative pool.",
   unknown: "Champion is outside the illustrative pool.",
 };
 
 export function PoolStress({ plannedPicks }: { plannedPicks: string[] }) {
   return (
     <div className="space-y-3">
+      <p className="text-sm font-medium text-ink">
+        Pool tags are hand-made for illustration. They are not live roster data.
+      </p>
       <dl className="grid gap-2 text-sm sm:grid-cols-3">
         <div className="rounded-sm border border-[var(--line)] bg-white/80 px-3 py-2">
           <dt className="font-semibold text-ok">Main</dt>
-          <dd className="text-muted">Comfort pick for the role.</dd>
+          <dd className="text-muted">Tagged as a comfort pick.</dd>
         </div>
         <div className="rounded-sm border border-[var(--line)] bg-white/80 px-3 py-2">
           <dt className="font-semibold text-warn">Pocket</dt>
-          <dd className="text-muted">Playable, but not the default.</dd>
+          <dd className="text-muted">Tagged as situational.</dd>
         </div>
         <div className="rounded-sm border border-[var(--line)] bg-white/80 px-3 py-2">
           <dt className="font-semibold text-danger">No owner</dt>

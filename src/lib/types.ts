@@ -88,6 +88,8 @@ export interface SeriesState {
   patch: string;
   /** Champions picked in completed/current games — unavailable for rest of series */
   spentChampions: string[];
+  /** Games whose picks have been locked into spentChampions. */
+  lockedGames?: GamePlan["gameIndex"][];
   games: GamePlan[];
   activeGameIndex: 1 | 2 | 3 | 4 | 5;
 }

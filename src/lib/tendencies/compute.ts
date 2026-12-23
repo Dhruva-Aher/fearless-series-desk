@@ -11,6 +11,16 @@ function rate(count: number, sampleSize: number): number {
   return count / sampleSize;
 }
 
+/** Whose drafting to summarise: the opponent's (default) or Cloud9's own. */
+export type ScoutSide = "opponent" | "us";
+
+type Field = (d: HistoricalDraft) => string[];
+
+const SIDE_FIELDS: Record<ScoutSide, { bans: Field; picks: Field; facingBans: Field }> = {
+  opponent: { bans: (d) => d.opponentBans, picks: (d) => d.opponentPicks, facingBans: (d) => d.ourBans },
+  us: { bans: (d) => d.ourBans, picks: (d) => d.ourPicks, facingBans: (d) => d.opponentBans },
+};
+
 function buildStat(
   championId: string,
   drafts: HistoricalDraft[],
@@ -60,11 +70,12 @@ function topFrom(
 }
 
 /**
- * When we ban one of their priority picks, what do they actually play?
- * sampleSize = drafts where that champion was on our ban list.
+ * When one of a side's priority picks is banned by the other side, what does it
+ * actually play? sampleSize = drafts where that champion was banned against it.
  */
-function answerTransitions(drafts: HistoricalDraft[]) {
-  const priorityIds = topFrom(drafts, (d) => d.opponentPicks, 8).map(
+function answerTransitions(drafts: HistoricalDraft[], side: ScoutSide) {
+  const { picks, facingBans } = SIDE_FIELDS[side];
+  const priorityIds = topFrom(drafts, picks, 8).map(
     (s) => s.championId,
   );
   const rows: Array<{
@@ -77,11 +88,11 @@ function answerTransitions(drafts: HistoricalDraft[]) {
 
   for (const bannedChampionId of priorityIds) {
     const bannedDrafts = drafts.filter((d) =>
-      d.ourBans.includes(bannedChampionId),
+      facingBans(d).includes(bannedChampionId),
     );
     if (bannedDrafts.length < 2) continue;
 
-    const answers = topFrom(bannedDrafts, (d) => d.opponentPicks, 3).filter(
+    const answers = topFrom(bannedDrafts, picks, 3).filter(
       (s) => s.championId !== bannedChampionId && s.count >= 2,
     );
     for (const answer of answers) {
@@ -103,7 +114,7 @@ function answerTransitions(drafts: HistoricalDraft[]) {
     .slice(0, 8);
 }
 
-function gameIndexShiftNotes(drafts: HistoricalDraft[]): string[] {
+function gameIndexShiftNotes(drafts: HistoricalDraft[], picks: Field): string[] {
   const notes: string[] = [];
   const g1 = drafts.filter((d) => d.seriesGameIndex === 1);
   const later = drafts.filter((d) => d.seriesGameIndex >= 3);
@@ -115,8 +126,8 @@ function gameIndexShiftNotes(drafts: HistoricalDraft[]): string[] {
     return notes;
   }
 
-  const g1Picks = topFrom(g1, (d) => d.opponentPicks, 8);
-  const laterPicks = topFrom(later, (d) => d.opponentPicks, 8);
+  const g1Picks = topFrom(g1, picks, 8);
+  const laterPicks = topFrom(later, picks, 8);
 
   const g1Top = g1Picks[0];
   if (g1Top) {
@@ -150,20 +161,18 @@ export function computeTendencyPack(
   opponentId: string,
   patchFilter: string | "all" = "all",
   source: HistoricalDraft[] = HISTORICAL_DRAFTS,
+  side: ScoutSide = "opponent",
 ): TendencyPack {
+  const { bans, picks } = SIDE_FIELDS[side];
   let drafts = source.filter((d) => d.opponentId === opponentId);
   if (patchFilter !== "all") {
     drafts = drafts.filter((d) => d.patch === patchFilter);
   }
 
   const dates = drafts.map((d) => d.date).sort();
-  const topBans = topFrom(drafts, (d) => d.opponentBans, 8);
-  // Blind priority heuristic: first two opponent picks as "priority / blind-capable"
-  const blindPriorities = topFrom(
-    drafts,
-    (d) => d.opponentPicks.slice(0, 2),
-    6,
-  );
+  const topBans = topFrom(drafts, bans, 8);
+  // Blind priority heuristic: the side's first two picks as "priority / blind-capable"
+  const blindPriorities = topFrom(drafts, (d) => picks(d).slice(0, 2), 6);
 
   return {
     opponentId,
@@ -174,10 +183,10 @@ export function computeTendencyPack(
       to: dates[dates.length - 1] ?? "",
     },
     topBans,
-    topPicks: topFrom(drafts, (d) => d.opponentPicks, 8),
+    topPicks: topFrom(drafts, picks, 8),
     blindPriorities,
-    answersAfterBan: answerTransitions(drafts),
-    gameIndexShiftNotes: gameIndexShiftNotes(drafts),
+    answersAfterBan: answerTransitions(drafts, side),
+    gameIndexShiftNotes: gameIndexShiftNotes(drafts, picks),
   };
 }
 

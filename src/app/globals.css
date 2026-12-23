@@ -160,6 +160,8 @@ summary {
   }
 
   .one-pager {
+    /* Keep the series sheet on one page. */
+    zoom: 0.75;
     box-shadow: none !important;
     border: none !important;
     margin: 0 !important;

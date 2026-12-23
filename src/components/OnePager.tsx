@@ -3,17 +3,37 @@
 import { championName } from "@/lib/data/champions";
 import { poolDepthForChampion } from "@/lib/data/c9-pool";
 import { getOpponent } from "@/lib/data/opponents";
-import type { SeriesState, TendencyPack } from "@/lib/types";
+import { confidenceFor } from "@/lib/insights/confidence";
+import { buildSelfScout } from "@/lib/insights/selfScout";
+import { buildWinImpact } from "@/lib/insights/winImpact";
+import type { HistoricalDraft, SeriesState, TendencyPack, TendencyStat } from "@/lib/types";
 import { pct } from "@/lib/format";
+
+function statLine(rows: TendencyStat[]): string {
+  if (rows.length === 0) return "nothing repeated yet";
+  return rows
+    .slice(0, 4)
+    .map(
+      (r) =>
+        `${championName(r.championId)} ${r.count}/${r.sampleSize}${
+          confidenceFor(r.count, r.sampleSize) === "low" ? " (low)" : ""
+        }`,
+    )
+    .join(", ");
+}
 
 export function OnePager({
   state,
   pack,
+  drafts,
 }: {
   state: SeriesState;
   pack: TendencyPack;
+  drafts: HistoricalDraft[];
 }) {
   const opponent = getOpponent(state.opponentId);
+  const impact = buildWinImpact(drafts);
+  const scout = buildSelfScout(pack.opponentId, pack.patchFilter, drafts);
 
   return (
     <section
@@ -47,7 +67,7 @@ export function OnePager({
         </button>
       </div>
 
-      <div className="mt-4 grid gap-6 md:grid-cols-2">
+      <div className="mt-4 grid gap-6 md:grid-cols-2 print:mt-2 print:grid-cols-2 print:gap-4">
         <div>
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
             They often ban
@@ -88,9 +108,76 @@ export function OnePager({
         </div>
       </div>
 
-      <div className="mt-6 space-y-4">
+      <div className="mt-6 border-t border-[var(--line)] pt-3 print:mt-2 print:pt-1">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
+          Draft calls (past counts, not predictions)
+        </h3>
+        {impact.rows.length === 0 ? (
+          <p className="mt-1 text-sm text-muted">
+            Not enough data yet ({impact.draftCount} drafts).
+          </p>
+        ) : (
+          <ul className="mt-1 space-y-1 text-sm">
+            {impact.rows.map((row) => (
+              <li key={row.id} className={row.lowConfidence ? "text-muted" : undefined}>
+                {row.lowConfidence ? <span className="italic">Low confidence: </span> : null}
+                <span className="font-semibold">{row.title}.</span> {row.detail}{" "}
+                <span className="text-muted">
+                  [{row.count}/{row.sampleSize} {row.basis}]
+                </span>
+                {row.caveat ? <span className="text-muted"> {row.caveat}</span> : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="mt-4 border-t border-[var(--line)] pt-3 print:mt-2 print:pt-1">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
+          C9 self-scout: our patterns against this opponent only ({scout.draftCount} drafts)
+        </h3>
+        {scout.bans.length + scout.picks.length === 0 ? (
+          <p className="mt-1 text-sm text-muted">Not enough data yet.</p>
+        ) : (
+          <div className="mt-1 space-y-1 text-sm">
+            {scout.lowConfidence ? <p className="italic">Low confidence: small sample.</p> : null}
+            <p>
+              <span className="text-muted">We often ban: </span>
+              {statLine(scout.bans)}
+            </p>
+            <p>
+              <span className="text-muted">We often pick: </span>
+              {statLine(scout.picks)}
+            </p>
+            <p>
+              <span className="text-muted">We pick early: </span>
+              {statLine(scout.earlyPicks)}
+            </p>
+            <p>
+              <span className="text-muted">More in Game 3+ than Game 1: </span>
+              {scout.shifts === null
+                ? `not enough data (${scout.game1Count} Game 1, ${scout.laterCount} Game 3+ drafts)`
+                : scout.shifts.length === 0
+                  ? `no repeated rise (${scout.game1Count} Game 1, ${scout.laterCount} Game 3+ drafts)`
+                  : scout.shifts
+                      .map(
+                        (s) =>
+                          `${championName(s.championId)} ${s.game1.count}/${s.game1.sampleSize} → ${s.later.count}/${s.later.sampleSize}${
+                            s.lowConfidence ? " (low)" : ""
+                          }`,
+                      )
+                      .join(", ")}
+            </p>
+          </div>
+        )}
+      </div>
+
+      <div className="mt-6 space-y-4 print:mt-2 print:grid print:grid-cols-3 print:gap-x-4 print:gap-y-1 print:space-y-0">
+        <p className="text-sm text-muted print:col-span-3">
+          [main], [pocket] and [none] are illustrative pool tags, not live roster data.
+        </p>
         {state.games.map((g) => (
-          <div key={g.gameIndex} className="border-t border-[var(--line)] pt-3">
+          <div key={g.gameIndex} className="border-t border-[var(--line)] pt-3 print:pt-1">
             <h3 className="font-[family-name:var(--font-display)] text-lg font-bold">
               Game {g.gameIndex}
             </h3>
@@ -136,7 +223,7 @@ export function OnePager({
         ))}
       </div>
 
-      <div className="mt-6 border-t border-[var(--line)] pt-3">
+      <div className="mt-6 border-t border-[var(--line)] pt-3 print:mt-2 print:pt-1">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
           Spent watchlist
         </h3>
@@ -147,7 +234,7 @@ export function OnePager({
         </p>
       </div>
 
-      <div className="mt-4">
+      <div className="mt-4 print:mt-2">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
           Fearless shift notes
         </h3>

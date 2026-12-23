@@ -9,8 +9,10 @@ import { computeTendencyPack, listPatches } from "@/lib/tendencies/compute";
 import type { HistoricalDraft, SeriesFormat, SeriesState } from "@/lib/types";
 import { OnePager } from "./OnePager";
 import { PoolStress } from "./PoolStress";
+import { SelfScoutPanel } from "./SelfScoutPanel";
 import { SeriesTree } from "./SeriesTree";
 import { TendencyPanel } from "./TendencyPanel";
+import { WinImpactPanel } from "./WinImpactPanel";
 
 function seedDrafts(opponentId: string): HistoricalDraft[] {
   return HISTORICAL_DRAFTS.filter((d) => d.opponentId === opponentId);
@@ -91,6 +93,15 @@ export function SeriesDesk() {
     [opponentId, patch, drafts],
   );
 
+  // Same opponent and patch window that the tendency pack uses.
+  const scopedDrafts = useMemo(
+    () =>
+      drafts.filter(
+        (d) => d.opponentId === opponentId && (patch === "all" || d.patch === patch),
+      ),
+    [drafts, opponentId, patch],
+  );
+
   const active = state.games.find((g) => g.gameIndex === state.activeGameIndex)!;
   const opponentName =
     OPPONENTS.find((o) => o.id === opponentId)?.name ?? opponentId;
@@ -168,7 +179,7 @@ export function SeriesDesk() {
             <p role="status" aria-live="polite" aria-atomic="true">
               {loadingScout ? "Loading opponent drafts…" : provenance}
             </p>
-            <p className="mt-1 text-xs">Category 2 · JetBrains / WebStorm · Air · Junie</p>
+            <p className="mt-1 text-xs">Category 2</p>
           </div>
         </div>
 
@@ -186,8 +197,8 @@ export function SeriesDesk() {
               is unavailable later. Bans do not spend champions.
             </li>
             <li>
-              Check C9 pool tags: Main is a comfort pick, Pocket is situational, No
-              owner is a red flag.
+              Check the pool tags (illustrative, not live roster data): Main is a
+              comfort pick, Pocket is situational, No owner is a red flag.
             </li>
             <li>Print the one-pager for the series meeting.</li>
           </ol>
@@ -314,6 +325,16 @@ export function SeriesDesk() {
           <TendencyPanel pack={pack} loading={loadingScout} />
         </div>
 
+        <WinImpactPanel drafts={scopedDrafts} opponentName={opponentName} loading={loadingScout} />
+
+        <SelfScoutPanel
+          opponentId={opponentId}
+          opponentName={opponentName}
+          patch={patch}
+          drafts={scopedDrafts}
+          loading={loadingScout}
+        />
+
         <SeriesTree state={state} onChange={setState} />
 
         <section
@@ -341,7 +362,7 @@ export function SeriesDesk() {
       </main>
 
       <div className="mt-12">
-        <OnePager state={state} pack={pack} />
+        <OnePager state={state} pack={pack} drafts={scopedDrafts} />
       </div>
     </div>
   );

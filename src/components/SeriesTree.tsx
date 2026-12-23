@@ -5,10 +5,10 @@ import { CHAMPIONS, championName, allChampionIds } from "@/lib/data/champions";
 import {
   availableChampionIds,
   isChampionAvailable,
-  lockGamePicks,
   poolStressForPlan,
   updateGamePlan,
 } from "@/lib/fearless/engine";
+import { isGameLocked, lockGame, spentForGame } from "@/lib/fearless/locks";
 import type { SeriesState } from "@/lib/types";
 
 const ROLE_ORDER = ["top", "jungle", "mid", "bot", "support"] as const;
@@ -28,9 +28,11 @@ export function SeriesTree({
   onChange: (next: SeriesState) => void;
 }) {
   const active = state.games.find((g) => g.gameIndex === state.activeGameIndex)!;
+  const locked = isGameLocked(state, active.gameIndex);
+  const spentBefore = spentForGame(state, active.gameIndex);
   const collisions = [
-    ...poolStressForPlan(active.plannedPicks, state.spentChampions),
-    ...poolStressForPlan(active.opponentPicks, state.spentChampions),
+    ...poolStressForPlan(active.plannedPicks, spentBefore),
+    ...poolStressForPlan(active.opponentPicks, spentBefore),
   ];
   const remaining = availableChampionIds(allChampionIds(), state.spentChampions);
   const [lockError, setLockError] = useState<string | null>(null);
@@ -56,14 +58,7 @@ export function SeriesTree({
   function lockAndAdvance() {
     try {
       setLockError(null);
-      onChange(
-        lockGamePicks(
-          state,
-          active.gameIndex,
-          active.plannedPicks,
-          active.opponentPicks,
-        ),
-      );
+      onChange(lockGame(state, active.gameIndex));
     } catch (err) {
       setLockError(err instanceof Error ? err.message : "Fearless lock failed");
     }
@@ -154,18 +149,20 @@ export function SeriesTree({
           title={`Game ${active.gameIndex} C9 picks`}
           meaning="These picks spend for both teams after lock. Max 5."
           selected={active.plannedPicks}
-          spent={state.spentChampions}
+          spent={spentBefore}
           blockedBy={active.opponentPicks}
           allowSpent={false}
+          readOnly={locked}
           onToggle={(id) => toggleList("plannedPicks", id, 5)}
         />
         <ChampionPicker
           title={`Game ${active.gameIndex} opponent picks`}
           meaning="Their expected picks. Also spent after lock. Max 5."
           selected={active.opponentPicks}
-          spent={state.spentChampions}
+          spent={spentBefore}
           blockedBy={active.plannedPicks}
           allowSpent={false}
+          readOnly={locked}
           onToggle={(id) => toggleList("opponentPicks", id, 5)}
         />
       </div>
@@ -216,14 +213,17 @@ export function SeriesTree({
         <button
           type="button"
           onClick={lockAndAdvance}
-          disabled={active.plannedPicks.length === 0}
+          disabled={locked || active.plannedPicks.length === 0}
           className="touch-target rounded-sm bg-cyan px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:bg-cyan-deep hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
         >
-          Lock Game {active.gameIndex} picks and advance
+          {locked
+            ? `Game ${active.gameIndex} is locked`
+            : `Lock Game ${active.gameIndex} picks and advance`}
         </button>
         <p className="text-sm text-muted">
-          Spends C9 picks and their picks for the rest of the series. Disabled until
-          at least one C9 pick is selected.
+          {locked
+            ? "These picks are spent for the rest of the series."
+            : "Spends C9 picks and their picks for the rest of the series. Disabled until at least one C9 pick is selected."}
         </p>
       </div>
     </section>
@@ -341,6 +341,7 @@ function ChampionPicker({
   spent,
   blockedBy,
   allowSpent,
+  readOnly = false,
   onToggle,
 }: {
   title: string;
@@ -349,6 +350,7 @@ function ChampionPicker({
   spent: string[];
   blockedBy: string[];
   allowSpent: boolean;
+  readOnly?: boolean;
   onToggle: (id: string) => void;
 }) {
   return (
@@ -368,7 +370,8 @@ function ChampionPicker({
                 {champs.map((c) => {
                   const spentOut = !allowSpent && !isChampionAvailable(c.id, spent);
                   const taken = blockedBy.includes(c.id);
-                  const disabled = spentOut || taken;
+                  const unavailable = spentOut || taken;
+                  const disabled = readOnly || unavailable;
                   const isOn = selected.includes(c.id);
                   const reason = spentOut
                     ? "spent"
@@ -376,7 +379,9 @@ function ChampionPicker({
                       ? "already chosen on the other side"
                       : isOn
                         ? "selected"
-                        : "available";
+                        : readOnly
+                          ? "game locked"
+                          : "available";
                   return (
                     <button
                       key={c.id}
@@ -386,11 +391,13 @@ function ChampionPicker({
                       aria-label={`${c.name}, ${reason}`}
                       onClick={() => onToggle(c.id)}
                       className={`touch-target rounded-sm px-3 py-2 text-sm font-medium transition-colors ${
-                        disabled
+                        unavailable
                           ? "cursor-not-allowed bg-ink/5 text-muted line-through opacity-60"
                           : isOn
                             ? "bg-ink text-white"
-                            : "bg-paper text-ink hover:bg-cyan/20"
+                            : readOnly
+                              ? "cursor-not-allowed bg-paper text-muted opacity-60"
+                              : "bg-paper text-ink hover:bg-cyan/20"
                       }`}
                     >
                       {c.name}

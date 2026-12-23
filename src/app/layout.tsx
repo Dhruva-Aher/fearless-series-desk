@@ -31,8 +31,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className={`${syne.variable} ${ibmPlex.variable} antialiased`}>
+    // Font variables must sit on <html>: globals.css reads them at :root.
+    <html lang="en" className={`${syne.variable} ${ibmPlex.variable}`}>
+      <body className="antialiased">
         <a className="skip-link no-print" href="#main-content">
           Skip to main content
         </a>
