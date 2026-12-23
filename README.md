@@ -1,0 +1,56 @@
+# Fearless Series Desk
+
+**Cloud9 × JetBrains — Sky's The Limit Hackathon 2026 · Category 2 (LoL)**
+
+Modular Fearless draft organizer for Cloud9 LoL coaching: opponent pick/ban tendencies with sample sizes, G1–G5 series tree, C9 pool stress, and a printable series one-pager.
+
+## Quick start
+
+```bash
+npm install
+# Official GRID files stay outside this repo. Clone once:
+git clone --filter=blob:none --sparse https://github.com/cloud9esports/stl-hackathon-2026-grid-starter.git ../stl-hackathon-2026-grid-starter
+git -C ../stl-hackathon-2026-grid-starter sparse-checkout set meta lol
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000), then click **Load demo: C9 vs FLY series plan**.
+
+The desk reads local GRID LoL event files when that folder exists. Do not copy `.zst`, `.jsonl`, or extracted GRID tables into this repository.
+
+```bash
+npm test      # Fearless engine + tendency tests
+npm run build # production build
+```
+
+## Features
+
+- **Opponent tendencies** — priority bans/picks, blind/early priorities, ban→answer transitions, Fearless G3+ shift notes; every rate shows `count/sampleSize`
+- **Fearless series tree** — plan bans/picks per game; locking spends **both sides' picks** for the rest of the series (bans do not spend)
+- **C9 pool stress** — main / pocket / none tags flag unplayable plans
+- **Series one-pager** — print/export for Discord or paper
+- **GRID drafts** — official local event files first, live `GRID_API_KEY` second, seeded offline drafts if neither is available
+
+## JetBrains tools used
+
+| Tool | Role |
+|------|------|
+| **WebStorm / IntelliJ** | Primary IDE, TypeScript inspections, run configs, debugger |
+| **JetBrains Air** | Parallel agents for Fearless engine + tendency ETL + UI |
+| **Junie** | Unit tests, refactors, methodology/docs polish |
+| **DataGrip** (optional) | Inspect local SQLite/Postgres if you wire live GRID tables |
+
+Committed evidence folders: `.idea/`, `.junie/`, `.air/`.
+
+## Docs
+
+- [Methodology](docs/METHODOLOGY.md) — approach & Fearless assumptions
+- [AI workflow story](docs/AI_WORKFLOW_STORY.md) — bonus prize write-up
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
+## Disclaimer
+
+Champion/team names are used for esports coaching analysis context. This is an unofficial fan/hackathon tool, not affiliated with Riot Games beyond permitted hackathon use of official GRID data when connected. Seeded demo data is illustrative.
