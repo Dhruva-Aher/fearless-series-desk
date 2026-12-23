@@ -5,6 +5,7 @@ import { poolDepthForChampion } from "@/lib/data/c9-pool";
 import { getOpponent } from "@/lib/data/opponents";
 import { confidenceFor } from "@/lib/insights/confidence";
 import { buildSelfScout } from "@/lib/insights/selfScout";
+import { buildTendencyShifts } from "@/lib/insights/tendencyShifts";
 import { buildWinImpact } from "@/lib/insights/winImpact";
 import type { HistoricalDraft, SeriesState, TendencyPack, TendencyStat } from "@/lib/types";
 import { pct } from "@/lib/format";
@@ -16,7 +17,7 @@ function statLine(rows: TendencyStat[]): string {
     .map(
       (r) =>
         `${championName(r.championId)} ${r.count}/${r.sampleSize}${
-          confidenceFor(r.count, r.sampleSize) === "low" ? " (low)" : ""
+          confidenceFor(r.count, r.sampleSize) === "low" ? " (Low confidence)" : ""
         }`,
     )
     .join(", ");
@@ -34,6 +35,13 @@ export function OnePager({
   const opponent = getOpponent(state.opponentId);
   const impact = buildWinImpact(drafts);
   const scout = buildSelfScout(pack.opponentId, pack.patchFilter, drafts);
+  const topBans = pack.topBans
+    .filter((row) => confidenceFor(row.count, row.sampleSize) !== "hidden")
+    .slice(0, 5);
+  const blindPriorities = pack.blindPriorities
+    .filter((row) => confidenceFor(row.count, row.sampleSize) !== "hidden")
+    .slice(0, 4);
+  const opponentShifts = buildTendencyShifts(pack.topPicks);
 
   return (
     <section
@@ -72,18 +80,26 @@ export function OnePager({
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
             They often ban
           </h3>
-          {pack.topBans.length === 0 ? (
-            <p className="mt-2 text-sm text-muted">No ban sample yet.</p>
+          {topBans.length === 0 ? (
+            <p className="mt-2 text-sm text-muted">
+              {pack.topBans.length === 0 ? "No ban sample yet." : "No repeated ban sample yet."}
+            </p>
           ) : (
             <ol className="mt-2 space-y-1 text-sm">
-              {pack.topBans.slice(0, 5).map((row) => (
-                <li key={row.championId}>
-                  {championName(row.championId)}{" "}
-                  <span className="text-muted">
-                    ({pct(row.rate)}, n={row.sampleSize})
-                  </span>
-                </li>
-              ))}
+              {topBans.map((row) => {
+                const low = confidenceFor(row.count, row.sampleSize) === "low";
+                return (
+                  <li key={row.championId}>
+                    {championName(row.championId)}{" "}
+                    <span className="text-muted">
+                      ({row.count}/{row.sampleSize}, {pct(row.rate)})
+                    </span>
+                    {low ? (
+                      <span className="ml-1 font-semibold text-warn">Low confidence</span>
+                    ) : null}
+                  </li>
+                );
+              })}
             </ol>
           )}
         </div>
@@ -91,18 +107,28 @@ export function OnePager({
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
             Expected answers / blinds
           </h3>
-          {pack.blindPriorities.length === 0 ? (
-            <p className="mt-2 text-sm text-muted">No early-pick sample yet.</p>
+          {blindPriorities.length === 0 ? (
+            <p className="mt-2 text-sm text-muted">
+              {pack.blindPriorities.length === 0
+                ? "No early-pick sample yet."
+                : "No repeated early-pick sample yet."}
+            </p>
           ) : (
             <ul className="mt-2 space-y-1 text-sm">
-              {pack.blindPriorities.slice(0, 4).map((row) => (
-                <li key={row.championId}>
-                  {championName(row.championId)}{" "}
-                  <span className="text-muted">
-                    blind/early {pct(row.rate)} (n={row.sampleSize})
-                  </span>
-                </li>
-              ))}
+              {blindPriorities.map((row) => {
+                const low = confidenceFor(row.count, row.sampleSize) === "low";
+                return (
+                  <li key={row.championId}>
+                    {championName(row.championId)}{" "}
+                    <span className="text-muted">
+                      blind/early {row.count}/{row.sampleSize} · {pct(row.rate)}
+                    </span>
+                    {low ? (
+                      <span className="ml-1 font-semibold text-warn">Low confidence</span>
+                    ) : null}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
@@ -236,13 +262,29 @@ export function OnePager({
 
       <div className="mt-4 print:mt-2">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
-          Fearless shift notes
+          Fearless later-game shifts
         </h3>
-        <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
-          {pack.gameIndexShiftNotes.map((n) => (
-            <li key={n}>{n}</li>
-          ))}
-        </ul>
+        {opponentShifts.length === 0 ? (
+          <p className="mt-1 text-sm text-muted">
+            No pick rise meets the comparison threshold with enough sample evidence.
+          </p>
+        ) : (
+          <ul className="mt-1 space-y-1 text-sm">
+            {opponentShifts.map((shift) => (
+              <li key={shift.championId} className="flex flex-wrap items-center gap-x-2">
+                <span className="font-medium">{championName(shift.championId)} rises:</span>
+                <span className="text-muted">
+                  G1 {shift.game1.count}/{shift.game1.sampleSize} ({pct(shift.game1.rate)})
+                  {" → "}
+                  G3–5 {shift.later.count}/{shift.later.sampleSize} ({pct(shift.later.rate)})
+                </span>
+                {shift.lowConfidence ? (
+                  <span className="text-xs font-semibold text-warn">Low confidence</span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </section>
   );

@@ -137,7 +137,8 @@ function gameIndexShiftNotes(drafts: HistoricalDraft[], picks: Field): string[] 
   }
 
   for (const stat of laterPicks.slice(0, 2)) {
-    const g1Rate = g1Picks.find((s) => s.championId === stat.championId)?.rate ?? 0;
+    // Count Game 1 directly: g1Picks is a top-8 list, so absent from it is not 0%.
+    const g1Rate = buildStat(stat.championId, g1, picks).rate;
     if (stat.rate - g1Rate >= 0.15) {
       notes.push(
         `Fearless shift: ${championName(stat.championId)} rises in G3+ to ${(stat.rate * 100).toFixed(0)}% (n=${stat.sampleSize}) vs ${(g1Rate * 100).toFixed(0)}% in G1.`,
