@@ -46,3 +46,4 @@ meta/
 meta/*.csv
 lol/*.csv
 end_state/
+.idea/workspace.xml
