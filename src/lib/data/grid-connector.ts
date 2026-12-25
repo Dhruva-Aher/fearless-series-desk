@@ -111,7 +111,3 @@ export async function fetchDraftsForOpponent(
   const payload = await fetchScoutPayload(opponentId);
   return payload.drafts;
 }
-
-export function dataProvenanceLabel(): string {
-  return "Seeded offline drafts (GRID-shaped). Officials-only demo set.";
-}

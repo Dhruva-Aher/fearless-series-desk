@@ -2,6 +2,7 @@
 
 import type { WinImpact } from "@/lib/insights/winImpact";
 import { EvidenceChip } from "./EvidenceChip";
+import { ScoutSkeleton } from "./ScoutSkeleton";
 
 export function WinImpactPanel({
   impact,
@@ -30,7 +31,7 @@ export function WinImpactPanel({
       </header>
 
       {loading ? (
-        <p className="text-sm text-muted">Loading opponent drafts…</p>
+        <ScoutSkeleton />
       ) : impact.rows.length === 0 ? (
         <p className="rounded-sm border border-[var(--line)] bg-white/80 px-4 py-3 text-sm text-muted">
           Not enough data yet for a draft call ({impact.draftCount} drafts).

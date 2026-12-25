@@ -5,6 +5,7 @@ import { confidenceFor } from "@/lib/insights/confidence";
 import type { SelfScout } from "@/lib/insights/selfScout";
 import type { TendencyStat } from "@/lib/types";
 import { EvidenceChip } from "./EvidenceChip";
+import { ScoutSkeleton } from "./ScoutSkeleton";
 
 export function SelfScoutPanel({
   opponentName,
@@ -37,7 +38,7 @@ export function SelfScoutPanel({
       </header>
 
       {loading ? (
-        <p className="text-sm text-muted">Loading drafts…</p>
+        <ScoutSkeleton />
       ) : scout.bans.length + scout.picks.length === 0 ? (
         <p className="rounded-sm border border-[var(--line)] bg-white/80 px-4 py-3 text-sm text-muted">
           Not enough data yet to show a C9 pattern ({scout.draftCount} drafts).

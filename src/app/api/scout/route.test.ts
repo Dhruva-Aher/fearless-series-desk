@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { GET } from "./route";
 
 describe("GET /api/scout", () => {
@@ -26,5 +26,34 @@ describe("GET /api/scout", () => {
     );
 
     expect(response.status).toBe(400);
+  });
+
+  it("returns 404 when a valid opponent is missing from the snapshot", async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/data/scout-snapshot.json", () => ({
+      default: {
+        snapshotDate: "2026-12-25",
+        totalGames: 1,
+        opponentCount: 1,
+        scope: "Official GRID C9 games against tracked opponents.",
+        championNames: {},
+        opponents: {},
+      },
+    }));
+
+    try {
+      const { GET: getWithMissingSnapshot } = await import("./route");
+      const response = await getWithMissingSnapshot(
+        new NextRequest("https://fearless-series-desk.test/api/scout?opponent=fly"),
+      );
+
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({
+        error: "No aggregate snapshot for this opponent",
+      });
+    } finally {
+      vi.doUnmock("@/lib/data/scout-snapshot.json");
+      vi.resetModules();
+    }
   });
 });

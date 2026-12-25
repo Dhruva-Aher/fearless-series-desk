@@ -6,6 +6,7 @@ import { confidenceFor } from "@/lib/insights/confidence";
 import { buildTendencyShifts } from "@/lib/insights/tendencyShifts";
 import type { TendencyPack } from "@/lib/types";
 import { EvidenceChip } from "./EvidenceChip";
+import { ScoutSkeleton } from "./ScoutSkeleton";
 
 export function TendencyPanel({
   pack,
@@ -48,9 +49,7 @@ export function TendencyPanel({
       </header>
 
       {loading ? (
-        <p className="rounded-sm border border-[var(--line)] bg-white/80 px-4 py-3 text-sm text-muted">
-          Loading opponent drafts. Tendencies will update when the sample is ready.
-        </p>
+        <ScoutSkeleton />
       ) : pack.matchCount === 0 ? (
         <p className="rounded-sm border border-[var(--line)] bg-white/80 px-4 py-3 text-sm text-muted">
           No drafts in this sample. Choose another opponent or patch window.
