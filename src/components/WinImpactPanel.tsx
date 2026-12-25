@@ -1,20 +1,17 @@
 "use client";
 
-import { buildWinImpact } from "@/lib/insights/winImpact";
-import type { HistoricalDraft } from "@/lib/types";
+import type { WinImpact } from "@/lib/insights/winImpact";
 import { EvidenceChip } from "./EvidenceChip";
 
 export function WinImpactPanel({
-  drafts,
+  impact,
   opponentName,
   loading,
 }: {
-  drafts: HistoricalDraft[];
+  impact: WinImpact;
   opponentName: string;
   loading?: boolean;
 }) {
-  const impact = buildWinImpact(drafts);
-
   return (
     <section className="section-anchor space-y-3" aria-labelledby="win-impact-heading">
       <header className="border-b border-[var(--line)] pb-3">

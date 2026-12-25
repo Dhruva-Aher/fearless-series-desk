@@ -8,10 +8,10 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "snapshot:generate": "vite-node --config vitest.config.ts scripts/generate-scout-snapshot.ts"
   },
   "dependencies": {
     "next": "^15.5.4",

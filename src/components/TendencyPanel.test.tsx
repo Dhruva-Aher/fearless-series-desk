@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { emptyScoutSummary } from "@/lib/data/scout-snapshot";
 import type { SeriesState, TendencyPack, TendencyStat } from "@/lib/types";
 import { OnePager } from "./OnePager";
 import { TendencyPanel } from "./TendencyPanel";
@@ -105,11 +106,15 @@ describe("TendencyPanel confidence labels", () => {
   });
 
   it("keeps printed tendency labels and shifts confidence-aware", () => {
+    const summary = emptyScoutSummary("fly", "all");
     const html = renderToStaticMarkup(
       createElement(OnePager, {
         state: sampleState(),
         pack: samplePack(),
-        drafts: [],
+        impact: summary.winImpact,
+        scout: summary.selfScout,
+        provenance: "Official GRID aggregate snapshot · 2026-12-25",
+        scope: "C9 games against tracked opponents only.",
       }),
     );
 

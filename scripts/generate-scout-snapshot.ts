@@ -1,0 +1,39 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { registerChampionNames } from "@/lib/data/champions";
+import { OPPONENTS } from "@/lib/data/opponents";
+import { buildScoutSnapshot } from "@/lib/data/scout-snapshot";
+import { loadLocalGridDrafts } from "@/lib/grid/local-files";
+
+async function main() {
+  const datasets = [];
+  let championNames: Record<string, string> | undefined;
+
+  for (const opponent of OPPONENTS) {
+    const local = await loadLocalGridDrafts(opponent.id);
+    if (!local) {
+      throw new Error("Official local GRID data is unavailable; set STL_DATA_DIR or clone the starter beside this repo.");
+    }
+    championNames ??= local.championNames;
+    datasets.push({ opponentId: opponent.id, drafts: local.drafts });
+  }
+
+  if (!championNames || datasets.every((dataset) => dataset.drafts.length === 0)) {
+    throw new Error("No official C9 GRID drafts were loaded; refusing to generate an empty snapshot.");
+  }
+
+  registerChampionNames(championNames);
+  const snapshot = buildScoutSnapshot(datasets, championNames, new Date().toISOString().slice(0, 10));
+  const output = path.join(process.cwd(), "src/lib/data/scout-snapshot.json");
+  mkdirSync(path.dirname(output), { recursive: true });
+  writeFileSync(output, `${JSON.stringify(snapshot)}\n`);
+
+  console.log(
+    `Wrote ${output}: ${snapshot.totalGames} games across ${snapshot.opponentCount} opponents, dated ${snapshot.snapshotDate}.`,
+  );
+}
+
+main().catch((error: unknown) => {
+  console.error(error);
+  process.exitCode = 1;
+});

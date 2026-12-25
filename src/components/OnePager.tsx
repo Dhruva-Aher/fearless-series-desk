@@ -4,10 +4,10 @@ import { championName } from "@/lib/data/champions";
 import { poolDepthForChampion } from "@/lib/data/c9-pool";
 import { getOpponent } from "@/lib/data/opponents";
 import { confidenceFor } from "@/lib/insights/confidence";
-import { buildSelfScout } from "@/lib/insights/selfScout";
+import type { SelfScout } from "@/lib/insights/selfScout";
 import { buildTendencyShifts } from "@/lib/insights/tendencyShifts";
-import { buildWinImpact } from "@/lib/insights/winImpact";
-import type { HistoricalDraft, SeriesState, TendencyPack, TendencyStat } from "@/lib/types";
+import type { WinImpact } from "@/lib/insights/winImpact";
+import type { SeriesState, TendencyPack, TendencyStat } from "@/lib/types";
 import { pct } from "@/lib/format";
 
 function statLine(rows: TendencyStat[]): string {
@@ -26,15 +26,19 @@ function statLine(rows: TendencyStat[]): string {
 export function OnePager({
   state,
   pack,
-  drafts,
+  impact,
+  scout,
+  provenance,
+  scope,
 }: {
   state: SeriesState;
   pack: TendencyPack;
-  drafts: HistoricalDraft[];
+  impact: WinImpact;
+  scout: SelfScout;
+  provenance: string;
+  scope: string;
 }) {
   const opponent = getOpponent(state.opponentId);
-  const impact = buildWinImpact(drafts);
-  const scout = buildSelfScout(pack.opponentId, pack.patchFilter, drafts);
   const topBans = pack.topBans
     .filter((row) => confidenceFor(row.count, row.sampleSize) !== "hidden")
     .slice(0, 5);
@@ -65,6 +69,8 @@ export function OnePager({
             {pack.patchFilter === "all" ? "All patches" : `Patch ${pack.patchFilter}`} ·{" "}
             {pack.matchCount} draft sample. Print or save this page for Discord or paper.
           </p>
+          <p className="mt-1 text-xs text-muted">{provenance}</p>
+          <p className="mt-1 text-xs text-muted">{scope}</p>
         </div>
         <button
           type="button"

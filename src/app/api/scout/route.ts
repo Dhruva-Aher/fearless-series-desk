@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fetchScoutPayload } from "@/lib/data/grid-connector";
+import scoutSnapshot from "@/lib/data/scout-snapshot.json";
+import { scoutSnapshotApiPayload } from "@/lib/data/scout-snapshot";
 import { OPPONENTS } from "@/lib/data/opponents";
 
 export const runtime = "nodejs";
@@ -11,6 +12,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unknown opponent" }, { status: 400 });
   }
 
-  const payload = await fetchScoutPayload(opponentId);
+  const payload = scoutSnapshotApiPayload(scoutSnapshot, opponentId);
+  if (!payload) {
+    return NextResponse.json(
+      { error: "No aggregate snapshot for this opponent" },
+      { status: 404 },
+    );
+  }
   return NextResponse.json(payload);
 }

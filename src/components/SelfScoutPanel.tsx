@@ -2,25 +2,19 @@
 
 import { championName } from "@/lib/data/champions";
 import { confidenceFor } from "@/lib/insights/confidence";
-import { buildSelfScout } from "@/lib/insights/selfScout";
-import type { HistoricalDraft, TendencyStat } from "@/lib/types";
+import type { SelfScout } from "@/lib/insights/selfScout";
+import type { TendencyStat } from "@/lib/types";
 import { EvidenceChip } from "./EvidenceChip";
 
 export function SelfScoutPanel({
-  opponentId,
   opponentName,
-  patch,
-  drafts,
+  scout,
   loading,
 }: {
-  opponentId: string;
   opponentName: string;
-  patch: string | "all";
-  drafts: HistoricalDraft[];
+  scout: SelfScout;
   loading?: boolean;
 }) {
-  const scout = buildSelfScout(opponentId, patch, drafts);
-
   return (
     <section
       className="section-anchor space-y-4 rounded-sm border-l-4 border-[var(--warn)] bg-warn/5 px-4 py-4"

@@ -1,22 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { HISTORICAL_DRAFTS } from "@/lib/data/drafts";
 import { OPPONENTS } from "@/lib/data/opponents";
 import { registerChampionNames } from "@/lib/data/champions";
+import { emptyScoutSummary, type ScoutSnapshotApiPayload } from "@/lib/data/scout-snapshot";
 import { createEmptySeries, updateGamePlan } from "@/lib/fearless/engine";
-import { computeTendencyPack, listPatches } from "@/lib/tendencies/compute";
-import type { HistoricalDraft, SeriesFormat, SeriesState } from "@/lib/types";
+import type { SeriesFormat, SeriesState } from "@/lib/types";
 import { OnePager } from "./OnePager";
 import { PoolStress } from "./PoolStress";
 import { SelfScoutPanel } from "./SelfScoutPanel";
 import { SeriesTree } from "./SeriesTree";
 import { TendencyPanel } from "./TendencyPanel";
 import { WinImpactPanel } from "./WinImpactPanel";
-
-function seedDrafts(opponentId: string): HistoricalDraft[] {
-  return HISTORICAL_DRAFTS.filter((d) => d.opponentId === opponentId);
-}
 
 const SECTIONS = [
   ["#tendencies", "1. Tendencies"],
@@ -29,10 +24,8 @@ export function SeriesDesk() {
   const [opponentId, setOpponentId] = useState(OPPONENTS[0].id);
   const [format, setFormat] = useState<SeriesFormat>("Bo3");
   const [patch, setPatch] = useState<string | "all">("all");
-  const [drafts, setDrafts] = useState<HistoricalDraft[]>(() =>
-    seedDrafts(OPPONENTS[0].id),
-  );
-  const [provenance, setProvenance] = useState("Loading opponent drafts…");
+  const [snapshot, setSnapshot] = useState<ScoutSnapshotApiPayload | null>(null);
+  const [provenance, setProvenance] = useState("Loading official GRID aggregate snapshot…");
   const [loadingScout, setLoadingScout] = useState(true);
   const [state, setState] = useState<SeriesState>(() =>
     createEmptySeries({
@@ -44,37 +37,38 @@ export function SeriesDesk() {
 
   useEffect(() => {
     let cancelled = false;
+    setSnapshot(null);
     setLoadingScout(true);
+    setProvenance("Loading official GRID aggregate snapshot…");
     fetch(`/api/scout?opponent=${encodeURIComponent(opponentId)}`)
       .then(async (res) => {
         if (!res.ok) throw new Error(`Scout request failed (${res.status})`);
-        return res.json() as Promise<{
-          provenance: string;
-          drafts: HistoricalDraft[];
-          championNames?: Record<string, string>;
-        }>;
+        return res.json() as Promise<ScoutSnapshotApiPayload>;
       })
       .then((payload) => {
         if (cancelled) return;
-        if (payload.championNames) registerChampionNames(payload.championNames);
-        setDrafts(payload.drafts);
+        if (payload.opponentId !== opponentId || !payload.summaries.all) {
+          throw new Error("Aggregate snapshot response does not match the selected opponent.");
+        }
+        registerChampionNames(payload.championNames);
+        setSnapshot(payload);
         setProvenance(payload.provenance);
-        const nextPatches = listPatches(opponentId, payload.drafts);
-        setPatch((current) =>
-          current !== "all" && nextPatches.includes(current) ? current : "all",
-        );
+        const nextPatches = Object.keys(payload.summaries)
+          .filter((value) => value !== "all")
+          .sort()
+          .reverse();
+        const selectedPatch = nextPatches[0] ?? "15.22";
+        setPatch("all");
         setState((s) => ({
           ...s,
           opponentId,
-          patch: nextPatches[0] ?? s.patch,
+          patch: selectedPatch,
         }));
       })
       .catch(() => {
         if (cancelled) return;
-        setDrafts(seedDrafts(opponentId));
-        setProvenance(
-          "Could not load GRID drafts. Showing seeded offline sample for this opponent.",
-        );
+        setSnapshot(null);
+        setProvenance("Official GRID aggregate snapshot unavailable; no sample data is being substituted.");
       })
       .finally(() => {
         if (!cancelled) setLoadingScout(false);
@@ -85,22 +79,18 @@ export function SeriesDesk() {
   }, [opponentId]);
 
   const patches = useMemo(
-    () => listPatches(opponentId, drafts),
-    [opponentId, drafts],
-  );
-  const pack = useMemo(
-    () => computeTendencyPack(opponentId, patch, drafts),
-    [opponentId, patch, drafts],
-  );
-
-  // Same opponent and patch window that the tendency pack uses.
-  const scopedDrafts = useMemo(
     () =>
-      drafts.filter(
-        (d) => d.opponentId === opponentId && (patch === "all" || d.patch === patch),
-      ),
-    [drafts, opponentId, patch],
+      Object.keys(snapshot?.summaries ?? {})
+        .filter((value) => value !== "all")
+        .sort()
+        .reverse(),
+    [snapshot],
   );
+  const summary =
+    snapshot?.summaries[patch] ??
+    snapshot?.summaries.all ??
+    emptyScoutSummary(opponentId, patch);
+  const { pack, winImpact: impact, selfScout: scout } = summary;
 
   const active = state.games.find((g) => g.gameIndex === state.activeGameIndex)!;
   const opponentName =
@@ -325,13 +315,11 @@ export function SeriesDesk() {
           <TendencyPanel pack={pack} loading={loadingScout} />
         </div>
 
-        <WinImpactPanel drafts={scopedDrafts} opponentName={opponentName} loading={loadingScout} />
+        <WinImpactPanel impact={impact} opponentName={opponentName} loading={loadingScout} />
 
         <SelfScoutPanel
-          opponentId={opponentId}
           opponentName={opponentName}
-          patch={patch}
-          drafts={scopedDrafts}
+          scout={scout}
           loading={loadingScout}
         />
 
@@ -362,7 +350,14 @@ export function SeriesDesk() {
       </main>
 
       <div className="mt-12">
-        <OnePager state={state} pack={pack} drafts={scopedDrafts} />
+        <OnePager
+          state={state}
+          pack={pack}
+          impact={impact}
+          scout={scout}
+          provenance={provenance}
+          scope={snapshot?.scope ?? ""}
+        />
       </div>
     </div>
   );
