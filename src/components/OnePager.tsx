@@ -74,7 +74,7 @@ export function OnePager({
         </div>
         <button
           type="button"
-          className="no-print touch-target rounded-sm border border-ink px-3 py-2 text-sm font-semibold hover:bg-ink hover:text-white"
+          className="no-print touch-target rounded-sm border border-ink px-3 py-2 text-sm font-semibold transition-colors hover:border-cyan-deep hover:bg-cyan/10 active:bg-cyan/20"
           onClick={() => window.print()}
         >
           Export / Print

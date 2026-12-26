@@ -103,7 +103,7 @@ export function SeriesTree({
               className={`touch-target rounded-sm px-3 py-2 text-sm font-semibold transition-colors ${
                 isActive
                   ? "bg-ink text-white"
-                  : "bg-white/80 text-ink hover:bg-cyan/15"
+                  : "bg-white/80 text-ink hover:bg-cyan/10 active:bg-cyan/20"
               }`}
             >
               Game {g.gameIndex}
@@ -214,7 +214,7 @@ export function SeriesTree({
           type="button"
           onClick={lockAndAdvance}
           disabled={locked || active.plannedPicks.length === 0}
-          className="touch-target rounded-sm bg-cyan px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:bg-cyan-deep hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+          className="touch-target rounded-sm bg-cyan px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-cyan-deep hover:text-white active:bg-cyan-active active:text-white disabled:cursor-not-allowed disabled:opacity-40"
         >
           {locked
             ? `Game ${active.gameIndex} is locked`
@@ -315,7 +315,7 @@ function BranchEditor({
         </label>
         <button
           type="button"
-          className="touch-target self-end rounded-sm border border-ink px-3 py-2 text-sm font-semibold hover:bg-ink hover:text-white"
+          className="touch-target self-end rounded-sm border border-ink px-3 py-2 text-sm font-semibold transition-colors hover:border-cyan-deep hover:bg-cyan/10 active:bg-cyan/20"
           onClick={() => {
             if (!denied || !replaceWith || denied === replaceWith) return;
             const exists = plan.branchIfDenied.some(
@@ -397,7 +397,7 @@ function ChampionPicker({
                             ? "bg-ink text-white"
                             : readOnly
                               ? "cursor-not-allowed bg-paper text-muted opacity-60"
-                              : "bg-paper text-ink hover:bg-cyan/20"
+                              : "bg-paper text-ink transition-colors hover:bg-cyan/10 active:bg-cyan/20"
                       }`}
                     >
                       {c.name}

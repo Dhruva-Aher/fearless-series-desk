@@ -127,7 +127,7 @@ export function TendencyPanel({
                 No pick shifts meet the rise and confidence thresholds.
               </p>
             ) : (
-              <ul className="space-y-1.5 text-sm leading-relaxed text-ink/90">
+              <ul className="space-y-2 text-sm leading-relaxed text-ink/90">
                 {shifts.map((shift) => (
                   <li key={shift.championId} className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{championName(shift.championId)} rises:</span>

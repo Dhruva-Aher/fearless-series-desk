@@ -8,6 +8,7 @@ import { createEmptySeries, updateGamePlan } from "@/lib/fearless/engine";
 import type { SeriesFormat, SeriesState } from "@/lib/types";
 import { OnePager } from "./OnePager";
 import { PoolStress } from "./PoolStress";
+import { RightNowPanel } from "./RightNowPanel";
 import { SelfScoutPanel } from "./SelfScoutPanel";
 import { SeriesTree } from "./SeriesTree";
 import { TendencyPanel } from "./TendencyPanel";
@@ -159,7 +160,7 @@ export function SeriesDesk() {
             <h1 className="mt-2 font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight text-ink sm:text-5xl">
               Fearless Series Desk
             </h1>
-            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted sm:text-base">
+            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
               Plan a Fearless series in four steps: read opponent tendencies, build
               the G1–G5 draft, check whether C9 can play the picks, then print a
               one-pager.
@@ -260,7 +261,7 @@ export function SeriesDesk() {
             <button
               type="button"
               onClick={seedFlyQuestPlan}
-              className="touch-target w-full rounded-sm bg-ink px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-cyan-deep"
+              className="touch-target w-full rounded-sm bg-ink px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-cyan hover:text-ink active:bg-cyan-active active:text-white"
             >
               Load sample C9 vs FlyQuest plan
             </button>
@@ -302,7 +303,7 @@ export function SeriesDesk() {
             <a
               key={href}
               href={href}
-              className="touch-target shrink-0 rounded-sm border border-[var(--line)] bg-white px-3 py-2 text-sm font-medium text-ink hover:bg-cyan/15"
+              className="touch-target shrink-0 rounded-sm border border-[var(--line)] bg-white px-3 py-2 text-sm font-medium text-ink transition-colors hover:bg-cyan/10 active:bg-cyan/20"
             >
               {label}
             </a>
@@ -311,6 +312,13 @@ export function SeriesDesk() {
       </header>
 
       <main id="main-content" className="no-print grid gap-12">
+        <RightNowPanel
+          state={state}
+          pack={pack}
+          impact={impact}
+          loading={loadingScout || snapshot?.opponentId !== opponentId}
+        />
+
         <div id="tendencies">
           <TendencyPanel pack={pack} loading={loadingScout} />
         </div>

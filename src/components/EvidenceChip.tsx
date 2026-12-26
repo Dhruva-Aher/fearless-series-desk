@@ -30,7 +30,7 @@ export function EvidenceChip({
 
   return (
     <span
-      className="inline-flex items-center gap-1.5 rounded-sm border-l-4 bg-ink/5 px-2 py-1 pl-1.5 font-mono text-xs tracking-tight text-ink tabular-nums"
+      className="inline-flex items-center gap-2 rounded-sm border-l-4 bg-ink/5 px-2 py-1 pl-2 font-mono text-xs tracking-tight text-ink tabular-nums"
       style={{ borderLeftColor: borderColor }}
       data-confidence={confidence}
       aria-label={`${label}; ${confidenceLabel}`}

@@ -6,13 +6,14 @@
   --paper: #f4f7fb;
   --paper-elevated: #ffffff;
   --cyan: #00aeef;
-  --cyan-deep: #0089bc;
-  --cyan-glow: rgba(0, 174, 239, 0.18);
+  --cyan-deep: color-mix(in srgb, var(--cyan) 60%, var(--ink));
+  --cyan-active: color-mix(in srgb, var(--cyan) 48%, var(--ink));
+  --cyan-glow: color-mix(in srgb, var(--cyan) 18%, transparent);
   --danger: #e11d48;
   --warn: #d97706;
   --ok: #059669;
   --muted: #3f4d5c;
-  --accent-text: #005f86;
+  --accent-text: var(--cyan-active);
   --line: rgba(11, 18, 32, 0.14);
   --line-strong: rgba(11, 18, 32, 0.28);
   --header-offset: 7.5rem;
@@ -27,6 +28,7 @@
   --color-paper-elevated: var(--paper-elevated);
   --color-cyan: var(--cyan);
   --color-cyan-deep: var(--cyan-deep);
+  --color-cyan-active: var(--cyan-active);
   --color-accent-text: var(--accent-text);
   --color-danger: var(--danger);
   --color-warn: var(--warn);
@@ -59,12 +61,10 @@ body {
     env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
-body {
-  background-image:
-    radial-gradient(1200px 600px at 10% -10%, rgba(0, 174, 239, 0.16), transparent 55%),
-    radial-gradient(900px 500px at 100% 0%, rgba(21, 32, 51, 0.08), transparent 50%),
-    linear-gradient(180deg, #eef5fb 0%, var(--paper) 40%, #e8eef6 100%);
-  background-attachment: fixed;
+@media screen {
+  body {
+    font-size: 0.875rem;
+  }
 }
 
 ::selection {
@@ -82,7 +82,7 @@ summary {
 }
 
 :focus-visible {
-  outline: 3px solid var(--ink);
+  outline: 3px solid var(--cyan-deep);
   outline-offset: 2px;
 }
 
