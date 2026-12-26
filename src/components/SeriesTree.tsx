@@ -1,7 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CHAMPIONS, championName, allChampionIds } from "@/lib/data/champions";
+import {
+  CHAMPIONS,
+  championName,
+  allChampionIds,
+  registeredOnlyChampionIds,
+} from "@/lib/data/champions";
 import {
   availableChampionIds,
   isChampionAvailable,
@@ -408,6 +413,64 @@ function ChampionPicker({
             </fieldset>
           );
         })}
+        {(() => {
+          // Real champions seen in the actual GRID data that aren't part of the
+          // curated demo roster. Without this bucket, a recommendation could name
+          // a champion (e.g. one only your scout data has seen) with no way to
+          // ever select it here — exactly the scouting/planning mismatch found
+          // during review.
+          const extra = registeredOnlyChampionIds()
+            .slice()
+            .sort((a, b) => championName(a).localeCompare(championName(b)));
+          if (extra.length === 0) return null;
+          return (
+            <fieldset className="min-w-0">
+              <legend className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">
+                Other (seen in match data)
+              </legend>
+              <div className="flex flex-wrap gap-2">
+                {extra.map((id) => {
+                  const spentOut = !allowSpent && !isChampionAvailable(id, spent);
+                  const taken = blockedBy.includes(id);
+                  const unavailable = spentOut || taken;
+                  const disabled = readOnly || unavailable;
+                  const isOn = selected.includes(id);
+                  const name = championName(id);
+                  const reason = spentOut
+                    ? "spent"
+                    : taken
+                      ? "already chosen on the other side"
+                      : isOn
+                        ? "selected"
+                        : readOnly
+                          ? "game locked"
+                          : "available";
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      disabled={disabled}
+                      aria-pressed={isOn}
+                      aria-label={`${name}, ${reason}`}
+                      onClick={() => onToggle(id)}
+                      className={`touch-target rounded-sm px-3 py-2 text-sm font-medium transition-colors ${
+                        unavailable
+                          ? "cursor-not-allowed bg-ink/5 text-muted line-through opacity-60"
+                          : isOn
+                            ? "bg-ink text-white"
+                            : readOnly
+                              ? "cursor-not-allowed bg-paper text-muted opacity-60"
+                              : "bg-paper text-ink transition-colors hover:bg-cyan/10 active:bg-cyan/20"
+                      }`}
+                    >
+                      {name}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+          );
+        })()}
       </div>
     </div>
   );

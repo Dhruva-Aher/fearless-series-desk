@@ -99,6 +99,21 @@ export function championIdFromName(name: string): string {
   return byName.get(key) ?? key;
 }
 
+/**
+ * Champion ids known only because they were registered from real GRID data
+ * (not part of the curated demo roster, so they have no role tag).
+ */
+export function registeredOnlyChampionIds(): string[] {
+  return Array.from(displayNames.keys()).filter((id) => !byId.has(id));
+}
+
+/**
+ * Every champion id the app can act on: the curated demo roster plus every
+ * champion name actually registered from real GRID data. Recommendations
+ * (howToWin/winImpact/tendencies) are computed from real GRID drafts, so if
+ * this function only returned the curated roster, the planner could show a
+ * recommendation naming a champion nobody could actually select.
+ */
 export function allChampionIds(): string[] {
-  return CHAMPIONS.map((c) => c.id);
+  return [...CHAMPIONS.map((c) => c.id), ...registeredOnlyChampionIds()];
 }
