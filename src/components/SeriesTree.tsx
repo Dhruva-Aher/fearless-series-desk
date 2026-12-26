@@ -141,7 +141,7 @@ export function SeriesTree({
           meaning="Bans stay available later. Pick up to 5."
           selected={active.priorityBans}
           spent={state.spentChampions}
-          blockedBy={[]}
+          blockedBy={[...active.plannedPicks, ...active.opponentPicks]}
           allowSpent
           onToggle={(id) => toggleList("priorityBans", id, 5)}
         />
@@ -150,7 +150,7 @@ export function SeriesTree({
           meaning="These picks spend for both teams after lock. Max 5."
           selected={active.plannedPicks}
           spent={spentBefore}
-          blockedBy={active.opponentPicks}
+          blockedBy={[...active.opponentPicks, ...active.priorityBans]}
           allowSpent={false}
           readOnly={locked}
           onToggle={(id) => toggleList("plannedPicks", id, 5)}
@@ -160,7 +160,7 @@ export function SeriesTree({
           meaning="Their expected picks. Also spent after lock. Max 5."
           selected={active.opponentPicks}
           spent={spentBefore}
-          blockedBy={active.plannedPicks}
+          blockedBy={[...active.plannedPicks, ...active.priorityBans]}
           allowSpent={false}
           readOnly={locked}
           onToggle={(id) => toggleList("opponentPicks", id, 5)}

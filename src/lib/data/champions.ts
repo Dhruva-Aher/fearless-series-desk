@@ -37,6 +37,34 @@ export const CHAMPIONS: ChampionRef[] = [
   { id: "bard", name: "Bard", roles: ["support"] },
   { id: "poppy", name: "Poppy", roles: ["support", "top", "jungle"] },
   { id: "braum", name: "Braum", roles: ["support"] },
+  // Added to close a capacity bug: a full Fearless BO5 needs ~50 unique
+  // champions for picks alone (5 games x 5 C9 + 5 opponent). The original
+  // 35-champion list made BO5 mathematically impossible to complete.
+  { id: "camille", name: "Camille", roles: ["top"] },
+  { id: "gwen", name: "Gwen", roles: ["top"] },
+  { id: "jax", name: "Jax", roles: ["top", "jungle"] },
+  { id: "irelia", name: "Irelia", roles: ["top", "mid"] },
+  { id: "gragas", name: "Gragas", roles: ["top", "jungle", "mid"] },
+  { id: "leesin", name: "Lee Sin", roles: ["jungle"] },
+  { id: "viego", name: "Viego", roles: ["jungle"] },
+  { id: "kindred", name: "Kindred", roles: ["jungle"] },
+  { id: "graves", name: "Graves", roles: ["jungle"] },
+  { id: "nidalee", name: "Nidalee", roles: ["jungle"] },
+  { id: "leblanc", name: "LeBlanc", roles: ["mid"] },
+  { id: "zed", name: "Zed", roles: ["mid"] },
+  { id: "ryze", name: "Ryze", roles: ["mid"] },
+  { id: "taliyah", name: "Taliyah", roles: ["mid", "jungle"] },
+  { id: "annie", name: "Annie", roles: ["mid"] },
+  { id: "caitlyn", name: "Caitlyn", roles: ["bot"] },
+  { id: "jhin", name: "Jhin", roles: ["bot"] },
+  { id: "aphelios", name: "Aphelios", roles: ["bot"] },
+  { id: "samira", name: "Samira", roles: ["bot"] },
+  { id: "zeri", name: "Zeri", roles: ["bot"] },
+  { id: "lulu", name: "Lulu", roles: ["support"] },
+  { id: "thresh", name: "Thresh", roles: ["support"] },
+  { id: "janna", name: "Janna", roles: ["support"] },
+  { id: "renata_glasc", name: "Renata Glasc", roles: ["support"] },
+  { id: "karma", name: "Karma", roles: ["support", "mid"] },
 ];
 
 const byId = new Map(CHAMPIONS.map((c) => [c.id, c]));

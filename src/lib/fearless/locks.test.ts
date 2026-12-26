@@ -32,4 +32,13 @@ describe("locked games", () => {
     expect(() => lockGame(reused, 2)).toThrow("already spent");
     expect(isGameLocked(reused, 2)).toBe(false);
   });
+
+  // Regression test for a real bug found via manual testing: Game 3 could be
+  // locked before Game 1 or 2, and the resulting spent champions leaked
+  // backward into the still-open earlier games.
+  it("refuses to lock a later game before earlier games are locked", () => {
+    const state = plannedSeries();
+    expect(() => lockGame(state, 2)).toThrow(/Lock Game 1 before Game 2/);
+    expect(isGameLocked(state, 2)).toBe(false);
+  });
 });

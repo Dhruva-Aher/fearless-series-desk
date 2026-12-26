@@ -9,8 +9,16 @@ export function isGameLocked(state: SeriesState, gameIndex: GameIndex): boolean 
 
 /** Lock a game through the engine and remember that it is locked. */
 export function lockGame(state: SeriesState, gameIndex: GameIndex): SeriesState {
+  const earlierUnlocked = state.games
+    .filter((g) => g.gameIndex < gameIndex)
+    .find((g) => !isGameLocked(state, g.gameIndex));
+  if (earlierUnlocked) {
+    throw new Error(
+      `Lock Game ${earlierUnlocked.gameIndex} before Game ${gameIndex}: Fearless games must be locked in order.`,
+    );
+  }
   const game = state.games.find((g) => g.gameIndex === gameIndex)!;
-  const next = lockGamePicks(state, gameIndex, game.plannedPicks, game.opponentPicks);
+  const next = lockGamePicks(state, gameIndex, game.plannedPicks, game.opponentPicks, game.priorityBans);
   return { ...next, lockedGames: [...(state.lockedGames ?? []), gameIndex] };
 }
 

@@ -60,6 +60,7 @@ export function lockGamePicks(
   gameIndex: 1 | 2 | 3 | 4 | 5,
   ourPicks: string[],
   opponentPicks: string[] = [],
+  priorityBans: string[] = [],
 ): SeriesState {
   const uniqueOurs = Array.from(new Set(ourPicks.filter(Boolean)));
   const uniqueTheirs = Array.from(new Set(opponentPicks.filter(Boolean)));
@@ -67,6 +68,14 @@ export function lockGamePicks(
   if (overlap.length > 0) {
     throw new Error(
       `Draft collision in G${gameIndex}: ${overlap.join(", ")} cannot be picked by both sides`,
+    );
+  }
+
+  const banSet = new Set(priorityBans.filter(Boolean));
+  const bannedButPicked = [...uniqueOurs, ...uniqueTheirs].filter((id) => banSet.has(id));
+  if (bannedButPicked.length > 0) {
+    throw new Error(
+      `Draft collision in G${gameIndex}: ${Array.from(new Set(bannedButPicked)).join(", ")} cannot be both a priority ban and a pick`,
     );
   }
 

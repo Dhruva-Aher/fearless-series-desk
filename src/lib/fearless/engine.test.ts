@@ -87,6 +87,23 @@ describe("Fearless state machine", () => {
     );
   });
 
+  // Regression test for a real bug found via manual testing: a champion could be
+  // locked in as both a priority ban and a pick (ours or theirs) in the same game,
+  // with no validation anywhere in the lock path.
+  it("rejects a champion that is both a priority ban and a pick", () => {
+    const s = createEmptySeries({
+      format: "Bo3",
+      opponentId: "fly",
+      patch: "15.22",
+    });
+    expect(() =>
+      lockGamePicks(s, 1, ["aatrox", "sejuani"], ["ornn"], ["aatrox"]),
+    ).toThrow(/Draft collision/);
+    expect(() =>
+      lockGamePicks(s, 1, ["ksante", "sejuani"], ["aatrox"], ["aatrox"]),
+    ).toThrow(/Draft collision/);
+  });
+
   it("flags pool stress for spent planned picks", () => {
     expect(poolStressForPlan(["azir", "ornn"], ["azir"])).toEqual(["azir"]);
   });

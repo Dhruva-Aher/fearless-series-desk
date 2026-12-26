@@ -198,5 +198,15 @@ export function listPatches(
   const set = new Set(
     source.filter((d) => d.opponentId === opponentId).map((d) => d.patch),
   );
-  return Array.from(set).sort().reverse();
+  // Numeric-aware sort: patch strings like "16.9" vs "16.16" sort wrong
+  // alphabetically ("16.9" > "16.16"); compare each dot-separated part as a number.
+  return Array.from(set).sort((a, b) => {
+    const pa = a.split(".").map(Number);
+    const pb = b.split(".").map(Number);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const diff = (pb[i] ?? 0) - (pa[i] ?? 0);
+      if (diff !== 0) return diff;
+    }
+    return 0;
+  });
 }
