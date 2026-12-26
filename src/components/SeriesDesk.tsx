@@ -131,7 +131,7 @@ export function SeriesDesk() {
       ],
     });
     next = updateGamePlan(next, 2, {
-      priorityBans: ["rumble", "zyra", "akali", "xayah", "leona"],
+      priorityBans: ["zyra", "akali"],
       plannedPicks: ["renekton", "vi", "orianna", "kai_sa", "alistar"],
       opponentPicks: ["rumble", "skarner", "tristana", "xayah", "leona"],
       winCondition:
@@ -139,7 +139,7 @@ export function SeriesDesk() {
       branchIfDenied: [{ denied: "vi", replaceWith: "xinzhao" }],
     });
     next = updateGamePlan(next, 3, {
-      priorityBans: ["skarner", "sylas", "xayah", "rell", "jayce"],
+      priorityBans: ["skarner", "xayah", "rell"],
       plannedPicks: ["gnar", "nocturne", "viktor", "ziggs", "braum"],
       opponentPicks: ["jayce", "zyra", "sylas", "ezreal", "bard"],
       winCondition:

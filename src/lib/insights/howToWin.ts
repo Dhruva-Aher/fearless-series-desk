@@ -39,11 +39,21 @@ export function computeHowToWin(drafts: HistoricalDraft[]): HowToWinInsight[] {
     const withoutChamp = pool.filter((d) => !d.opponentPicks.includes(championId));
     const c9WinsWith = withChamp.filter((d) => d.result === "win").length;
     const c9WinsWithout = withoutChamp.filter((d) => d.result === "win").length;
+    const withRate = withChamp.length > 0 ? c9WinsWith / withChamp.length : null;
+    const withoutRate = withoutChamp.length > 0 ? c9WinsWithout / withoutChamp.length : null;
+    // A high pick rate alone does not justify "deny" — only recommend denying this
+    // champion if C9's record is actually worse when the opponent has it.
+    const recordSupportsDeny =
+      withRate !== null && withoutRate !== null && withoutRate > withRate;
 
     insights.push({
       id: "g1-priority",
-      title: `G1 priority: deny ${championName(championId)}`,
-      detail: `${championName(championId)} is in ${pct(count, pool.length)} of Game 1 drafts (n=${pool.length}). C9 winrate when they have it: ${c9WinsWith}/${withChamp.length}. When they do not: ${c9WinsWithout}/${withoutChamp.length || 0}.`,
+      title: recordSupportsDeny
+        ? `G1 priority: deny ${championName(championId)}`
+        : `G1 trend: they favor ${championName(championId)}`,
+      detail: recordSupportsDeny
+        ? `${championName(championId)} is in ${pct(count, pool.length)} of Game 1 drafts (n=${pool.length}). C9 winrate when they have it: ${c9WinsWith}/${withChamp.length}. When they do not: ${c9WinsWithout}/${withoutChamp.length || 0} — the record favors denying it.`
+        : `${championName(championId)} is in ${pct(count, pool.length)} of Game 1 drafts (n=${pool.length}). C9 winrate when they have it: ${c9WinsWith}/${withChamp.length}. When they do not: ${c9WinsWithout}/${withoutChamp.length || 0} — the sample does not show denying it would help.`,
       count,
       sampleSize: pool.length,
     });
