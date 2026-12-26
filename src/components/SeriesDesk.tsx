@@ -2,9 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { OPPONENTS } from "@/lib/data/opponents";
+import { createFlyQuestDemoPlan } from "@/lib/data/demo-plan";
+import { comparePatchesDescending } from "@/lib/data/patches";
 import { registerChampionNames } from "@/lib/data/champions";
 import { emptyScoutSummary, type ScoutSnapshotApiPayload } from "@/lib/data/scout-snapshot";
-import { createEmptySeries, updateGamePlan } from "@/lib/fearless/engine";
+import { createEmptySeries } from "@/lib/fearless/engine";
 import type { SeriesFormat, SeriesState } from "@/lib/types";
 import { OnePager } from "./OnePager";
 import { PoolStress } from "./PoolStress";
@@ -56,8 +58,7 @@ export function SeriesDesk() {
         setProvenance(payload.provenance);
         const nextPatches = Object.keys(payload.summaries)
           .filter((value) => value !== "all")
-          .sort()
-          .reverse();
+          .sort(comparePatchesDescending);
         const selectedPatch = nextPatches[0] ?? "15.22";
         setPatch("all");
         setState((s) => ({
@@ -83,8 +84,7 @@ export function SeriesDesk() {
     () =>
       Object.keys(snapshot?.summaries ?? {})
         .filter((value) => value !== "all")
-        .sort()
-        .reverse(),
+        .sort(comparePatchesDescending),
     [snapshot],
   );
   const summary =
@@ -111,42 +111,10 @@ export function SeriesDesk() {
   }
 
   function seedFlyQuestPlan() {
-    let next = createEmptySeries({
-      format: "Bo3",
-      opponentId: "fly",
-      patch: "15.22",
-    });
     setOpponentId("fly");
     setFormat("Bo3");
     setPatch("all");
-    next = updateGamePlan(next, 1, {
-      priorityBans: ["aatrox", "xinzhao", "tristana", "ezreal", "nautilus"],
-      plannedPicks: ["ksante", "sejuani", "azir", "jinx", "rakan"],
-      opponentPicks: ["ornn", "maokai", "ahri", "varus", "rell"],
-      winCondition:
-        "Deny Xin/Aatrox G1 pair. Play Sejuani stack fights; Azir mid control into Herald.",
-      branchIfDenied: [
-        { denied: "sejuani", replaceWith: "nocturne" },
-        { denied: "azir", replaceWith: "orianna" },
-      ],
-    });
-    next = updateGamePlan(next, 2, {
-      priorityBans: ["zyra", "akali"],
-      plannedPicks: ["renekton", "vi", "orianna", "kai_sa", "alistar"],
-      opponentPicks: ["rumble", "skarner", "tristana", "xayah", "leona"],
-      winCondition:
-        "If Sejuani spent, pivot Vi engage. Expect their G2 Xayah/Leona or Tristana package.",
-      branchIfDenied: [{ denied: "vi", replaceWith: "xinzhao" }],
-    });
-    next = updateGamePlan(next, 3, {
-      priorityBans: ["skarner", "xayah", "rell"],
-      plannedPicks: ["gnar", "nocturne", "viktor", "ziggs", "braum"],
-      opponentPicks: ["jayce", "zyra", "sylas", "ezreal", "bard"],
-      winCondition:
-        "Fearless leftovers: poke/siege if engage tanks are spent. Watch their Zyra/Skarner answers.",
-      branchIfDenied: [],
-    });
-    setState(next);
+    setState(createFlyQuestDemoPlan());
   }
 
   return (

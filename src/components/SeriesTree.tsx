@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import {
   CHAMPIONS,
-  championName,
   allChampionIds,
+  championName,
   registeredOnlyChampionIds,
 } from "@/lib/data/champions";
 import {
@@ -245,6 +245,9 @@ function BranchEditor({
   const [denied, setDenied] = useState("");
   const [replaceWith, setReplaceWith] = useState("");
   const deniedOptions = plan.plannedPicks;
+  const backupChampionIds = allChampionIds()
+    .slice()
+    .sort((a, b) => championName(a).localeCompare(championName(b)));
 
   useEffect(() => {
     setDenied("");
@@ -311,9 +314,9 @@ function BranchEditor({
             onChange={(e) => setReplaceWith(e.target.value)}
           >
             <option value="">Choose a backup champion</option>
-            {CHAMPIONS.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
+            {backupChampionIds.map((id) => (
+              <option key={id} value={id}>
+                {championName(id)}
               </option>
             ))}
           </select>
@@ -339,6 +342,109 @@ function BranchEditor({
   );
 }
 
+export function ChampionPickerOptions({
+  search,
+  selected,
+  spent,
+  blockedBy,
+  allowSpent,
+  readOnly = false,
+  onToggle,
+}: {
+  search: string;
+  selected: string[];
+  spent: string[];
+  blockedBy: string[];
+  allowSpent: boolean;
+  readOnly?: boolean;
+  onToggle: (id: string) => void;
+}) {
+  const normalizedSearch = search.trim().toLowerCase();
+  const curated = CHAMPIONS.filter(
+    (champion) =>
+      !normalizedSearch || champion.name.toLowerCase().includes(normalizedSearch),
+  );
+  const extra = normalizedSearch
+    ? registeredOnlyChampionIds()
+        .map((id) => ({ id, name: championName(id) }))
+        .filter((champion) => champion.name.toLowerCase().includes(normalizedSearch))
+        .sort((a, b) => a.name.localeCompare(b.name))
+    : [];
+
+  function renderChampion(id: string, name: string) {
+    const spentOut = !allowSpent && !isChampionAvailable(id, spent);
+    const taken = blockedBy.includes(id);
+    const unavailable = spentOut || taken;
+    const disabled = readOnly || unavailable;
+    const isOn = selected.includes(id);
+    const reason = spentOut
+      ? "spent"
+      : taken
+        ? "already chosen on the other side"
+        : isOn
+          ? "selected"
+          : readOnly
+            ? "game locked"
+            : "available";
+
+    return (
+      <button
+        key={id}
+        type="button"
+        disabled={disabled}
+        aria-pressed={isOn}
+        aria-label={`${name}, ${reason}`}
+        onClick={() => onToggle(id)}
+        className={`touch-target rounded-sm px-3 py-2 text-sm font-medium transition-colors ${
+          unavailable
+            ? "cursor-not-allowed bg-ink/5 text-muted line-through opacity-60"
+            : isOn
+              ? "bg-ink text-white"
+              : readOnly
+                ? "cursor-not-allowed bg-paper text-muted opacity-60"
+                : "bg-paper text-ink transition-colors hover:bg-cyan/10 active:bg-cyan/20"
+        }`}
+      >
+        {name}
+      </button>
+    );
+  }
+
+  const hasCurated = curated.length > 0;
+  if (!hasCurated && extra.length === 0) {
+    return <p className="text-sm text-muted">No champions match this search.</p>;
+  }
+
+  return (
+    <>
+      {ROLE_ORDER.map((role) => {
+        const champs = curated.filter((champion) => champion.roles[0] === role);
+        if (champs.length === 0) return null;
+        return (
+          <fieldset key={role} className="min-w-0">
+            <legend className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">
+              {ROLE_LABEL[role]}
+            </legend>
+            <div className="flex flex-wrap gap-2">
+              {champs.map((champion) => renderChampion(champion.id, champion.name))}
+            </div>
+          </fieldset>
+        );
+      })}
+      {extra.length > 0 ? (
+        <fieldset className="min-w-0">
+          <legend className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">
+            Other (seen in match data)
+          </legend>
+          <div className="flex flex-wrap gap-2">
+            {extra.map((champion) => renderChampion(champion.id, champion.name))}
+          </div>
+        </fieldset>
+      ) : null}
+    </>
+  );
+}
+
 function ChampionPicker({
   title,
   meaning,
@@ -358,119 +464,36 @@ function ChampionPicker({
   readOnly?: boolean;
   onToggle: (id: string) => void;
 }) {
+  const [search, setSearch] = useState("");
+
   return (
     <div>
       <h3 className="text-sm font-semibold">{title}</h3>
       <p className="mb-2 text-sm text-muted">{meaning}</p>
+      <label className="mb-2 block space-y-1 text-xs font-semibold text-muted">
+        <span>Search champions</span>
+        <input
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Type a champion name"
+          className="w-full rounded-sm border border-[var(--line-strong)] bg-white px-3 py-2 text-sm font-normal text-ink"
+          aria-label={`Search ${title}`}
+        />
+        <span className="block font-normal">
+          Curated champions stay grouped by role; search also finds match-data champions.
+        </span>
+      </label>
       <div className="space-y-3 rounded-sm border border-[var(--line)] bg-white/70 p-3">
-        {ROLE_ORDER.map((role) => {
-          const champs = CHAMPIONS.filter((c) => c.roles[0] === role);
-          if (champs.length === 0) return null;
-          return (
-            <fieldset key={role} className="min-w-0">
-              <legend className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">
-                {ROLE_LABEL[role]}
-              </legend>
-              <div className="flex flex-wrap gap-2">
-                {champs.map((c) => {
-                  const spentOut = !allowSpent && !isChampionAvailable(c.id, spent);
-                  const taken = blockedBy.includes(c.id);
-                  const unavailable = spentOut || taken;
-                  const disabled = readOnly || unavailable;
-                  const isOn = selected.includes(c.id);
-                  const reason = spentOut
-                    ? "spent"
-                    : taken
-                      ? "already chosen on the other side"
-                      : isOn
-                        ? "selected"
-                        : readOnly
-                          ? "game locked"
-                          : "available";
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      disabled={disabled}
-                      aria-pressed={isOn}
-                      aria-label={`${c.name}, ${reason}`}
-                      onClick={() => onToggle(c.id)}
-                      className={`touch-target rounded-sm px-3 py-2 text-sm font-medium transition-colors ${
-                        unavailable
-                          ? "cursor-not-allowed bg-ink/5 text-muted line-through opacity-60"
-                          : isOn
-                            ? "bg-ink text-white"
-                            : readOnly
-                              ? "cursor-not-allowed bg-paper text-muted opacity-60"
-                              : "bg-paper text-ink transition-colors hover:bg-cyan/10 active:bg-cyan/20"
-                      }`}
-                    >
-                      {c.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </fieldset>
-          );
-        })}
-        {(() => {
-          // Real champions seen in the actual GRID data that aren't part of the
-          // curated demo roster. Without this bucket, a recommendation could name
-          // a champion (e.g. one only your scout data has seen) with no way to
-          // ever select it here — exactly the scouting/planning mismatch found
-          // during review.
-          const extra = registeredOnlyChampionIds()
-            .slice()
-            .sort((a, b) => championName(a).localeCompare(championName(b)));
-          if (extra.length === 0) return null;
-          return (
-            <fieldset className="min-w-0">
-              <legend className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">
-                Other (seen in match data)
-              </legend>
-              <div className="flex flex-wrap gap-2">
-                {extra.map((id) => {
-                  const spentOut = !allowSpent && !isChampionAvailable(id, spent);
-                  const taken = blockedBy.includes(id);
-                  const unavailable = spentOut || taken;
-                  const disabled = readOnly || unavailable;
-                  const isOn = selected.includes(id);
-                  const name = championName(id);
-                  const reason = spentOut
-                    ? "spent"
-                    : taken
-                      ? "already chosen on the other side"
-                      : isOn
-                        ? "selected"
-                        : readOnly
-                          ? "game locked"
-                          : "available";
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      disabled={disabled}
-                      aria-pressed={isOn}
-                      aria-label={`${name}, ${reason}`}
-                      onClick={() => onToggle(id)}
-                      className={`touch-target rounded-sm px-3 py-2 text-sm font-medium transition-colors ${
-                        unavailable
-                          ? "cursor-not-allowed bg-ink/5 text-muted line-through opacity-60"
-                          : isOn
-                            ? "bg-ink text-white"
-                            : readOnly
-                              ? "cursor-not-allowed bg-paper text-muted opacity-60"
-                              : "bg-paper text-ink transition-colors hover:bg-cyan/10 active:bg-cyan/20"
-                      }`}
-                    >
-                      {name}
-                    </button>
-                  );
-                })}
-              </div>
-            </fieldset>
-          );
-        })()}
+        <ChampionPickerOptions
+          search={search}
+          selected={selected}
+          spent={spent}
+          blockedBy={blockedBy}
+          allowSpent={allowSpent}
+          readOnly={readOnly}
+          onToggle={onToggle}
+        />
       </div>
     </div>
   );
