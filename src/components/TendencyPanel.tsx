@@ -76,9 +76,10 @@ export function TendencyPanel({
               rows={pack.blindPriorities}
             />
             <div>
-              <h3 className="text-sm font-semibold text-ink">Ban → answer</h3>
+              <h3 className="text-sm font-semibold text-ink">Ban → pick set</h3>
               <p className="mb-2 text-sm text-muted">
-                If we ban one of their common picks, what they actually play next.
+                Opponent picks in games where we banned one of their common champions;
+                this is same-game co-occurrence, not a next-pick prediction.
                 Sample is the number of drafts where we banned that champion.
               </p>
               {answers.length === 0 ? (
@@ -97,7 +98,7 @@ export function TendencyPanel({
                           <span>
                             <span className="text-muted">When we ban </span>
                             <strong>{championName(row.bannedChampionId)}</strong>
-                            <span className="text-muted">, they play </span>
+                            <span className="text-muted">, they also pick </span>
                             <strong>{championName(row.answerChampionId)}</strong>
                             {low ? (
                               <span className="ml-2 text-xs font-semibold text-warn">

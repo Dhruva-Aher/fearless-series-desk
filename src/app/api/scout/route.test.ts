@@ -17,6 +17,10 @@ describe("GET /api/scout", () => {
     });
     expect(payload.snapshotDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(payload.summaries.all.pack.matchCount).toBeGreaterThan(0);
+    expect(payload.recommendationEvidence.method).toBe("fearless-opportunity-counts-v1");
+    expect(payload.recommendationPriorStrength).toBe(payload.summaries.all.recommendationPriorStrength);
+    expect(payload.backtestSummary.result.method).toBe("chronological-series-holdout-v1");
+    expect(payload.backtestSummary.result.split.testSeries).toBeGreaterThan(0);
     expect(serialized).not.toMatch(/"(?:matchId|ourPicks|opponentPicks|ourBans|opponentBans|spentEntering|drafts)"/);
   });
 

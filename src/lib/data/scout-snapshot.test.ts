@@ -40,6 +40,7 @@ describe("aggregate GRID snapshot", () => {
       [{ opponentId: "fly", drafts: [draft("15.1", 1, "viktor")] }],
       { viktor: "Viktor" },
       "2026-12-25",
+      20,
     );
     const payload = scoutSnapshotApiPayload(snapshot, "fly");
     const serialized = JSON.stringify(snapshot);
@@ -48,6 +49,11 @@ describe("aggregate GRID snapshot", () => {
     expect(snapshot.scope).toContain("not the full league-wide dataset");
     expect(payload?.source).toBe("aggregate-snapshot");
     expect(payload?.summaries.all.pack.opponentId).toBe("fly");
+    expect(snapshot.recommendationDataset.method).toBe("fearless-opportunity-counts-v1");
+    expect(payload?.recommendationEvidence.method).toBe("fearless-opportunity-counts-v1");
+    expect(payload?.recommendationEvidence.population.draftCount).toBe(0);
+    expect(payload?.recommendationPriorStrength).toBe(20);
+    expect(payload?.summaries.all.recommendationPriorStrength).toBe(20);
     expect(serialized).not.toMatch(/"(?:matchId|ourPicks|opponentPicks|ourBans|opponentBans|spentEntering)"/);
     expect(serialized).not.toContain('"drafts"');
     expect(scoutSnapshotApiPayload(snapshot, "unknown")).toBeNull();

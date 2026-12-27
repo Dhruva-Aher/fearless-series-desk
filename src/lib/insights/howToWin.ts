@@ -39,21 +39,13 @@ export function computeHowToWin(drafts: HistoricalDraft[]): HowToWinInsight[] {
     const withoutChamp = pool.filter((d) => !d.opponentPicks.includes(championId));
     const c9WinsWith = withChamp.filter((d) => d.result === "win").length;
     const c9WinsWithout = withoutChamp.filter((d) => d.result === "win").length;
-    const withRate = withChamp.length > 0 ? c9WinsWith / withChamp.length : null;
-    const withoutRate = withoutChamp.length > 0 ? c9WinsWithout / withoutChamp.length : null;
-    // A high pick rate alone does not justify "deny" — only recommend denying this
-    // champion if C9's record is actually worse when the opponent has it.
-    const recordSupportsDeny =
-      withRate !== null && withoutRate !== null && withoutRate > withRate;
-
+    const outcomeComparison = withoutChamp.length > 0
+      ? `C9 won ${c9WinsWith}/${withChamp.length} games when the opponent had it and ${c9WinsWithout}/${withoutChamp.length} without it.`
+      : `C9 won ${c9WinsWith}/${withChamp.length} games when the opponent had it; there are no games without it in this sample for comparison.`;
     insights.push({
       id: "g1-priority",
-      title: recordSupportsDeny
-        ? `G1 priority: deny ${championName(championId)}`
-        : `G1 trend: they favor ${championName(championId)}`,
-      detail: recordSupportsDeny
-        ? `${championName(championId)} is in ${pct(count, pool.length)} of Game 1 drafts (n=${pool.length}). C9 winrate when they have it: ${c9WinsWith}/${withChamp.length}. When they do not: ${c9WinsWithout}/${withoutChamp.length || 0} — the record favors denying it.`
-        : `${championName(championId)} is in ${pct(count, pool.length)} of Game 1 drafts (n=${pool.length}). C9 winrate when they have it: ${c9WinsWith}/${withChamp.length}. When they do not: ${c9WinsWithout}/${withoutChamp.length || 0} — the sample does not show denying it would help.`,
+      title: `G1 trend: they favor ${championName(championId)}`,
+      detail: `${championName(championId)} appears in ${pct(count, pool.length)} of Game 1 drafts (n=${pool.length}). ${outcomeComparison} This is an observational association and does not establish that banning it improves outcomes.`,
       count,
       sampleSize: pool.length,
     });
@@ -70,8 +62,8 @@ export function computeHowToWin(drafts: HistoricalDraft[]): HowToWinInsight[] {
       if (answer) {
         insights.push({
           id: "ban-answer",
-          title: `If we ban ${championName(championId)}, expect ${championName(answer[0])}`,
-          detail: `In drafts where C9 banned ${championName(championId)}, they played ${championName(answer[0])} in ${answer[1]}/${banned.length} games.`,
+          title: `In C9-ban drafts, opponent picked ${championName(answer[0])}`,
+          detail: `In ${answer[1]}/${banned.length} historical drafts where C9 banned ${championName(championId)}, the opponent also picked ${championName(answer[0])} in the same game. This is a conditional co-occurrence, not an ordered or guaranteed response.`,
           count: answer[1],
           sampleSize: banned.length,
         });

@@ -298,8 +298,9 @@ export function SeriesDesk() {
       <main id="main-content" className="no-print grid gap-12">
         <RightNowPanel
           state={state}
-          pack={pack}
-          impact={impact}
+          evidence={snapshot?.recommendationEvidence}
+          priorStrength={summary.recommendationPriorStrength}
+          backtestSummary={snapshot?.backtestSummary}
           loading={loadingScout || snapshot?.opponentId !== opponentId}
         />
 

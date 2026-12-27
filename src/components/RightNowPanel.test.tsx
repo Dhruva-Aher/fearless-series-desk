@@ -1,66 +1,37 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { buildRecommendationEvidence } from "@/lib/analytics/evidence";
 import { createEmptySeries } from "@/lib/fearless/engine";
-import type { WinImpact, WinImpactRow } from "@/lib/insights/winImpact";
-import type { SeriesState, TendencyPack, TendencyStat } from "@/lib/types";
+import backtestSummary from "@/lib/data/backtest-summary.json";
+import type { HistoricalDraft, SeriesState } from "@/lib/types";
 import { RightNowPanel } from "./RightNowPanel";
 
-function makePack({
-  topPicks = [],
-  topBans = [],
-}: {
-  topPicks?: TendencyStat[];
-  topBans?: TendencyStat[];
-} = {}): TendencyPack {
-  return {
-    opponentId: "fly",
-    patchFilter: "all",
-    matchCount: 10,
-    dateRange: { from: "2026-01-01", to: "2026-01-10" },
-    topPicks,
-    topBans,
-    blindPriorities: [],
-    answersAfterBan: [],
-    gameIndexShiftNotes: [],
-  };
-}
-
-function tendency(
-  championId: string,
+function drafts(
+  opponentId: string,
   count: number,
-  sampleSize: number,
-  byGameIndex: TendencyStat["byGameIndex"] = {},
-): TendencyStat {
-  return {
-    championId,
-    count,
-    sampleSize,
-    rate: count / sampleSize,
-    byGameIndex,
-  };
-}
-
-function impactRow(
-  id: string,
-  title: string,
-  count: number,
-  sampleSize: number,
-  lowConfidence = false,
-): WinImpactRow {
-  return {
-    id,
-    title,
-    detail: "Historical tendency detail.",
-    count,
-    sampleSize,
-    lowConfidence,
-    basis: "Game 1 drafts",
-  };
-}
-
-function makeImpact(rows: WinImpactRow[] = []): WinImpact {
-  return { rows, hidden: 0, draftCount: 10 };
+  picks: Record<string, number> = {},
+  bans: Record<string, number> = {},
+  gameIndex: HistoricalDraft["seriesGameIndex"] = 1,
+): HistoricalDraft[] {
+  return Array.from({ length: count }, (_, index) => ({
+    matchId: `${opponentId}-series-${index}-g${gameIndex}`,
+    opponentId,
+    patch: "15.22",
+    date: "2025-11-01",
+    seriesGameIndex: gameIndex,
+    side: "blue",
+    result: index % 2 === 0 ? "win" : "loss",
+    ourBans: [],
+    opponentBans: Object.entries(bans)
+      .filter(([, occurrences]) => index < occurrences)
+      .map(([championId]) => championId),
+    ourPicks: [],
+    opponentPicks: Object.entries(picks)
+      .filter(([, occurrences]) => index < occurrences)
+      .map(([championId]) => championId),
+    spentEntering: [],
+  }));
 }
 
 function makeState({
@@ -78,234 +49,135 @@ function makeState({
   opponentPicks?: string[];
   priorityBans?: string[];
 } = {}): SeriesState {
-  const state = createEmptySeries({ format: "Bo5", opponentId: "fly", patch: "15.22" });
+  const empty = createEmptySeries({ format: "Bo5", opponentId: "fly", patch: "15.22" });
   return {
-    ...state,
+    ...empty,
     activeGameIndex,
     spentChampions,
     lockedGames,
-    games: state.games.map((game) =>
-      game.gameIndex === activeGameIndex
-        ? { ...game, plannedPicks, opponentPicks, priorityBans }
-        : game,
+    games: empty.games.map((game) =>
+      game.gameIndex === activeGameIndex ? { ...game, plannedPicks, opponentPicks, priorityBans } : game,
     ),
   };
 }
 
 function render(
-  pack: TendencyPack,
-  impact = makeImpact(),
+  history: HistoricalDraft[],
   state = makeState(),
   loading = false,
+  includeBacktest = false,
 ) {
+  const evidence = buildRecommendationEvidence(history, "fly");
   return renderToStaticMarkup(
-    createElement(RightNowPanel, { pack, impact, state, loading }),
+    createElement(RightNowPanel, {
+      evidence,
+      state,
+      loading,
+      backtestSummary: includeBacktest ? backtestSummary : undefined,
+    }),
   );
 }
 
 describe("RightNowPanel", () => {
-  it("skips a C9 pick before ranking opponent pick predictions", () => {
+  it("shows observed and availability-adjusted counts, interval, context, and limitations", () => {
+    const history = [
+      ...drafts("fly", 20, { aatrox: 15 }),
+      ...drafts("tl", 100, { aatrox: 5 }),
+    ];
+    const markup = render(history);
+
+    expect(markup).toContain("Pick pattern: Aatrox");
+    expect(markup).toContain("15/20 eligible");
+    expect(markup).toContain("raw 15/20");
+    expect(markup).toContain("Beta-smoothed estimate · 95% Wilson interval for observed rate");
+    expect(markup).toContain("Other C9 matchups · population baseline");
+    expect(markup).toContain("Opponent-specific · Patch 15.22 · Game 1");
+    expect(markup).toContain("not a calibrated forecast");
+  });
+
+  it("renders the generated held-out results and its simple baseline comparison", () => {
+    const markup = render(drafts("fly", 20, { aatrox: 15 }), makeState(), false, true);
+    const hierarchical = backtestSummary.result.test.pick.hierarchical;
+    const opponent = backtestSummary.result.test.pick.opponent;
+
+    expect(markup).toContain("Historical validation · untouched test");
+    expect(markup).toContain("Untouched test top-1 hit rate");
+    expect(markup).toContain(
+      `Hierarchical top-1: ${hierarchical.top1.hits}/${hierarchical.decisions}`,
+    );
+    expect(markup).toContain(
+      `Opponent-frequency baseline: ${opponent.top1.hits}/${opponent.decisions}`,
+    );
+    expect(markup).toContain(`${hierarchical.headlineHits}/${hierarchical.headlineCalls} matched the held-out game`);
+  });
+
+  it("abstains rather than presenting a 3/100 observation as an expected pick", () => {
+    const markup = render([
+      ...drafts("fly", 100, { aatrox: 3 }),
+      ...drafts("tl", 100, { aatrox: 10 }),
+    ]);
+
+    expect(markup).toContain("No remaining champion has a sufficiently distinct opponent-specific pattern.");
+    expect(markup).not.toContain("Pick pattern: Aatrox");
+  });
+
+  it("labels a 3/3 historical preference as limited and not likely", () => {
+    const markup = render([
+      ...drafts("fly", 3, { aatrox: 3 }),
+      ...drafts("tl", 100),
+    ]);
+
+    expect(markup).toContain("Pick pattern: Aatrox");
+    expect(markup).toContain("3/3 eligible");
+    expect(markup).toContain("wide interval");
+    expect(markup).toContain("not a likely-event claim");
+  });
+
+  it("filters a current pick before ranking and surfaces the next eligible candidate", () => {
     const markup = render(
-      makePack({
-        topPicks: [
-          tendency("aatrox", 9, 10, { 1: { count: 9, sampleSize: 10, rate: 0.9 } }),
-          tendency("azir", 8, 10, { 1: { count: 8, sampleSize: 10, rate: 0.8 } }),
-        ],
-      }),
-      makeImpact(),
+      drafts("fly", 10, { aatrox: 9, azir: 8 }),
       makeState({ plannedPicks: ["aatrox"] }),
     );
 
-    expect(markup).toContain("Expect them to pick Azir");
-    expect(markup).not.toContain("Expect them to pick Aatrox");
+    expect(markup).toContain("Pick pattern: Azir");
+    expect(markup).not.toContain("Pick pattern: Aatrox");
   });
 
-  it("skips an opponent pick before ranking our ban recommendations", () => {
+  it("keeps opponent picks and bans as separate outcomes and respects draft legality", () => {
     const markup = render(
-      makePack(),
-      makeImpact([
-        impactRow("g1-priority", "G1 priority: deny Rumble", 9, 10),
-        impactRow("g1-priority", "G1 priority: deny Azir", 8, 10),
-      ]),
-      makeState({ opponentPicks: ["rumble"] }),
+      drafts("fly", 10, { aatrox: 9 }, { rumble: 9, azir: 8 }),
+      makeState({ opponentPicks: ["rumble"], priorityBans: ["aatrox"] }),
     );
 
-    expect(markup).toContain("Ban Azir");
-    expect(markup).not.toContain("Ban Rumble");
+    expect(markup).toContain("Ban pattern: Azir");
+    expect(markup).not.toContain("Ban pattern: Rumble");
+    expect(markup).not.toContain("Pick pattern: Aatrox");
+    expect(markup).not.toContain("Ban Aatrox");
   });
 
-  it("skips a champion already banned from opponent pick predictions", () => {
-    const markup = render(
-      makePack({
-        topPicks: [
-          tendency("aatrox", 9, 10, { 1: { count: 9, sampleSize: 10, rate: 0.9 } }),
-          tendency("azir", 8, 10, { 1: { count: 8, sampleSize: 10, rate: 0.8 } }),
-        ],
-      }),
-      makeImpact(),
-      makeState({ priorityBans: ["aatrox"] }),
-    );
+  it("excludes spent picks and leaves historical evidence unchanged", () => {
+    const history = drafts("fly", 10, { rumble: 9, azir: 8 }, { bard: 9 });
+    const before = structuredClone(history);
+    const markup = render(history, makeState({ activeGameIndex: 2, spentChampions: ["rumble"] }));
 
-    expect(markup).toContain("Expect them to pick Azir");
-    expect(markup).not.toContain("Expect them to pick Aatrox");
+    expect(markup).not.toContain("Pick pattern: Rumble");
+    expect(markup).toContain("Pick pattern: Azir");
+    expect(history).toEqual(before);
   });
 
-  it("excludes a spent champion from ban tendencies without changing historical evidence", () => {
-    const pack = makePack({
-      topBans: [
-        tendency("rumble", 9, 10, { 2: { count: 9, sampleSize: 10, rate: 0.9 } }),
-        tendency("azir", 8, 10, { 2: { count: 8, sampleSize: 10, rate: 0.8 } }),
-      ],
-    });
-    const before = structuredClone(pack);
-    const markup = render(pack, makeImpact(), makeState({ activeGameIndex: 2, spentChampions: ["rumble"] }));
+  it("abstains when every candidate is unavailable and when the game is locked", () => {
+    const history = drafts("fly", 10, { aatrox: 9 });
+    const unavailable = render(history, makeState({ spentChampions: ["aatrox"] }));
+    const locked = render(history, makeState({ lockedGames: [1] }));
 
-    expect(markup).toContain("Expect them to ban Azir");
-    expect(markup).not.toContain("Expect them to ban Rumble");
-    expect(pack).toEqual(before);
+    expect(unavailable).toContain("No historically observed champion is currently legal");
+    expect(locked).toContain("Game 1 is locked");
+    expect(locked).not.toContain("Pick pattern: Aatrox");
   });
 
-  it("shows no move when every otherwise-solid candidate is unavailable", () => {
-    const markup = render(
-      makePack({
-        topPicks: [tendency("aatrox", 9, 10, { 1: { count: 9, sampleSize: 10, rate: 0.9 } })],
-      }),
-      makeImpact([impactRow("g1-priority", "G1 priority: deny Azir", 8, 10)]),
-      makeState({ plannedPicks: ["aatrox"], priorityBans: ["azir"] }),
-    );
-
-    expect(markup).toContain("No high-confidence move surfaced for this game state.");
-    expect(markup).not.toContain("Ban Azir");
-    expect(markup).not.toContain("Expect them to pick Aatrox");
-  });
-  it("filters a spent champion from tendency recommendations", () => {
-    const markup = render(
-      makePack({
-        topPicks: [
-          tendency("rumble", 7, 10, { 1: { count: 4, sampleSize: 5, rate: 0.8 } }),
-          tendency("azir", 6, 10, { 1: { count: 3, sampleSize: 5, rate: 0.6 } }),
-        ],
-      }),
-      makeImpact(),
-      makeState({ spentChampions: ["rumble"] }),
-    );
-
-    expect(markup).toContain("Expect them to pick Azir");
-    expect(markup).not.toContain("Rumble");
-    expect(markup).toContain("3/5");
-  });
-
-  it("filters a spent Game 1 deny from win impact before falling back to a live tendency", () => {
-    const markup = render(
-      makePack({
-        topPicks: [
-          tendency("rumble", 7, 10, { 1: { count: 4, sampleSize: 5, rate: 0.8 } }),
-          tendency("azir", 6, 10, { 1: { count: 3, sampleSize: 5, rate: 0.6 } }),
-        ],
-      }),
-      makeImpact([impactRow("g1-priority", "G1 priority: deny Rumble", 4, 5)]),
-      makeState({ spentChampions: ["rumble"] }),
-    );
-
-    expect(markup).toContain("Expect them to pick Azir");
-    expect(markup).not.toContain("Ban Rumble");
-    expect(markup).not.toContain("Rumble");
-  });
-
-  it("uses the solid Game 1 ban-impact insight ahead of general tendencies", () => {
-    const markup = render(
-      makePack({
-        topPicks: [
-          tendency("azir", 8, 10, { 1: { count: 4, sampleSize: 5, rate: 0.8 } }),
-        ],
-      }),
-      makeImpact([impactRow("g1-priority", "G1 priority: deny Rumble", 4, 5)]),
-    );
-
-    expect(markup).toContain("Ban Rumble");
-    expect(markup).toContain("Game 1 priority deny");
-    expect(markup).toContain("4/5");
-    expect(markup).not.toContain("Expect them to pick Azir");
-  });
-
-  it("does not turn conditional ban-answer insights into direct ban calls", () => {
-    const markup = render(
-      makePack({ topPicks: [tendency("azir", 1, 2)] }),
-      makeImpact([impactRow("ban-answer", "If we ban Rumble, expect Azir", 4, 5)]),
-    );
-
-    expect(markup).toContain("No high-confidence move surfaced for this game state.");
-    expect(markup).not.toContain("Ban Rumble");
-    expect(markup).not.toContain("Expect them to pick Azir");
-  });
-
-  it("prefers evidence for the active game and reports that game’s sample", () => {
-    const markup = render(
-      makePack({
-        topPicks: [
-          tendency("rumble", 8, 10, { 2: { count: 1, sampleSize: 5, rate: 0.2 } }),
-          tendency("azir", 6, 10, { 2: { count: 4, sampleSize: 5, rate: 0.8 } }),
-        ],
-      }),
-      makeImpact(),
-      makeState({ activeGameIndex: 2 }),
-    );
-
-    expect(markup).toContain("Current series read · Game 2");
-    expect(markup).toContain("Expect them to pick Azir");
-    expect(markup).toContain("Game 2 pick pattern");
-    expect(markup).toContain("4/5");
-    expect(markup).not.toContain("Rumble");
-  });
-
-  it("uses a clearly labeled all-game tendency only when current-game evidence is not solid", () => {
-    const markup = render(
-      makePack({
-        topBans: [
-          tendency("bard", 6, 10, { 2: { count: 1, sampleSize: 4, rate: 0.25 } }),
-        ],
-      }),
-      makeImpact(),
-      makeState({ activeGameIndex: 2 }),
-    );
-
-    // topBans are the opponent's bans: the call must say they ban Bard, not
-    // imply Bard is an expected pick.
-    expect(markup).toContain("Expect them to ban Bard");
-    expect(markup).not.toContain("Expect them to pick Bard");
-    expect(markup).toContain("All-game priority-ban pattern");
-    expect(markup).toContain("6/10");
-  });
-
-  it("shows the honest fallback when all remaining evidence is below the solid threshold", () => {
-    const markup = render(
-      makePack({ topPicks: [tendency("azir", 1, 2, { 1: { count: 1, sampleSize: 2, rate: 0.5 } })] }),
-    );
-
-    expect(markup).toContain("No high-confidence move surfaced for this game state.");
-    expect(markup).not.toContain("Expect them to pick Azir");
-  });
-
-  it("does not recommend a new move for a locked active game", () => {
-    const markup = render(
-      makePack({ topPicks: [tendency("azir", 5, 6, { 2: { count: 4, sampleSize: 5, rate: 0.8 } })] }),
-      makeImpact(),
-      makeState({ activeGameIndex: 2, lockedGames: [2] }),
-    );
-
-    expect(markup).toContain("Game 2 is locked");
-    expect(markup).not.toContain("Expect them to pick Azir");
-  });
-
-  it("shows a loading skeleton instead of a potentially stale recommendation", () => {
-    const markup = render(
-      makePack({ topPicks: [tendency("azir", 5, 6, { 1: { count: 4, sampleSize: 5, rate: 0.8 } })] }),
-      makeImpact(),
-      makeState(),
-      true,
-    );
-
+  it("shows a loading skeleton rather than a stale recommendation", () => {
+    const markup = render(drafts("fly", 10, { aatrox: 9 }), makeState(), true);
     expect(markup).toContain('role="status"');
-    expect(markup).not.toContain("Expect them to pick Azir");
+    expect(markup).not.toContain("Pick pattern: Aatrox");
   });
 });

@@ -4,6 +4,7 @@ import { registerChampionNames } from "@/lib/data/champions";
 import { OPPONENTS } from "@/lib/data/opponents";
 import { buildScoutSnapshot } from "@/lib/data/scout-snapshot";
 import { loadLocalGridDrafts } from "@/lib/grid/local-files";
+import { runWalkForwardBacktest } from "@/lib/analytics/backtest";
 
 async function main() {
   const datasets = [];
@@ -23,7 +24,14 @@ async function main() {
   }
 
   registerChampionNames(championNames);
-  const snapshot = buildScoutSnapshot(datasets, championNames, new Date().toISOString().slice(0, 10));
+  const allDrafts = datasets.flatMap((dataset) => dataset.drafts);
+  const recommendationPriorStrength = runWalkForwardBacktest(allDrafts).priorStrength;
+  const snapshot = buildScoutSnapshot(
+    datasets,
+    championNames,
+    new Date().toISOString().slice(0, 10),
+    recommendationPriorStrength,
+  );
   const output = path.join(process.cwd(), "src/lib/data/scout-snapshot.json");
   mkdirSync(path.dirname(output), { recursive: true });
   writeFileSync(output, `${JSON.stringify(snapshot)}\n`);

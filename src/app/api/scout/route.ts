@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import scoutSnapshot from "@/lib/data/scout-snapshot.json";
+import backtestSummary from "@/lib/data/backtest-summary.json";
 import { scoutSnapshotApiPayload } from "@/lib/data/scout-snapshot";
 import { OPPONENTS } from "@/lib/data/opponents";
 
@@ -12,7 +13,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unknown opponent" }, { status: 400 });
   }
 
-  const payload = scoutSnapshotApiPayload(scoutSnapshot, opponentId);
+  const payload = scoutSnapshotApiPayload(scoutSnapshot, opponentId, backtestSummary);
   if (!payload) {
     return NextResponse.json(
       { error: "No aggregate snapshot for this opponent" },

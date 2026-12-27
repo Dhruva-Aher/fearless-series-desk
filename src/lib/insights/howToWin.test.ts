@@ -32,11 +32,7 @@ describe("how-to-win insights", () => {
     }
   });
 
-  // Regression test for a real bug found via code review: the G1 insight used to
-  // title itself "G1 priority: deny X" purely because X was the opponent's most
-  // frequent pick, even when C9's own win/loss record showed they did *better*
-  // when the opponent had X. That is not evidence for denying X.
-  it("does not recommend denying a champion when C9's record is better when they have it", () => {
+  it("describes a G1 pick and win-rate comparison as observational, not a ban recommendation", () => {
     // Mirrors the real FlyQuest/Rumble shape: Rumble is the most common G1 pick,
     // but C9 wins more often with Rumble present (3/5) than without it (2/5).
     const drafts: HistoricalDraft[] = [
@@ -56,10 +52,21 @@ describe("how-to-win insights", () => {
     expect(g1).toBeDefined();
     expect(g1!.title).not.toMatch(/^G1 priority: deny/);
     expect(g1!.title).toMatch(/^G1 trend: they favor/);
-    expect(g1!.detail).toMatch(/does not show denying it would help/);
+    expect(g1!.detail).toMatch(/observational association/);
+    expect(g1!.detail).toMatch(/does not establish that banning it improves outcomes/);
   });
 
-  it("does recommend denying a champion when C9's record is genuinely worse when they have it", () => {
+  it("does not show a 0/0 outcome comparison when every game includes the champion", () => {
+    const insights = computeHowToWin([
+      draft({ matchId: "m1", opponentPicks: ["aatrox"] }),
+      draft({ matchId: "m2", opponentPicks: ["aatrox"] }),
+    ]);
+    const g1 = insights.find((insight) => insight.id === "g1-priority");
+    expect(g1?.detail).toMatch(/no games without it in this sample for comparison/);
+    expect(g1?.detail).not.toMatch(/0\/0/);
+  });
+
+  it("does not turn a worse observational record into a causal ban recommendation", () => {
     const drafts: HistoricalDraft[] = [
       draft({ matchId: "m1", opponentPicks: ["viktor"], result: "loss" }),
       draft({ matchId: "m2", opponentPicks: ["viktor"], result: "loss" }),
@@ -75,7 +82,23 @@ describe("how-to-win insights", () => {
     const insights = computeHowToWin(drafts);
     const g1 = insights.find((i) => i.id === "g1-priority");
     expect(g1).toBeDefined();
-    expect(g1!.title).toMatch(/^G1 priority: deny Viktor/);
-    expect(g1!.detail).toMatch(/record favors denying it/);
+    expect(g1!.title).toMatch(/^G1 trend: they favor Viktor/);
+    expect(g1!.detail).toMatch(/observational association/);
+    expect(g1!.detail).toMatch(/does not establish that banning it improves outcomes/);
+  });
+
+  it("describes ban answers as same-game conditional co-occurrences", () => {
+    const drafts = [
+      draft({ matchId: "m1", opponentPicks: ["aatrox"] }),
+      draft({ matchId: "m2", opponentPicks: ["aatrox"] }),
+      draft({ matchId: "m3", opponentPicks: ["aatrox"] }),
+      draft({ matchId: "m4", ourBans: ["aatrox"], opponentPicks: ["azir"] }),
+      draft({ matchId: "m5", ourBans: ["aatrox"], opponentPicks: ["azir"] }),
+    ];
+    const answer = computeHowToWin(drafts).find((insight) => insight.id === "ban-answer");
+    expect(answer?.title).toMatch(/^In C9-ban drafts/);
+    expect(answer?.detail).toMatch(/same game/);
+    expect(answer?.detail).toMatch(/not an ordered or guaranteed response/);
+    expect(answer?.detail).not.toMatch(/If we ban/);
   });
 });
