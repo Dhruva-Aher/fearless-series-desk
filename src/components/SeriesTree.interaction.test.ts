@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerChampionName } from "@/lib/data/champions";
 import { createFlyQuestDemoPlan } from "@/lib/data/demo-plan";
-import { createEmptySeries, updateGamePlan } from "@/lib/fearless/engine";
+import { addDenialBranch, createEmptySeries, updateGamePlan } from "@/lib/fearless/engine";
 import type { SeriesState } from "@/lib/types";
 import { SeriesDesk } from "./SeriesDesk";
 import { SeriesTree } from "./SeriesTree";
@@ -133,6 +133,117 @@ describe("persistent selected champions", () => {
     expect(option(THEIRS(1), "Pantheon")?.disabled).toBe(true);
     click(option(THEIRS(1), "Pantheon"));
     expect(latest.state?.games[0].opponentPicks).toEqual([]);
+  });
+});
+
+describe("picker capacity and availability", () => {
+  it("disables full C9 picks, including registered champions, and restores options after removal", () => {
+    registerChampionName("pantheon", "Pantheon");
+    mount(createElement(Harness, { initial: createFlyQuestDemoPlan() }));
+
+    setValue(search(C9(1)), "renekton");
+    const renekton = option(C9(1), "Renekton");
+    expect(renekton?.disabled).toBe(true);
+    expect(renekton?.getAttribute("aria-label")).toContain("list full (5/5)");
+    click(renekton);
+    expect(latest.state?.games[0].plannedPicks).toHaveLength(5);
+
+    setValue(search(C9(1)), "pantheon");
+    const pantheon = option(C9(1), "Pantheon");
+    expect(pantheon?.disabled).toBe(true);
+    expect(pantheon?.getAttribute("aria-label")).toContain("list full (5/5)");
+
+    click(removeButton(C9(1), "Azir"));
+    expect(option(C9(1), "Pantheon")?.disabled).toBe(false);
+    click(option(C9(1), "Pantheon"));
+    expect(latest.state?.games[0].plannedPicks).toContain("pantheon");
+  });
+
+  it("disables a full opponent-pick list but restores the removed slot", () => {
+    const initial = updateGamePlan(emptyBo3(), 1, {
+      opponentPicks: ["ornn", "maokai", "ahri", "varus", "rell"],
+    });
+    mount(createElement(Harness, { initial }));
+
+    setValue(search(THEIRS(1)), "renekton");
+    const renekton = option(THEIRS(1), "Renekton");
+    expect(renekton?.disabled).toBe(true);
+    expect(renekton?.getAttribute("aria-label")).toContain("list full (5/5)");
+    click(renekton);
+    expect(latest.state?.games[0].opponentPicks).toHaveLength(5);
+
+    click(removeButton(THEIRS(1), "Ornn"));
+    expect(option(THEIRS(1), "Renekton")?.disabled).toBe(false);
+    click(option(THEIRS(1), "Renekton"));
+    expect(latest.state?.games[0].opponentPicks).toContain("renekton");
+  });
+
+  it("disables a full ban list, restores its capacity after removal, and describes a ban accurately", () => {
+    const initial = updateGamePlan(emptyBo3(), 1, {
+      priorityBans: ["aatrox", "xinzhao", "lucian", "camille", "gwen"],
+    });
+    mount(createElement(Harness, { initial }));
+
+    setValue(search(BANS(1)), "renekton");
+    const renekton = option(BANS(1), "Renekton");
+    expect(renekton?.disabled).toBe(true);
+    expect(renekton?.getAttribute("aria-label")).toContain("list full (5/5)");
+    click(renekton);
+    expect(latest.state?.games[0].priorityBans).toHaveLength(5);
+
+    click(removeButton(BANS(1), "Aatrox"));
+    expect(option(BANS(1), "Renekton")?.disabled).toBe(false);
+    click(option(BANS(1), "Renekton"));
+    expect(latest.state?.games[0].priorityBans).toContain("renekton");
+
+    setValue(search(C9(1)), "renekton");
+    const banned = option(C9(1), "Renekton");
+    expect(banned?.disabled).toBe(true);
+    expect(banned?.getAttribute("aria-label")).toContain("banned this game");
+    expect(banned?.getAttribute("aria-label")).not.toContain("other side");
+  });
+});
+
+describe("backup branch availability", () => {
+  it("keeps existing branches visible and excludes their replacement from another branch", () => {
+    const planned = updateGamePlan(emptyBo3(), 1, { plannedPicks: ["aatrox", "ksante"] });
+    const initial = addDenialBranch(planned, 1, "aatrox", "pantheon");
+    mount(createElement(Harness, { initial }));
+
+    expect(container.textContent).toContain("If Aatrox is gone, play Pantheon");
+    const selects = container.querySelectorAll("select");
+    setValue(selects[0] as HTMLSelectElement, "ksante");
+    const backupValues = Array.from((selects[1] as HTMLSelectElement).options).map((option) => option.value);
+
+    expect(backupValues).not.toContain("pantheon");
+    expect(latest.state?.games[0].branchIfDenied).toEqual([
+      { denied: "aatrox", replaceWith: "pantheon" },
+    ]);
+  });
+});
+
+describe("lock eligibility in the planner", () => {
+  it("disables an out-of-order lock with the earliest prerequisite and unlocks when it is satisfied", () => {
+    mount(createElement(Harness, { initial: createFlyQuestDemoPlan() }));
+    click(tab(2));
+
+    const lockSecond = Array.from(container.querySelectorAll("button")).find((button) =>
+      button.textContent?.startsWith("Lock Game 2 picks"),
+    );
+    expect(lockSecond?.disabled).toBe(true);
+    expect(container.textContent).toContain("Lock Game 1 before locking Game 2.");
+
+    click(tab(1));
+    click(Array.from(container.querySelectorAll("button")).find((button) =>
+      button.textContent === "Lock Game 1 picks and advance",
+    ) ?? null);
+
+    click(tab(2));
+    const eligibleLock = Array.from(container.querySelectorAll("button")).find((button) =>
+      button.textContent?.startsWith("Lock Game 2 picks"),
+    );
+    expect(eligibleLock?.disabled).toBe(false);
+    expect(container.textContent).not.toContain("Lock Game 1 before locking Game 2.");
   });
 });
 

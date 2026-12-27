@@ -2,6 +2,18 @@ import type { GamePlan, SeriesFormat, SeriesState } from "@/lib/types";
 
 type GameIndex = GamePlan["gameIndex"];
 export type ChampionListKey = "plannedPicks" | "opponentPicks" | "priorityBans";
+export type RecommendationAction = "ban" | "expect-pick" | "expect-ban";
+
+export type ChampionRestriction =
+  | { kind: "not-in-series" }
+  | { kind: "selected" }
+  | { kind: "locked" }
+  | { kind: "spent" }
+  | { kind: "banned" }
+  | { kind: "picked-by-c9" }
+  | { kind: "picked-by-opponent" }
+  | { kind: "list-full"; current: number; max: number }
+  | { kind: "available" };
 
 /** A finalized professional draft has five picks per team. */
 export const PICKS_PER_TEAM = 5;
@@ -49,6 +61,62 @@ export function isChampionAvailable(
 
 function isLocked(state: SeriesState, gameIndex: GameIndex): boolean {
   return state.lockedGames?.includes(gameIndex) ?? false;
+}
+
+/**
+ * Explains whether a champion can be added to one list in the current draft.
+ * A selection already in that list remains removable; callers apply locked
+ * state separately to keep the reason precise while preserving inspection.
+ */
+export function championRestriction(
+  state: SeriesState,
+  gameIndex: GameIndex,
+  key: ChampionListKey,
+  championId: string,
+): ChampionRestriction {
+  const game = state.games.find((candidate) => candidate.gameIndex === gameIndex);
+  if (!game) return { kind: "not-in-series" };
+  if (game[key].includes(championId)) return { kind: "selected" };
+  if (isLocked(state, gameIndex)) return { kind: "locked" };
+  if (!isChampionAvailable(championId, state.spentChampions)) return { kind: "spent" };
+  if (key !== "priorityBans" && game.priorityBans.includes(championId)) {
+    return { kind: "banned" };
+  }
+  if (key !== "plannedPicks" && game.plannedPicks.includes(championId)) {
+    return { kind: "picked-by-c9" };
+  }
+  if (key !== "opponentPicks" && game.opponentPicks.includes(championId)) {
+    return { kind: "picked-by-opponent" };
+  }
+
+  const max = key === "priorityBans" ? MAX_PRIORITY_BANS : PICKS_PER_TEAM;
+  if (game[key].length >= max) {
+    return { kind: "list-full", current: game[key].length, max };
+  }
+  return { kind: "available" };
+}
+
+/**
+ * True only when the champion remains a legal candidate for this actionable
+ * call in the current draft. Opponent ban predictions are not limited by our
+ * own ban-list capacity, but cannot contradict a current pick or ban.
+ */
+export function isRecommendationEligible(
+  state: SeriesState,
+  gameIndex: GameIndex,
+  action: RecommendationAction,
+  championId: string,
+): boolean {
+  if (isLocked(state, gameIndex)) return false;
+  const key: ChampionListKey =
+    action === "ban"
+      ? "priorityBans"
+      : action === "expect-pick"
+        ? "opponentPicks"
+        : "priorityBans";
+  const restriction = championRestriction(state, gameIndex, key, championId);
+  return restriction.kind === "available" ||
+    (action === "expect-ban" && restriction.kind === "list-full");
 }
 
 export function spendChampions(
@@ -163,18 +231,7 @@ export function toggleGameChampion(
       [key]: current.filter((id) => id !== championId),
     });
   }
-
-  const max = key === "priorityBans" ? MAX_PRIORITY_BANS : PICKS_PER_TEAM;
-  const usedElsewhere = (["plannedPicks", "opponentPicks", "priorityBans"] as const)
-    .filter((other) => other !== key)
-    .some((other) => game[other].includes(championId));
-  if (
-    current.length >= max ||
-    usedElsewhere ||
-    !isChampionAvailable(championId, state.spentChampions)
-  ) {
-    return state;
-  }
+  if (championRestriction(state, gameIndex, key, championId).kind !== "available") return state;
   return updateGamePlan(state, gameIndex, { [key]: [...current, championId] });
 }
 
@@ -194,6 +251,7 @@ export function addDenialBranch(
   if (!denied || !replaceWith || denied === replaceWith) return state;
   if (!game.plannedPicks.includes(denied)) return state;
   if (game.branchIfDenied.some((b) => b.denied === denied)) return state;
+  if (game.branchIfDenied.some((b) => b.replaceWith === replaceWith)) return state;
   const usedInGame = [...game.plannedPicks, ...game.opponentPicks, ...game.priorityBans];
   if (usedInGame.includes(replaceWith)) return state;
   if (!isChampionAvailable(replaceWith, state.spentChampions)) return state;

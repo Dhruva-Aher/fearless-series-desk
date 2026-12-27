@@ -20,6 +20,15 @@ export interface PlanIssue {
   message: string;
 }
 
+export type LockEligibility =
+  | { ok: true; issues: [] }
+  | {
+      ok: false;
+      reason: "missing" | "locked" | "order" | "issues";
+      message: string;
+      issues: PlanIssue[];
+    };
+
 export function isGameLocked(state: SeriesState, gameIndex: GameIndex): boolean {
   return state.lockedGames?.includes(gameIndex) ?? false;
 }
@@ -96,6 +105,7 @@ export function validateGamePlan(state: SeriesState, gameIndex: GameIndex): Plan
 
   const usedInGame = new Set([...game.plannedPicks, ...game.opponentPicks, ...game.priorityBans]);
   const branchDenied = new Set<string>();
+  const branchReplacements = new Set<string>();
   for (const branch of game.branchIfDenied) {
     const label = `Backup ${name(branch.denied)} → ${name(branch.replaceWith)}`;
     if (!game.plannedPicks.includes(branch.denied)) {
@@ -104,6 +114,14 @@ export function validateGamePlan(state: SeriesState, gameIndex: GameIndex): Plan
       issues.push({ kind: "invalid-branch", championId: branch.denied, message: `${label}: ${name(branch.denied)} already has a backup.` });
     }
     branchDenied.add(branch.denied);
+    if (branchReplacements.has(branch.replaceWith)) {
+      issues.push({
+        kind: "invalid-branch",
+        championId: branch.replaceWith,
+        message: `Backup ${name(branch.replaceWith)} is already used by another denial branch; each branch needs a distinct replacement.`,
+      });
+    }
+    branchReplacements.add(branch.replaceWith);
     if (spent.has(branch.replaceWith)) {
       issues.push({ kind: "invalid-branch", championId: branch.replaceWith, message: `${label}: ${name(branch.replaceWith)} is already spent.` });
     } else if (usedInGame.has(branch.replaceWith)) {
@@ -123,27 +141,59 @@ export function validateGamePlan(state: SeriesState, gameIndex: GameIndex): Plan
   return issues;
 }
 
-/** Lock a game through the engine and remember that it is locked. */
-export function lockGame(state: SeriesState, gameIndex: GameIndex): SeriesState {
-  if (isGameLocked(state, gameIndex)) {
-    throw new Error(`Game ${gameIndex} is already locked.`);
-  }
-  const game = state.games.find((g) => g.gameIndex === gameIndex);
+/** Shared lock preflight for the planner UI and the state transition itself. */
+export function lockEligibility(
+  state: SeriesState,
+  gameIndex: GameIndex,
+): LockEligibility {
+  const game = state.games.find((candidate) => candidate.gameIndex === gameIndex);
   if (!game) {
-    throw new Error(`Game ${gameIndex} is not part of this ${state.format} series.`);
+    return {
+      ok: false,
+      reason: "missing",
+      message: `Game ${gameIndex} is not part of this ${state.format} series.`,
+      issues: [],
+    };
   }
+  if (isGameLocked(state, gameIndex)) {
+    return {
+      ok: false,
+      reason: "locked",
+      message: `Game ${gameIndex} is already locked.`,
+      issues: [],
+    };
+  }
+
   const earlierUnlocked = state.games
-    .filter((g) => g.gameIndex < gameIndex)
-    .find((g) => !isGameLocked(state, g.gameIndex));
+    .filter((candidate) => candidate.gameIndex < gameIndex)
+    .find((candidate) => !isGameLocked(state, candidate.gameIndex));
   if (earlierUnlocked) {
-    throw new Error(
-      `Lock Game ${earlierUnlocked.gameIndex} before Game ${gameIndex}: Fearless games must be locked in order.`,
-    );
+    return {
+      ok: false,
+      reason: "order",
+      message: `Lock Game ${earlierUnlocked.gameIndex} before locking Game ${gameIndex}.`,
+      issues: [],
+    };
   }
+
   const issues = validateGamePlan(state, gameIndex);
   if (issues.length > 0) {
-    throw new Error(issues.map((issue) => issue.message).join(" "));
+    return {
+      ok: false,
+      reason: "issues",
+      message: issues[0].message,
+      issues,
+    };
   }
+  return { ok: true, issues: [] };
+}
+
+/** Lock a game through the engine and remember that it is locked. */
+export function lockGame(state: SeriesState, gameIndex: GameIndex): SeriesState {
+  const eligibility = lockEligibility(state, gameIndex);
+  if (!eligibility.ok) throw new Error(eligibility.message);
+  const game = state.games.find((g) => g.gameIndex === gameIndex);
+  if (!game) throw new Error(`Game ${gameIndex} is not part of this ${state.format} series.`);
   const next = lockGamePicks(state, gameIndex, game.plannedPicks, game.opponentPicks, game.priorityBans);
   return { ...next, lockedGames: [...(state.lockedGames ?? []), gameIndex] };
 }

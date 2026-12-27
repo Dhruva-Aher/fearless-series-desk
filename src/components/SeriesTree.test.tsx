@@ -12,9 +12,10 @@ describe("SeriesTree champion choices", () => {
     const markup = renderToStaticMarkup(
       createElement(ChampionPickerOptions, {
         search: "",
+        state: createEmptySeries({ format: "Bo3", opponentId: "fly", patch: "15.22" }),
+        gameIndex: 1,
+        listKey: "plannedPicks",
         selected: [],
-        spent: [],
-        blockedBy: [],
         onToggle: () => undefined,
       }),
     );
@@ -31,9 +32,10 @@ describe("SeriesTree champion choices", () => {
     const markup = renderToStaticMarkup(
       createElement(ChampionPickerOptions, {
         search: "fIlTeR tArGeT",
+        state: createEmptySeries({ format: "Bo3", opponentId: "fly", patch: "15.22" }),
+        gameIndex: 1,
+        listKey: "plannedPicks",
         selected: [],
-        spent: [],
-        blockedBy: [],
         onToggle: () => undefined,
       }),
     );

@@ -1,6 +1,7 @@
 "use client";
 
 import { championDisplayNames, championName, normalizeChampName } from "@/lib/data/champions";
+import { isRecommendationEligible } from "@/lib/fearless/engine";
 import { isGameLocked } from "@/lib/fearless/locks";
 import { confidenceFor } from "@/lib/insights/confidence";
 import type { WinImpact, WinImpactRow } from "@/lib/insights/winImpact";
@@ -36,7 +37,6 @@ function winImpactRecommendation(
 ): Recommendation | null {
   if (state.activeGameIndex !== 1) return null;
 
-  const spent = new Set(state.spentChampions);
   const candidate = impact.rows
     .filter(
       (row) =>
@@ -47,7 +47,8 @@ function winImpactRecommendation(
     .map((row) => ({ row, championId: championIdFromPriorityRow(row) }))
     .filter(
       (entry): entry is { row: WinImpactRow; championId: string } =>
-        entry.championId !== null && !spent.has(entry.championId),
+        entry.championId !== null &&
+        isRecommendationEligible(state, state.activeGameIndex, "ban", entry.championId),
     )
     .sort(
       (a, b) =>
@@ -68,7 +69,7 @@ function winImpactRecommendation(
 function tendencyCandidates(
   pack: TendencyPack,
   gameIndex: SeriesState["activeGameIndex"],
-  spent: Set<string>,
+  state: SeriesState,
   gameSpecific: boolean,
 ): TendencyCandidate[] {
   const candidates: TendencyCandidate[] = [];
@@ -79,7 +80,7 @@ function tendencyCandidates(
 
   for (const { rows, basis, action } of sources) {
     for (const row of rows) {
-      if (spent.has(row.championId)) continue;
+      if (!isRecommendationEligible(state, gameIndex, action, row.championId)) continue;
       const evidence = gameSpecific ? row.byGameIndex[gameIndex] : row;
       if (!evidence || confidenceFor(evidence.count, evidence.sampleSize) !== "solid") {
         continue;
@@ -115,10 +116,9 @@ function selectRecommendation(
   const winImpact = winImpactRecommendation(impact, state);
   if (winImpact) return winImpact;
 
-  const spent = new Set(state.spentChampions);
-  const currentGame = tendencyCandidates(pack, state.activeGameIndex, spent, true)[0];
+  const currentGame = tendencyCandidates(pack, state.activeGameIndex, state, true)[0];
   const candidate =
-    currentGame ?? tendencyCandidates(pack, state.activeGameIndex, spent, false)[0];
+    currentGame ?? tendencyCandidates(pack, state.activeGameIndex, state, false)[0];
 
   return candidate
     ? {

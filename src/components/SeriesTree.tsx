@@ -12,6 +12,7 @@ import {
   PICKS_PER_TEAM,
   addDenialBranch,
   availableChampionIds,
+  championRestriction,
   isChampionAvailable,
   removeDenialBranch,
   toggleGameChampion,
@@ -20,6 +21,7 @@ import {
 } from "@/lib/fearless/engine";
 import {
   isGameLocked,
+  lockEligibility,
   lockGame,
   spentForGame,
   validateGamePlan,
@@ -47,9 +49,13 @@ export function SeriesTree({
   const spentBefore = spentForGame(state, active.gameIndex);
   const issues = validateGamePlan(state, active.gameIndex);
   const conflicts = issues.filter((issue) => issue.kind !== "incomplete");
-  const incomplete = issues.find((issue) => issue.kind === "incomplete");
+  const lockEligibilityResult = lockEligibility(state, active.gameIndex);
   const remaining = availableChampionIds(allChampionIds(), state.spentChampions);
-  const [lockError, setLockError] = useState<string | null>(null);
+  const [lockError, setLockError] = useState<{
+    gameIndex: SeriesState["activeGameIndex"];
+    sourceState: SeriesState;
+    message: string;
+  } | null>(null);
 
   function setActive(gameIndex: SeriesState["activeGameIndex"]) {
     setLockError(null);
@@ -66,7 +72,11 @@ export function SeriesTree({
       setLockError(null);
       onChange(lockGame(state, active.gameIndex));
     } catch (err) {
-      setLockError(err instanceof Error ? err.message : "Fearless lock failed");
+      setLockError({
+        gameIndex: active.gameIndex,
+        sourceState: state,
+        message: err instanceof Error ? err.message : "Fearless lock failed",
+      });
     }
   }
 
@@ -151,7 +161,10 @@ export function SeriesTree({
           key={`${active.gameIndex}-priorityBans`}
           title={`Game ${active.gameIndex} priority bans`}
           meaning="Banned-but-unpicked champions stay available later. Spent champions cannot be banned. Max 5."
+          listKey="priorityBans"
           max={MAX_PRIORITY_BANS}
+          gameIndex={active.gameIndex}
+          state={state}
           selected={active.priorityBans}
           spent={spentBefore}
           blockedBy={[...active.plannedPicks, ...active.opponentPicks]}
@@ -162,7 +175,10 @@ export function SeriesTree({
           key={`${active.gameIndex}-plannedPicks`}
           title={`Game ${active.gameIndex} C9 picks`}
           meaning="These picks spend for both teams after lock. Max 5."
+          listKey="plannedPicks"
           max={PICKS_PER_TEAM}
+          gameIndex={active.gameIndex}
+          state={state}
           selected={active.plannedPicks}
           spent={spentBefore}
           blockedBy={[...active.opponentPicks, ...active.priorityBans]}
@@ -173,7 +189,10 @@ export function SeriesTree({
           key={`${active.gameIndex}-opponentPicks`}
           title={`Game ${active.gameIndex} opponent picks`}
           meaning="Their expected picks. Also spent after lock. Max 5."
+          listKey="opponentPicks"
           max={PICKS_PER_TEAM}
+          gameIndex={active.gameIndex}
+          state={state}
           selected={active.opponentPicks}
           spent={spentBefore}
           blockedBy={[...active.plannedPicks, ...active.priorityBans]}
@@ -236,9 +255,9 @@ export function SeriesTree({
         </div>
       ) : null}
 
-      {lockError ? (
+      {lockError && lockError.gameIndex === active.gameIndex && lockError.sourceState === state ? (
         <p className="text-sm font-medium text-danger" role="alert">
-          {lockError} Fix the picks, then lock again.
+          {lockError.message}
         </p>
       ) : null}
 
@@ -246,7 +265,7 @@ export function SeriesTree({
         <button
           type="button"
           onClick={lockAndAdvance}
-          disabled={locked || issues.length > 0}
+          disabled={!lockEligibilityResult.ok}
           className="touch-target rounded-sm bg-cyan px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-cyan-deep hover:text-white active:bg-cyan-active active:text-white disabled:cursor-not-allowed disabled:opacity-40"
         >
           {locked
@@ -256,10 +275,12 @@ export function SeriesTree({
         <p className="text-sm text-muted">
           {locked
             ? "Read-only: these picks are spent for the rest of the series."
-            : conflicts.length > 0
+            : !lockEligibilityResult.ok && lockEligibilityResult.reason === "order"
+              ? lockEligibilityResult.message
+              : conflicts.length > 0
               ? "Resolve the conflicts above to lock."
-              : incomplete
-                ? incomplete.message
+              : !lockEligibilityResult.ok
+                ? lockEligibilityResult.message
                 : "Spends C9 picks and their picks for the rest of the series."}
         </p>
       </div>
@@ -290,10 +311,14 @@ function BranchEditor({
     ...plan.opponentPicks,
     ...plan.priorityBans,
   ]);
+  const usedBackups = new Set(plan.branchIfDenied.map((branch) => branch.replaceWith));
   // Backups must be live: not spent earlier in the series and not already
-  // banned or picked by either side in this game.
+  // banned or picked by either side in this game, or assigned to another branch.
   const backupChampionIds = allChampionIds()
-    .filter((id) => isChampionAvailable(id, spent) && !usedInGame.has(id))
+    .filter(
+      (id) =>
+        isChampionAvailable(id, spent) && !usedInGame.has(id) && !usedBackups.has(id),
+    )
     .sort((a, b) => championName(a).localeCompare(championName(b)));
 
   return (
@@ -379,16 +404,18 @@ function BranchEditor({
 
 export function ChampionPickerOptions({
   search,
+  state,
+  gameIndex,
+  listKey,
   selected,
-  spent,
-  blockedBy,
   readOnly = false,
   onToggle,
 }: {
   search: string;
+  state: SeriesState;
+  gameIndex: SeriesState["activeGameIndex"];
+  listKey: ChampionListKey;
   selected: string[];
-  spent: string[];
-  blockedBy: string[];
   readOnly?: boolean;
   onToggle: (id: string) => void;
 }) {
@@ -405,20 +432,30 @@ export function ChampionPickerOptions({
     : [];
 
   function renderChampion(id: string, name: string) {
-    const spentOut = !isChampionAvailable(id, spent);
-    const taken = blockedBy.includes(id);
-    const unavailable = spentOut || taken;
-    const disabled = readOnly || unavailable;
+    const restriction = championRestriction(state, gameIndex, listKey, id);
     const isOn = selected.includes(id);
-    const reason = spentOut
-      ? "spent"
-      : taken
-        ? "already chosen on the other side"
-        : isOn
-          ? "selected"
-          : readOnly
-            ? "game locked"
-            : "available";
+    const unavailable =
+      restriction.kind !== "available" && restriction.kind !== "selected";
+    const disabled = readOnly || unavailable;
+    const reason = readOnly
+      ? "game locked"
+      : restriction.kind === "spent"
+        ? "spent"
+        : restriction.kind === "banned"
+          ? "banned this game"
+          : restriction.kind === "picked-by-c9"
+            ? "picked by C9 this game"
+            : restriction.kind === "picked-by-opponent"
+              ? "picked by opponent this game"
+              : restriction.kind === "list-full"
+                ? `list full (${restriction.current}/${restriction.max})`
+                : restriction.kind === "selected"
+                  ? "selected"
+                  : restriction.kind === "locked"
+                    ? "game locked"
+                    : restriction.kind === "not-in-series"
+                      ? "not in this series"
+                      : "available";
 
     return (
       <button
@@ -552,7 +589,10 @@ export function SelectedChampions({
 function ChampionPicker({
   title,
   meaning,
+  listKey,
   max,
+  gameIndex,
+  state,
   selected,
   spent,
   blockedBy,
@@ -561,7 +601,10 @@ function ChampionPicker({
 }: {
   title: string;
   meaning: string;
+  listKey: ChampionListKey;
   max: number;
+  gameIndex: SeriesState["activeGameIndex"];
+  state: SeriesState;
   selected: string[];
   spent: string[];
   blockedBy: string[];
@@ -585,6 +628,12 @@ function ChampionPicker({
         readOnly={readOnly}
         onRemove={onToggle}
       />
+      {!readOnly && selected.length >= max ? (
+        <p className="mb-2 text-sm text-muted" role="status" aria-live="polite">
+          All {selected.length}/{max} {listKey === "priorityBans" ? "priority bans" : "picks"} are
+          selected. Remove one to add another.
+        </p>
+      ) : null}
       <label className="mb-2 block space-y-1 text-xs font-semibold text-muted">
         <span>Search champions</span>
         <input
@@ -602,9 +651,10 @@ function ChampionPicker({
       <div className="space-y-3 rounded-sm border border-[var(--line)] bg-white/70 p-3">
         <ChampionPickerOptions
           search={search}
+          state={state}
+          gameIndex={gameIndex}
+          listKey={listKey}
           selected={selected}
-          spent={spent}
-          blockedBy={blockedBy}
           readOnly={readOnly}
           onToggle={onToggle}
         />

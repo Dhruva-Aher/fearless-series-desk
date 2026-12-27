@@ -67,16 +67,28 @@ function makeState({
   activeGameIndex = 1,
   spentChampions = [],
   lockedGames,
+  plannedPicks = [],
+  opponentPicks = [],
+  priorityBans = [],
 }: {
   activeGameIndex?: SeriesState["activeGameIndex"];
   spentChampions?: string[];
   lockedGames?: SeriesState["lockedGames"];
+  plannedPicks?: string[];
+  opponentPicks?: string[];
+  priorityBans?: string[];
 } = {}): SeriesState {
+  const state = createEmptySeries({ format: "Bo5", opponentId: "fly", patch: "15.22" });
   return {
-    ...createEmptySeries({ format: "Bo5", opponentId: "fly", patch: "15.22" }),
+    ...state,
     activeGameIndex,
     spentChampions,
     lockedGames,
+    games: state.games.map((game) =>
+      game.gameIndex === activeGameIndex
+        ? { ...game, plannedPicks, opponentPicks, priorityBans }
+        : game,
+    ),
   };
 }
 
@@ -92,6 +104,80 @@ function render(
 }
 
 describe("RightNowPanel", () => {
+  it("skips a C9 pick before ranking opponent pick predictions", () => {
+    const markup = render(
+      makePack({
+        topPicks: [
+          tendency("aatrox", 9, 10, { 1: { count: 9, sampleSize: 10, rate: 0.9 } }),
+          tendency("azir", 8, 10, { 1: { count: 8, sampleSize: 10, rate: 0.8 } }),
+        ],
+      }),
+      makeImpact(),
+      makeState({ plannedPicks: ["aatrox"] }),
+    );
+
+    expect(markup).toContain("Expect them to pick Azir");
+    expect(markup).not.toContain("Expect them to pick Aatrox");
+  });
+
+  it("skips an opponent pick before ranking our ban recommendations", () => {
+    const markup = render(
+      makePack(),
+      makeImpact([
+        impactRow("g1-priority", "G1 priority: deny Rumble", 9, 10),
+        impactRow("g1-priority", "G1 priority: deny Azir", 8, 10),
+      ]),
+      makeState({ opponentPicks: ["rumble"] }),
+    );
+
+    expect(markup).toContain("Ban Azir");
+    expect(markup).not.toContain("Ban Rumble");
+  });
+
+  it("skips a champion already banned from opponent pick predictions", () => {
+    const markup = render(
+      makePack({
+        topPicks: [
+          tendency("aatrox", 9, 10, { 1: { count: 9, sampleSize: 10, rate: 0.9 } }),
+          tendency("azir", 8, 10, { 1: { count: 8, sampleSize: 10, rate: 0.8 } }),
+        ],
+      }),
+      makeImpact(),
+      makeState({ priorityBans: ["aatrox"] }),
+    );
+
+    expect(markup).toContain("Expect them to pick Azir");
+    expect(markup).not.toContain("Expect them to pick Aatrox");
+  });
+
+  it("excludes a spent champion from ban tendencies without changing historical evidence", () => {
+    const pack = makePack({
+      topBans: [
+        tendency("rumble", 9, 10, { 2: { count: 9, sampleSize: 10, rate: 0.9 } }),
+        tendency("azir", 8, 10, { 2: { count: 8, sampleSize: 10, rate: 0.8 } }),
+      ],
+    });
+    const before = structuredClone(pack);
+    const markup = render(pack, makeImpact(), makeState({ activeGameIndex: 2, spentChampions: ["rumble"] }));
+
+    expect(markup).toContain("Expect them to ban Azir");
+    expect(markup).not.toContain("Expect them to ban Rumble");
+    expect(pack).toEqual(before);
+  });
+
+  it("shows no move when every otherwise-solid candidate is unavailable", () => {
+    const markup = render(
+      makePack({
+        topPicks: [tendency("aatrox", 9, 10, { 1: { count: 9, sampleSize: 10, rate: 0.9 } })],
+      }),
+      makeImpact([impactRow("g1-priority", "G1 priority: deny Azir", 8, 10)]),
+      makeState({ plannedPicks: ["aatrox"], priorityBans: ["azir"] }),
+    );
+
+    expect(markup).toContain("No high-confidence move surfaced for this game state.");
+    expect(markup).not.toContain("Ban Azir");
+    expect(markup).not.toContain("Expect them to pick Aatrox");
+  });
   it("filters a spent champion from tendency recommendations", () => {
     const markup = render(
       makePack({

@@ -5,12 +5,20 @@ import type { SeriesState } from "@/lib/types";
 import {
   addDenialBranch,
   createEmptySeries,
+  championRestriction,
   hasPlanContent,
+  isRecommendationEligible,
   removeDenialBranch,
   toggleGameChampion,
   updateGamePlan,
 } from "./engine";
-import { isGameLocked, lockGame, spentForGame, validateGamePlan } from "./locks";
+import {
+  isGameLocked,
+  lockEligibility,
+  lockGame,
+  spentForGame,
+  validateGamePlan,
+} from "./locks";
 
 type GameIndex = SeriesState["activeGameIndex"];
 
@@ -83,8 +91,116 @@ describe("locked games", () => {
   // backward into the still-open earlier games.
   it("refuses to lock a later game before earlier games are locked", () => {
     const state = plannedSeries();
-    expect(() => lockGame(state, 2)).toThrow(/Lock Game 1 before Game 2/);
+    expect(() => lockGame(state, 2)).toThrow(/Lock Game 1 before locking Game 2/);
     expect(isGameLocked(state, 2)).toBe(false);
+  });
+
+  it("reports action-specific champion restrictions and rejects over-capacity additions", () => {
+    const state = updateGamePlan(createEmptySeries({
+      format: "Bo3",
+      opponentId: "fly",
+      patch: "15.22",
+    }), 1, {
+      plannedPicks: ["aatrox", "ksante", "sejuani", "azir", "jinx"],
+      opponentPicks: ["ornn", "maokai", "ahri", "varus", "rell"],
+      priorityBans: ["camille", "gwen", "jax", "lucian", "milio"],
+    });
+
+    expect(championRestriction(state, 1, "plannedPicks", "aatrox")).toEqual({ kind: "selected" });
+    expect(championRestriction(state, 1, "plannedPicks", "camille")).toEqual({ kind: "banned" });
+    expect(championRestriction(state, 1, "plannedPicks", "ornn")).toEqual({ kind: "picked-by-opponent" });
+    expect(championRestriction(state, 1, "priorityBans", "aatrox")).toEqual({ kind: "picked-by-c9" });
+    expect(championRestriction(state, 1, "plannedPicks", "pantheon")).toEqual({
+      kind: "list-full",
+      current: 5,
+      max: 5,
+    });
+    expect(championRestriction(state, 1, "priorityBans", "pantheon")).toEqual({
+      kind: "list-full",
+      current: 5,
+      max: 5,
+    });
+
+    expect(toggleGameChampion(state, 1, "plannedPicks", "pantheon")).toBe(state);
+    expect(toggleGameChampion(state, 1, "opponentPicks", "pantheon")).toBe(state);
+    expect(toggleGameChampion(state, 1, "priorityBans", "pantheon")).toBe(state);
+  });
+
+  it("allows removal of a current selection and reports recommendation eligibility from current state", () => {
+    const empty = createEmptySeries({ format: "Bo3", opponentId: "fly", patch: "15.22" });
+    const selected = updateGamePlan(empty, 1, {
+      plannedPicks: ["aatrox"],
+      opponentPicks: ["rumble"],
+      priorityBans: ["azir"],
+    });
+
+    expect(isRecommendationEligible(selected, 1, "expect-pick", "aatrox")).toBe(false);
+    expect(isRecommendationEligible(selected, 1, "ban", "rumble")).toBe(false);
+    expect(isRecommendationEligible(selected, 1, "expect-pick", "azir")).toBe(false);
+
+    const removed = updateGamePlan(selected, 1, { plannedPicks: [] });
+    expect(isRecommendationEligible(removed, 1, "expect-pick", "aatrox")).toBe(true);
+    expect(championRestriction(removed, 1, "plannedPicks", "aatrox")).toEqual({ kind: "available" });
+  });
+
+  it("keeps opponent ban predictions eligible when our ban list is full, but not our ban call", () => {
+    const state = updateGamePlan(createEmptySeries({
+      format: "Bo3",
+      opponentId: "fly",
+      patch: "15.22",
+    }), 1, {
+      priorityBans: ["aatrox", "ksante", "sejuani", "azir", "jinx"],
+    });
+
+    expect(isRecommendationEligible(state, 1, "expect-ban", "pantheon")).toBe(true);
+    expect(isRecommendationEligible(state, 1, "ban", "pantheon")).toBe(false);
+  });
+
+  it.each([
+    [2, "Lock Game 1 before locking Game 2."],
+    [3, "Lock Game 1 before locking Game 3."],
+    [5, "Lock Game 1 before locking Game 5."],
+  ] as const)("reports the first lock prerequisite for Game %i", (gameIndex, message) => {
+    let state = createEmptySeries({ format: "Bo5", opponentId: "fly", patch: "15.22" });
+    for (let game = 1; game <= 5; game++) state = plan(state, game as GameIndex);
+
+    expect(lockEligibility(state, gameIndex)).toMatchObject({
+      ok: false,
+      reason: "order",
+      message,
+    });
+    expect(() => lockGame(state, gameIndex)).toThrow(message);
+  });
+
+  it("reports the next missing predecessor and updates immediately after locking it", () => {
+    let state = createEmptySeries({ format: "Bo5", opponentId: "fly", patch: "15.22" });
+    for (let game = 1; game <= 5; game++) state = plan(state, game as GameIndex);
+    state = lockGame(state, 1);
+
+    expect(lockEligibility(state, 5)).toMatchObject({
+      ok: false,
+      reason: "order",
+      message: "Lock Game 2 before locking Game 5.",
+    });
+
+    state = lockGame(state, 2);
+    state = lockGame(state, 3);
+    state = lockGame(state, 4);
+    expect(lockEligibility(state, 5).ok).toBe(true);
+    const finished = lockGame(state, 5);
+    expect(finished.activeGameIndex).toBe(5);
+    expect(finished.lockedGames).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("reports a complete future plan's validation issue without conflating it with lock order", () => {
+    const state = createEmptySeries({ format: "Bo3", opponentId: "fly", patch: "15.22" });
+    const eligibility = lockEligibility(state, 1);
+
+    expect(eligibility).toMatchObject({
+      ok: false,
+      reason: "issues",
+      message: expect.stringContaining("needs 5 C9 and 5 opponent picks"),
+    });
   });
 
   it("refuses to finalize an incomplete draft such as a single C9 pick", () => {
@@ -229,6 +345,20 @@ describe("backup branches", () => {
     expect(addDenialBranch(state, 2, "vi", "lucian")).toBe(state); // duplicate denied pick
   });
 
+  it("rejects one backup champion being assigned to multiple denial branches", () => {
+    const state = addDenialBranch(lockGame(plannedSeries(), 1), 2, "vi", "gwen");
+    expect(addDenialBranch(state, 2, "orianna", "gwen")).toBe(state);
+
+    const invalid = updateGamePlan(state, 2, {
+      branchIfDenied: [
+        { denied: "vi", replaceWith: "gwen" },
+        { denied: "orianna", replaceWith: "gwen" },
+      ],
+    });
+    expect(validateGamePlan(invalid, 2).some((issue) => issue.kind === "invalid-branch")).toBe(true);
+    expect(() => lockGame(invalid, 2)).toThrow(/backup.*Gwen.*already used/i);
+  });
+
   it("flags a branch whose primary pick was removed or whose backup was spent later", () => {
     let state = plannedSeries();
     state = addDenialBranch(state, 2, "vi", "jayce");
@@ -241,6 +371,10 @@ describe("backup branches", () => {
     expect(
       validateGamePlan(state, 2).find((issue) => issue.kind === "invalid-branch")?.message,
     ).toContain("Ahri is already spent");
+
+    state = removeDenialBranch(state, 2, "orianna", "ahri");
+    expect(validateGamePlan(state, 2).some((issue) => issue.kind === "invalid-branch")).toBe(false);
+    expect(isGameLocked(lockGame(state, 2), 2)).toBe(true);
   });
 });
 
