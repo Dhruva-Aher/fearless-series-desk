@@ -15,7 +15,6 @@ describe("SeriesTree champion choices", () => {
         selected: [],
         spent: [],
         blockedBy: [],
-        allowSpent: false,
         onToggle: () => undefined,
       }),
     );
@@ -35,7 +34,6 @@ describe("SeriesTree champion choices", () => {
         selected: [],
         spent: [],
         blockedBy: [],
-        allowSpent: false,
         onToggle: () => undefined,
       }),
     );

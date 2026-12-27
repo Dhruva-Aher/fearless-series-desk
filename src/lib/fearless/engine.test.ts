@@ -104,6 +104,25 @@ describe("Fearless state machine", () => {
     ).toThrow(/Draft collision/);
   });
 
+  it("rejects a direct lock whose priority bans include a spent champion", () => {
+    let s = createEmptySeries({ format: "Bo3", opponentId: "fly", patch: "15.22" });
+    s = lockGamePicks(s, 1, ["pantheon"], ["ornn"], ["aatrox"]);
+    expect(() => lockGamePicks(s, 2, ["sejuani"], ["vi"], ["pantheon"])).toThrow(
+      /pantheon is already spent and cannot be banned in G2/,
+    );
+    expect(() => lockGamePicks(s, 2, ["sejuani"], ["vi"], ["ornn"])).toThrow(/cannot be banned/);
+    // A Game 1 ban that nobody picked is still a legal Game 2 ban or pick.
+    expect(lockGamePicks(s, 2, ["aatrox"], ["vi"], ["xinzhao"]).spentChampions).toContain("aatrox");
+  });
+
+  it("rejects a direct lock of an already locked game", () => {
+    const s = {
+      ...createEmptySeries({ format: "Bo3", opponentId: "fly", patch: "15.22" }),
+      lockedGames: [1 as const],
+    };
+    expect(() => lockGamePicks(s, 1, [], [])).toThrow(/already locked/);
+  });
+
   it("flags pool stress for spent planned picks", () => {
     expect(poolStressForPlan(["azir", "ornn"], ["azir"])).toEqual(["azir"]);
   });

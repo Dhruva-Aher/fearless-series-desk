@@ -8,6 +8,9 @@ import { computeTendencyPack } from "./compute";
  * in 1/10 Game 1 drafts and 3/13 Game 3+ drafts, outside the Game 1 top eight.
  */
 function flyViktorDrafts(viktorLaterCount: number): HistoricalDraft[] {
+  // Game 1 opens with nothing spent; a Game 3 draft enters with the two
+  // earlier games' picks spent (none of them Viktor, who is picked in G3).
+  const spentBeforeGame3 = ["ksante", "sejuani", "orianna", "varus", "nautilus", "renekton", "maokai", "syndra", "ezreal", "braum"];
   const draft = (game: 1 | 3, i: number, opponentPicks: string[]): HistoricalDraft => ({
     matchId: `g${game}-${i}`,
     opponentId: "fly",
@@ -20,6 +23,7 @@ function flyViktorDrafts(viktorLaterCount: number): HistoricalDraft[] {
     opponentPicks,
     ourPicks: [],
     result: "win",
+    spentEntering: game === 1 ? [] : spentBeforeGame3,
   });
   const busier = ["rumble", "vi", "azir", "kaisa", "rell", "gnar", "ahri", "jinx"];
   return [

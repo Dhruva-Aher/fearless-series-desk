@@ -9,7 +9,8 @@ import { EvidenceChip } from "./EvidenceChip";
 import { ScoutSkeleton } from "./ScoutSkeleton";
 
 type Recommendation = {
-  action: "ban" | "expect";
+  /** "ban" is our call; "expect-*" describes what the opponent historically did. */
+  action: "ban" | "expect-pick" | "expect-ban";
   championId: string;
   count: number;
   sampleSize: number;
@@ -72,11 +73,11 @@ function tendencyCandidates(
 ): TendencyCandidate[] {
   const candidates: TendencyCandidate[] = [];
   const sources = [
-    { rows: pack.topPicks, basis: "pick pattern" },
-    { rows: pack.topBans, basis: "priority-ban pattern" },
+    { rows: pack.topPicks, basis: "pick pattern", action: "expect-pick" as const },
+    { rows: pack.topBans, basis: "priority-ban pattern", action: "expect-ban" as const },
   ];
 
-  for (const { rows, basis } of sources) {
+  for (const { rows, basis, action } of sources) {
     for (const row of rows) {
       if (spent.has(row.championId)) continue;
       const evidence = gameSpecific ? row.byGameIndex[gameIndex] : row;
@@ -85,7 +86,7 @@ function tendencyCandidates(
       }
 
       candidates.push({
-        action: "expect",
+        action,
         championId: row.championId,
         count: evidence.count,
         sampleSize: evidence.sampleSize,
@@ -174,7 +175,11 @@ export function RightNowPanel({
               Game {state.activeGameIndex} call
             </p>
             <p className="mt-1 text-base font-semibold text-ink">
-              {recommendation.action === "ban" ? "Ban" : "Expect"}{" "}
+              {recommendation.action === "ban"
+                ? "Ban"
+                : recommendation.action === "expect-ban"
+                  ? "Expect them to ban"
+                  : "Expect them to pick"}{" "}
               {championName(recommendation.championId)}
             </p>
             <p className="mt-1 text-sm text-muted">{recommendation.basis}</p>

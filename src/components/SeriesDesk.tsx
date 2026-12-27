@@ -6,7 +6,7 @@ import { createFlyQuestDemoPlan } from "@/lib/data/demo-plan";
 import { comparePatchesDescending } from "@/lib/data/patches";
 import { registerChampionNames } from "@/lib/data/champions";
 import { emptyScoutSummary, type ScoutSnapshotApiPayload } from "@/lib/data/scout-snapshot";
-import { createEmptySeries } from "@/lib/fearless/engine";
+import { createEmptySeries, hasPlanContent } from "@/lib/fearless/engine";
 import type { SeriesFormat, SeriesState } from "@/lib/types";
 import { OnePager } from "./OnePager";
 import { PoolStress } from "./PoolStress";
@@ -30,6 +30,9 @@ export function SeriesDesk() {
   const [snapshot, setSnapshot] = useState<ScoutSnapshotApiPayload | null>(null);
   const [provenance, setProvenance] = useState("Loading official GRID aggregate snapshot…");
   const [loadingScout, setLoadingScout] = useState(true);
+  // Bumped whenever the series is replaced so planner-local UI state (search
+  // boxes, backup draft selections) starts fresh for the new series.
+  const [seriesKey, setSeriesKey] = useState(0);
   const [state, setState] = useState<SeriesState>(() =>
     createEmptySeries({
       format: "Bo3",
@@ -97,7 +100,18 @@ export function SeriesDesk() {
   const opponentName =
     OPPONENTS.find((o) => o.id === opponentId)?.name ?? opponentId;
 
+  function confirmReplacePlan(action: string): boolean {
+    if (!hasPlanContent(state)) return true;
+    return window.confirm(
+      `${action} replaces the current series plan (picks, bans, locks, notes). Continue?`,
+    );
+  }
+
   function reloadSeries(nextOpponent: string, nextFormat: SeriesFormat) {
+    const action =
+      nextOpponent !== opponentId ? "Changing the opponent" : "Changing the series format";
+    if (!confirmReplacePlan(action)) return;
+    setSeriesKey((key) => key + 1);
     setOpponentId(nextOpponent);
     setFormat(nextFormat);
     setPatch("all");
@@ -111,6 +125,8 @@ export function SeriesDesk() {
   }
 
   function seedFlyQuestPlan() {
+    if (!confirmReplacePlan("Loading the sample plan")) return;
+    setSeriesKey((key) => key + 1);
     setOpponentId("fly");
     setFormat("Bo3");
     setPatch("all");
@@ -299,7 +315,7 @@ export function SeriesDesk() {
           loading={loadingScout}
         />
 
-        <SeriesTree state={state} onChange={setState} />
+        <SeriesTree key={seriesKey} state={state} onChange={setState} />
 
         <section
           id="pool-stress"

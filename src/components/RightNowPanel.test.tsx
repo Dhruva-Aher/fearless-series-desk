@@ -104,7 +104,7 @@ describe("RightNowPanel", () => {
       makeState({ spentChampions: ["rumble"] }),
     );
 
-    expect(markup).toContain("Expect Azir");
+    expect(markup).toContain("Expect them to pick Azir");
     expect(markup).not.toContain("Rumble");
     expect(markup).toContain("3/5");
   });
@@ -121,7 +121,7 @@ describe("RightNowPanel", () => {
       makeState({ spentChampions: ["rumble"] }),
     );
 
-    expect(markup).toContain("Expect Azir");
+    expect(markup).toContain("Expect them to pick Azir");
     expect(markup).not.toContain("Ban Rumble");
     expect(markup).not.toContain("Rumble");
   });
@@ -139,7 +139,7 @@ describe("RightNowPanel", () => {
     expect(markup).toContain("Ban Rumble");
     expect(markup).toContain("Game 1 priority deny");
     expect(markup).toContain("4/5");
-    expect(markup).not.toContain("Expect Azir");
+    expect(markup).not.toContain("Expect them to pick Azir");
   });
 
   it("does not turn conditional ban-answer insights into direct ban calls", () => {
@@ -150,7 +150,7 @@ describe("RightNowPanel", () => {
 
     expect(markup).toContain("No high-confidence move surfaced for this game state.");
     expect(markup).not.toContain("Ban Rumble");
-    expect(markup).not.toContain("Expect Azir");
+    expect(markup).not.toContain("Expect them to pick Azir");
   });
 
   it("prefers evidence for the active game and reports that game’s sample", () => {
@@ -166,7 +166,7 @@ describe("RightNowPanel", () => {
     );
 
     expect(markup).toContain("Current series read · Game 2");
-    expect(markup).toContain("Expect Azir");
+    expect(markup).toContain("Expect them to pick Azir");
     expect(markup).toContain("Game 2 pick pattern");
     expect(markup).toContain("4/5");
     expect(markup).not.toContain("Rumble");
@@ -183,7 +183,10 @@ describe("RightNowPanel", () => {
       makeState({ activeGameIndex: 2 }),
     );
 
-    expect(markup).toContain("Expect Bard");
+    // topBans are the opponent's bans: the call must say they ban Bard, not
+    // imply Bard is an expected pick.
+    expect(markup).toContain("Expect them to ban Bard");
+    expect(markup).not.toContain("Expect them to pick Bard");
     expect(markup).toContain("All-game priority-ban pattern");
     expect(markup).toContain("6/10");
   });
@@ -194,7 +197,7 @@ describe("RightNowPanel", () => {
     );
 
     expect(markup).toContain("No high-confidence move surfaced for this game state.");
-    expect(markup).not.toContain("Expect Azir");
+    expect(markup).not.toContain("Expect them to pick Azir");
   });
 
   it("does not recommend a new move for a locked active game", () => {
@@ -205,7 +208,7 @@ describe("RightNowPanel", () => {
     );
 
     expect(markup).toContain("Game 2 is locked");
-    expect(markup).not.toContain("Expect Azir");
+    expect(markup).not.toContain("Expect them to pick Azir");
   });
 
   it("shows a loading skeleton instead of a potentially stale recommendation", () => {
@@ -217,6 +220,6 @@ describe("RightNowPanel", () => {
     );
 
     expect(markup).toContain('role="status"');
-    expect(markup).not.toContain("Expect Azir");
+    expect(markup).not.toContain("Expect them to pick Azir");
   });
 });
