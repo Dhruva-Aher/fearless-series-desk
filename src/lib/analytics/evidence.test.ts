@@ -43,6 +43,7 @@ describe("opportunity-adjusted evidence", () => {
     expect(() =>
       materializeEvidenceTable({
         draftCount: 2,
+        seriesCount: 2,
         dateRange: { from: "", to: "" },
         byChampion: { aatrox: [1, 0, 0] },
       }),
@@ -50,8 +51,9 @@ describe("opportunity-adjusted evidence", () => {
     expect(() =>
       materializeEvidenceTable({
         draftCount: 2,
+        seriesCount: 2,
         dateRange: { from: "", to: "" },
-        byChampion: { aatrox: [2, 2, 0, 0] },
+        byChampion: { aatrox: [2, 2, 0, 0, 1, 1, 1, 0, 0] },
       }),
     ).toThrow(/Invalid compact opportunity counts/);
   });
@@ -73,7 +75,25 @@ describe("opportunity-adjusted evidence", () => {
       opportunities: 8,
       rawCount: 5,
       rawOpportunities: 20,
+      preDraftOpportunities: 8,
+      seriesCount: 5,
+      seriesOpportunities: 8,
     });
+  });
+
+  it("keeps recent and decayed histories chronological and series-based", () => {
+    const drafts = Array.from({ length: 12 }, (_, index) => draft(`series-${index}-g1`, {
+      date: `2025-01-${String(index + 1).padStart(2, "0")}`,
+      opponentPicks: index >= 10 ? ["aatrox"] : [],
+    }));
+    const evidence = buildRecommendationEvidence(drafts, "fly");
+
+    expect(evidence.opponentSeriesCount).toBe(12);
+    expect(evidence.recent.draftCount).toBe(10);
+    expect(materializeEvidenceTable(evidence.recent).byChampion.aatrox.picks.rawCount).toBe(2);
+    expect(evidence.decayed.halfLifeSeries).toBe(10);
+    expect(evidence.decayed.byChampion.aatrox.picks).toBeGreaterThan(0);
+    expect(evidence.decayed.byChampion.aatrox.picks).toBeLessThan(evidence.decayed.effectiveDraftWeight);
   });
 
   it("excludes only first-phase bans from pick opportunities", () => {

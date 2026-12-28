@@ -9,12 +9,14 @@ import {
   type RecommendationEvidence,
 } from "@/lib/analytics/evidence";
 import { DEFAULT_PRIOR_STRENGTH } from "@/lib/analytics/estimate";
-import type { WalkForwardResult } from "@/lib/analytics/backtest";
+import type { NestedBacktestResult, WalkForwardResult } from "@/lib/analytics/backtest";
+import type { RecommendationModelConfig } from "@/lib/analytics/models";
 
 export interface BacktestSummaryArtifact {
   generatedAt: string;
   source: string;
   result: WalkForwardResult;
+  nested: NestedBacktestResult;
 }
 
 export interface ScoutSummary {
@@ -33,6 +35,7 @@ export interface ScoutSnapshot {
   opponents: Record<string, Record<string, ScoutSummary>>;
   recommendationDataset: RecommendationDataset;
   recommendationPriorStrength: number;
+  recommendationModelConfig: RecommendationModelConfig;
 }
 
 export interface ScoutSnapshotApiPayload {
@@ -45,6 +48,7 @@ export interface ScoutSnapshotApiPayload {
   summaries: Record<string, ScoutSummary>;
   recommendationEvidence: RecommendationEvidence;
   recommendationPriorStrength: number;
+  recommendationModelConfig: RecommendationModelConfig;
   backtestSummary?: BacktestSummaryArtifact;
 }
 
@@ -81,6 +85,14 @@ export function buildScoutSnapshot(
   championNames: Record<string, string>,
   snapshotDate: string,
   recommendationPriorStrength = DEFAULT_PRIOR_STRENGTH,
+  recommendationModelConfig: RecommendationModelConfig = {
+    method: "nested-chronological-top3-v1",
+    pickModel: "opponent-raw",
+    banModel: "opponent-raw",
+    selectionMetric: "top3-hit-then-mrr-then-simplest",
+    selectedFromSeries: 0,
+    trainedThrough: "",
+  },
 ): ScoutSnapshot {
   const allDrafts = datasets.flatMap((dataset) => dataset.drafts);
   const opponents = Object.fromEntries(
@@ -105,6 +117,7 @@ export function buildScoutSnapshot(
     opponents,
     recommendationDataset,
     recommendationPriorStrength,
+    recommendationModelConfig,
   };
 }
 
@@ -129,6 +142,7 @@ export function scoutSnapshotApiPayload(
     summaries,
     recommendationEvidence,
     recommendationPriorStrength: snapshot.recommendationPriorStrength,
+    recommendationModelConfig: snapshot.recommendationModelConfig,
     backtestSummary,
   };
 }

@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { registerChampionNames } from "@/lib/data/champions";
 import { OPPONENTS } from "@/lib/data/opponents";
+import backtestSummary from "@/lib/data/backtest-summary.json";
 import { buildScoutSnapshot } from "@/lib/data/scout-snapshot";
 import { loadLocalGridDrafts } from "@/lib/grid/local-files";
 import { runWalkForwardBacktest } from "@/lib/analytics/backtest";
@@ -26,11 +27,13 @@ async function main() {
   registerChampionNames(championNames);
   const allDrafts = datasets.flatMap((dataset) => dataset.drafts);
   const recommendationPriorStrength = runWalkForwardBacktest(allDrafts).priorStrength;
+  const recommendationModelConfig = backtestSummary.nested.deploymentModelConfig;
   const snapshot = buildScoutSnapshot(
     datasets,
     championNames,
     new Date().toISOString().slice(0, 10),
     recommendationPriorStrength,
+    recommendationModelConfig,
   );
   const output = path.join(process.cwd(), "src/lib/data/scout-snapshot.json");
   mkdirSync(path.dirname(output), { recursive: true });

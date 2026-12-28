@@ -4,6 +4,13 @@ import type { HistoricalDraft, SeriesState } from "@/lib/types";
 import { buildEvidenceTable, buildRecommendationEvidence, championIdsInDrafts } from "./evidence";
 import type { EvidenceTable } from "./evidence";
 import { DEFAULT_PRIOR_STRENGTH } from "./estimate";
+import {
+  rankByModel,
+  RECOMMENDATION_MODEL_IDS,
+  SIMPLE_BASELINE_IDS,
+  type RecommendationModelConfig,
+  type RecommendationModelId,
+} from "./models";
 import { rankCandidates, recommend, type RecommendationTarget } from "./recommend";
 
 export const BACKTEST_MODELS = ["global", "opponent", "game", "recent", "legacy", "hierarchical"] as const;
@@ -13,6 +20,7 @@ export interface BacktestPrediction {
   rankedChampionIds: string[];
   callChampionId: string | null;
   probabilities: Array<{ championId: string; estimate: number }>;
+  reliabilityTier?: "strong" | "moderate" | "limited" | "insufficient";
 }
 
 export interface WalkForwardDecision {
@@ -42,6 +50,7 @@ export interface SeriesBootstrapInterval {
 export interface TargetMetrics {
   decisions: number;
   candidateCoverage: number;
+  targetCandidateCoverage: number;
   callCoverage: number;
   top1: { hits: number; rate: number; seriesBootstrap95: SeriesBootstrapInterval | null };
   top3: { hits: number; rate: number };
@@ -55,6 +64,14 @@ export interface TargetMetrics {
   headlinePrecision: number | null;
   brier: { candidateObservations: number; score: number | null };
   calibration: Array<{ bin: string; count: number; meanEstimate: number; observedRate: number }>;
+}
+
+export interface MetricDecision<Model extends string = string> {
+  seriesId: string;
+  actualPickIds: string[];
+  actualBanIds: string[];
+  picks: Record<Model, BacktestPrediction>;
+  bans: Record<Model, BacktestPrediction>;
 }
 
 export interface WalkForwardResult {
@@ -288,17 +305,17 @@ export function walkForwardDecisions(
   return decisions;
 }
 
-function hitAt(decision: WalkForwardDecision, target: "pick" | "ban", model: BacktestModel, k: number): boolean {
+function hitAt<Model extends string>(decision: MetricDecision<Model>, target: RecommendationTarget, model: Model, k: number): boolean {
   const actual = new Set(target === "pick" ? decision.actualPickIds : decision.actualBanIds);
   return (target === "pick" ? decision.picks[model] : decision.bans[model])
     .rankedChampionIds.slice(0, k)
     .some((championId) => actual.has(championId));
 }
 
-function precisionAt(
-  decision: WalkForwardDecision,
-  target: "pick" | "ban",
-  model: BacktestModel,
+function precisionAt<Model extends string>(
+  decision: MetricDecision<Model>,
+  target: RecommendationTarget,
+  model: Model,
   k: number,
 ): number {
   const actual = new Set(target === "pick" ? decision.actualPickIds : decision.actualBanIds);
@@ -307,22 +324,22 @@ function precisionAt(
   return ranked.filter((championId) => actual.has(championId)).length / ranked.length;
 }
 
-function reciprocalRank(decision: WalkForwardDecision, target: "pick" | "ban", model: BacktestModel): number {
+function reciprocalRank<Model extends string>(decision: MetricDecision<Model>, target: RecommendationTarget, model: Model): number {
   const actual = new Set(target === "pick" ? decision.actualPickIds : decision.actualBanIds);
   const rank = (target === "pick" ? decision.picks[model] : decision.bans[model])
     .rankedChampionIds.findIndex((championId) => actual.has(championId));
   return rank >= 0 ? 1 / (rank + 1) : 0;
 }
 
-function bootstrapTop1(
-  decisions: WalkForwardDecision[],
-  target: "pick" | "ban",
-  model: BacktestModel,
+function bootstrapTop1<Model extends string>(
+  decisions: MetricDecision<Model>[],
+  target: RecommendationTarget,
+  model: Model,
   seed: number,
   repetitions = 500,
 ): SeriesBootstrapInterval | null {
   if (decisions.length === 0) return null;
-  const groups = new Map<string, WalkForwardDecision[]>();
+  const groups = new Map<string, MetricDecision<Model>[]>();
   for (const decision of decisions) {
     const rows = groups.get(decision.seriesId) ?? [];
     rows.push(decision);
@@ -336,7 +353,7 @@ function bootstrapTop1(
   };
   const rates: number[] = [];
   for (let iteration = 0; iteration < repetitions; iteration += 1) {
-    const sample: WalkForwardDecision[] = [];
+    const sample: MetricDecision<Model>[] = [];
     for (let index = 0; index < clusters.length; index += 1) {
       sample.push(...clusters[Math.floor(random() * clusters.length)]);
     }
@@ -351,10 +368,10 @@ function bootstrapTop1(
   };
 }
 
-export function summarizeModel(
-  decisions: WalkForwardDecision[],
-  target: "pick" | "ban",
-  model: BacktestModel,
+export function summarizeModel<Model extends string>(
+  decisions: MetricDecision<Model>[],
+  target: RecommendationTarget,
+  model: Model,
   seed = 20261227,
 ): TargetMetrics {
   const rows = decisions.filter((decision) =>
@@ -406,10 +423,18 @@ export function summarizeModel(
         (target === "pick" ? decision.picks[model] : decision.bans[model]).rankedChampionIds.length > 0,
       ).length / rows.length
     : 0;
+  const targetCandidateCoverage = rows.length
+    ? rows.filter((decision) => {
+        const actual = target === "pick" ? decision.actualPickIds : decision.actualBanIds;
+        const ranked = (target === "pick" ? decision.picks[model] : decision.bans[model]).rankedChampionIds;
+        return actual.some((championId) => ranked.includes(championId));
+      }).length / rows.length
+    : 0;
 
   return {
     decisions: denominator,
     candidateCoverage,
+    targetCandidateCoverage,
     callCoverage: denominator ? callRows.length / denominator : 0,
     top1: {
       hits: top1Hits,
@@ -492,7 +517,7 @@ export function runWalkForwardBacktest(drafts: HistoricalDraft[]): WalkForwardRe
 
   const dates = groups.map((group) => group.date);
   return {
-    method: "chronological-series-holdout-v1",
+    method: "previously-inspected-chronological-series-holdout-v1",
     data: {
       games: drafts.length,
       series: seriesCount,
@@ -514,5 +539,381 @@ export function runWalkForwardBacktest(drafts: HistoricalDraft[]): WalkForwardRe
       byOpponent,
       byGameIndex,
     },
+  };
+}
+
+export const NESTED_INNER_WINDOW_SERIES = 8;
+export const NESTED_MINIMUM_PRIOR_SERIES = 20;
+
+const MODEL_TIE_ORDER: readonly RecommendationModelId[] = [
+  "opponent-raw",
+  "opponent-pre-draft",
+  "recent-opponent",
+  "opponent-smoothed",
+  "hierarchical-posterior-mean",
+  "game-shrunk",
+  "patch-shrunk",
+  "time-decayed",
+  "contextual-blend",
+  "equal-weight-baseline",
+  "hierarchical-no-disposition",
+  "hierarchical-no-interval",
+  "hierarchical-v1",
+];
+
+interface V2WalkForwardDecision extends MetricDecision<RecommendationModelId> {
+  date: string;
+  opponentId: string;
+  gameIndex: HistoricalDraft["seriesGameIndex"];
+  trainingSeriesIds: string[];
+  trainingMatchIds: string[];
+}
+
+interface NestedOuterDecision extends V2WalkForwardDecision {
+  selectedPickModel: RecommendationModelId;
+  selectedBanModel: RecommendationModelId;
+  selectedSimplePickModel: RecommendationModelId;
+  selectedSimpleBanModel: RecommendationModelId;
+}
+
+export interface PairedDifference {
+  decisions: number;
+  series: number;
+  meanDifference: number | null;
+  seriesBootstrap95: SeriesBootstrapInterval | null;
+}
+
+export interface NestedTargetEvaluation {
+  models: Record<RecommendationModelId, TargetMetrics>;
+  selectedByNestedValidation: TargetMetrics;
+  strongestInnerSelectedSimple: TargetMetrics;
+  modelSelectionCounts: Partial<Record<RecommendationModelId, number>>;
+  pairedVsInnerSelectedSimple: {
+    top1: PairedDifference;
+    top3: PairedDifference;
+    meanReciprocalRank: PairedDifference;
+    brier: PairedDifference;
+  };
+  byReliabilityTier: Record<string, { decisions: number; top1: number; top3: number; callCoverage: number }>;
+}
+
+export interface NestedBacktestResult {
+  method: string;
+  primaryMetric: string;
+  tieBreakers: string[];
+  innerWindowSeries: number;
+  minimumPriorSeries: number;
+  outerSeries: number;
+  decisions: number;
+  period: { from: string; to: string };
+  pick: NestedTargetEvaluation;
+  ban: NestedTargetEvaluation;
+  byOpponent: Record<string, { pick: TargetMetrics; ban: TargetMetrics }>;
+  byGameIndex: Record<string, { pick: TargetMetrics; ban: TargetMetrics }>;
+  deploymentModelConfig: RecommendationModelConfig;
+}
+
+function modelPrediction(ranking: ReturnType<typeof rankByModel>): BacktestPrediction {
+  return {
+    rankedChampionIds: ranking.ranked.map((candidate) => candidate.championId),
+    callChampionId: ranking.shortlist[0]?.championId ?? null,
+    probabilities: ranking.ranked
+      .filter((candidate) => candidate.probabilityComparable && Number.isFinite(candidate.score))
+      .map((candidate) => ({ championId: candidate.championId, estimate: candidate.score })),
+    reliabilityTier: ranking.shortlist[0]?.quality ?? "insufficient",
+  };
+}
+
+function predictV2ForDraft(
+  trainingDrafts: HistoricalDraft[],
+  targetDraft: HistoricalDraft,
+): Pick<V2WalkForwardDecision, "picks" | "bans"> {
+  const state = stateBeforeDraft(targetDraft);
+  const evidence = buildRecommendationEvidence(trainingDrafts, targetDraft.opponentId);
+  const predictions = (target: RecommendationTarget) => Object.fromEntries(
+    RECOMMENDATION_MODEL_IDS.map((modelId) => [
+      modelId,
+      modelPrediction(rankByModel(evidence, state, target, modelId, { patchFilter: targetDraft.patch })),
+    ]),
+  ) as Record<RecommendationModelId, BacktestPrediction>;
+  return { picks: predictions("pick"), bans: predictions("ban") };
+}
+
+export function nestedWalkForwardDecisions(
+  drafts: HistoricalDraft[],
+  targetSeriesIds: string[],
+): V2WalkForwardDecision[] {
+  const { groups } = groupSeries(drafts);
+  const targetIds = new Set(targetSeriesIds);
+  const decisions: V2WalkForwardDecision[] = [];
+  for (const targetGroup of groups.filter((group) => targetIds.has(group.id))) {
+    const priorSeries = groups.filter((group) => group.date < targetGroup.date);
+    for (const targetDraft of targetGroup.drafts) {
+      const earlierInTarget = targetGroup.drafts.filter((draft) => draft.seriesGameIndex < targetDraft.seriesGameIndex);
+      const trainingDrafts = [...priorSeries.flatMap((group) => group.drafts), ...earlierInTarget];
+      const predictions = predictV2ForDraft(trainingDrafts, targetDraft);
+      decisions.push({
+        seriesId: targetGroup.id,
+        date: targetGroup.date,
+        opponentId: targetDraft.opponentId,
+        gameIndex: targetDraft.seriesGameIndex,
+        trainingSeriesIds: [...new Set(trainingDrafts.map(seriesIdFor))].sort(),
+        trainingMatchIds: trainingDrafts.map((draft) => draft.matchId).sort(),
+        actualPickIds: [...targetDraft.opponentPicks],
+        actualBanIds: [...targetDraft.opponentBans],
+        ...predictions,
+      });
+    }
+  }
+  return decisions;
+}
+
+function selectedModelFor(
+  decisions: V2WalkForwardDecision[],
+  target: RecommendationTarget,
+  candidates: readonly RecommendationModelId[] = RECOMMENDATION_MODEL_IDS,
+): RecommendationModelId {
+  if (!decisions.length) return "opponent-raw";
+  const ranked = candidates.map((modelId) => ({
+    modelId,
+    metrics: summarizeModel(decisions, target, modelId),
+  })).sort((a, b) =>
+    b.metrics.top3.rate - a.metrics.top3.rate ||
+    b.metrics.meanReciprocalRank - a.metrics.meanReciprocalRank ||
+    MODEL_TIE_ORDER.indexOf(a.modelId) - MODEL_TIE_ORDER.indexOf(b.modelId),
+  );
+  return ranked[0]?.modelId ?? "opponent-raw";
+}
+
+function nestedTargetRows(
+  rows: NestedOuterDecision[],
+  target: RecommendationTarget,
+  useSimpleBaseline: boolean,
+): MetricDecision<"nested">[] {
+  return rows.map((row) => {
+    const selectedModel = target === "pick"
+      ? (useSimpleBaseline ? row.selectedSimplePickModel : row.selectedPickModel)
+      : (useSimpleBaseline ? row.selectedSimpleBanModel : row.selectedBanModel);
+    const prediction = target === "pick" ? row.picks[selectedModel] : row.bans[selectedModel];
+    return {
+      seriesId: row.seriesId,
+      actualPickIds: row.actualPickIds,
+      actualBanIds: row.actualBanIds,
+      picks: { nested: target === "pick" ? prediction : row.picks[row.selectedPickModel] },
+      bans: { nested: target === "ban" ? prediction : row.bans[row.selectedBanModel] },
+    };
+  });
+}
+
+function nestedMetricRows(rows: NestedOuterDecision[]): MetricDecision<"nested">[] {
+  return rows.map((row) => {
+    const pickModel = row.selectedPickModel;
+    const banModel = row.selectedBanModel;
+    return {
+      seriesId: row.seriesId,
+      actualPickIds: row.actualPickIds,
+      actualBanIds: row.actualBanIds,
+      picks: { nested: row.picks[pickModel] },
+      bans: { nested: row.bans[banModel] },
+    };
+  });
+}
+
+function pairedScore(
+  row: NestedOuterDecision,
+  target: RecommendationTarget,
+  baseline: boolean,
+  metric: "top1" | "top3" | "mrr" | "brier",
+): number | null {
+  const selectedModel = target === "pick" ? row.selectedPickModel : row.selectedBanModel;
+  const baselineModel = target === "pick" ? row.selectedSimplePickModel : row.selectedSimpleBanModel;
+  const left = (target === "pick" ? row.picks[selectedModel] : row.bans[selectedModel]);
+  const right = (target === "pick" ? row.picks[baselineModel] : row.bans[baselineModel]);
+  const actual = new Set(target === "pick" ? row.actualPickIds : row.actualBanIds);
+  const rankedScore = (prediction: BacktestPrediction): number => {
+    if (metric === "top1") return prediction.rankedChampionIds.slice(0, 1).some((id) => actual.has(id)) ? 1 : 0;
+    if (metric === "top3") return prediction.rankedChampionIds.slice(0, 3).some((id) => actual.has(id)) ? 1 : 0;
+    const index = prediction.rankedChampionIds.findIndex((id) => actual.has(id));
+    return index < 0 ? 0 : 1 / (index + 1);
+  };
+  const leftPrediction = baseline ? right : left;
+  const rightPrediction = baseline ? left : right;
+  if (metric !== "brier") return rankedScore(leftPrediction) - rankedScore(rightPrediction);
+
+  const leftProbabilities = new Map(leftPrediction.probabilities.map((row) => [row.championId, row.estimate]));
+  const rightProbabilities = new Map(rightPrediction.probabilities.map((row) => [row.championId, row.estimate]));
+  const candidateIds = [...leftProbabilities.keys()].filter((id) => rightProbabilities.has(id));
+  if (!candidateIds.length) return null;
+  const brier = (probabilities: Map<string, number>) => candidateIds.reduce((sum, id) => {
+    const error = (probabilities.get(id) ?? 0) - (actual.has(id) ? 1 : 0);
+    return sum + error * error;
+  }, 0) / candidateIds.length;
+  return brier(rightProbabilities) - brier(leftProbabilities);
+}
+
+function pairedSeriesBootstrap(
+  rows: NestedOuterDecision[],
+  target: RecommendationTarget,
+  metric: "top1" | "top3" | "mrr" | "brier",
+  seed: number,
+  repetitions = 1000,
+): PairedDifference {
+  const differences = rows.flatMap((row) => {
+    const value = pairedScore(row, target, false, metric);
+    return value === null ? [] : [{ seriesId: row.seriesId, value }];
+  });
+  const groups = new Map<string, number[]>();
+  for (const item of differences) {
+    const values = groups.get(item.seriesId) ?? [];
+    values.push(item.value);
+    groups.set(item.seriesId, values);
+  }
+  const clusters = [...groups.values()];
+  if (!differences.length || !clusters.length) {
+    return { decisions: 0, series: 0, meanDifference: null, seriesBootstrap95: null };
+  }
+  const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+  let state = seed >>> 0;
+  const random = () => {
+    state = (1664525 * state + 1013904223) >>> 0;
+    return state / 0x1_0000_0000;
+  };
+  const samples: number[] = [];
+  for (let repetition = 0; repetition < repetitions; repetition += 1) {
+    const values: number[] = [];
+    for (let index = 0; index < clusters.length; index += 1) {
+      values.push(...clusters[Math.floor(random() * clusters.length)]);
+    }
+    samples.push(mean(values));
+  }
+  samples.sort((a, b) => a - b);
+  return {
+    decisions: differences.length,
+    series: clusters.length,
+    meanDifference: mean(differences.map((row) => row.value)),
+    seriesBootstrap95: {
+      lower: samples[Math.floor((samples.length - 1) * 0.025)] ?? 0,
+      upper: samples[Math.floor((samples.length - 1) * 0.975)] ?? 0,
+    },
+  };
+}
+
+function summarizeNestedTarget(rows: NestedOuterDecision[], target: RecommendationTarget): NestedTargetEvaluation {
+  const models = Object.fromEntries(RECOMMENDATION_MODEL_IDS.map((modelId) => [
+    modelId,
+    summarizeModel(rows, target, modelId),
+  ])) as Record<RecommendationModelId, TargetMetrics>;
+  const selectedRows = nestedMetricRows(rows);
+  const baselineRows = nestedTargetRows(rows, target, true);
+  const selected = summarizeModel(selectedRows, target, "nested");
+  const baseline = summarizeModel(baselineRows, target, "nested");
+  const modelSelectionCounts: Partial<Record<RecommendationModelId, number>> = {};
+  for (const row of rows) {
+    const selectedModel = target === "pick" ? row.selectedPickModel : row.selectedBanModel;
+    modelSelectionCounts[selectedModel] = (modelSelectionCounts[selectedModel] ?? 0) + 1;
+  }
+  const byReliabilityTier: NestedTargetEvaluation["byReliabilityTier"] = {};
+  for (const row of rows) {
+    const prediction = target === "pick"
+      ? row.picks[row.selectedPickModel]
+      : row.bans[row.selectedBanModel];
+    const tier = prediction.reliabilityTier ?? "insufficient";
+    const current = byReliabilityTier[tier] ?? { decisions: 0, top1: 0, top3: 0, callCoverage: 0 };
+    current.decisions += 1;
+    current.top1 += hitAt({ ...row, picks: { nested: prediction }, bans: { nested: prediction } }, target, "nested", 1) ? 1 : 0;
+    current.top3 += hitAt({ ...row, picks: { nested: prediction }, bans: { nested: prediction } }, target, "nested", 3) ? 1 : 0;
+    current.callCoverage += prediction.callChampionId ? 1 : 0;
+    byReliabilityTier[tier] = current;
+  }
+  for (const tier of Object.keys(byReliabilityTier)) {
+    const entry = byReliabilityTier[tier];
+    entry.top1 /= entry.decisions;
+    entry.top3 /= entry.decisions;
+    entry.callCoverage /= entry.decisions;
+  }
+
+  return {
+    models,
+    selectedByNestedValidation: selected,
+    strongestInnerSelectedSimple: baseline,
+    modelSelectionCounts,
+    pairedVsInnerSelectedSimple: {
+      top1: pairedSeriesBootstrap(rows, target, "top1", 20261227),
+      top3: pairedSeriesBootstrap(rows, target, "top3", 20261228),
+      meanReciprocalRank: pairedSeriesBootstrap(rows, target, "mrr", 20261229),
+      brier: pairedSeriesBootstrap(rows, target, "brier", 20261230),
+    },
+    byReliabilityTier,
+  };
+}
+
+export function runNestedChronologicalBacktest(
+  drafts: HistoricalDraft[],
+  minimumPriorSeries = NESTED_MINIMUM_PRIOR_SERIES,
+  innerWindowSeries = NESTED_INNER_WINDOW_SERIES,
+): NestedBacktestResult {
+  const { groups } = groupSeries(drafts);
+  const outerRows: NestedOuterDecision[] = [];
+  for (let index = minimumPriorSeries; index < groups.length; index += 1) {
+    const targetGroup = groups[index];
+    const earlierGroups = groups.slice(0, index);
+    const validationGroups = earlierGroups.slice(-innerWindowSeries);
+    const innerRows = nestedWalkForwardDecisions(drafts, validationGroups.map((group) => group.id));
+    const selectedPickModel = selectedModelFor(innerRows, "pick");
+    const selectedBanModel = selectedModelFor(innerRows, "ban");
+    const selectedSimplePickModel = selectedModelFor(innerRows, "pick", SIMPLE_BASELINE_IDS);
+    const selectedSimpleBanModel = selectedModelFor(innerRows, "ban", SIMPLE_BASELINE_IDS);
+    const outerPredictions = nestedWalkForwardDecisions(drafts, [targetGroup.id]);
+    outerRows.push(...outerPredictions.map((row) => ({
+      ...row,
+      selectedPickModel,
+      selectedBanModel,
+      selectedSimplePickModel,
+      selectedSimpleBanModel,
+    })));
+  }
+
+  const validationGroups = groups.slice(-innerWindowSeries);
+  const deploymentRows = nestedWalkForwardDecisions(drafts, validationGroups.map((group) => group.id));
+  const deploymentConfig: RecommendationModelConfig = {
+    method: "nested-chronological-top3-v1",
+    pickModel: selectedModelFor(deploymentRows, "pick", SIMPLE_BASELINE_IDS),
+    banModel: selectedModelFor(deploymentRows, "ban", SIMPLE_BASELINE_IDS),
+    selectionMetric: "top3-hit-then-mrr-then-simplest",
+    selectedFromSeries: validationGroups.length,
+    trainedThrough: groups.at(-1)?.date ?? "",
+  };
+  const dateRange = {
+    from: groups[Math.min(minimumPriorSeries, groups.length)]?.date ?? "",
+    to: groups.at(-1)?.date ?? "",
+  };
+  const byOpponent: NestedBacktestResult["byOpponent"] = {};
+  const byGameIndex: NestedBacktestResult["byGameIndex"] = {};
+  for (const row of outerRows) {
+    const opponentRows = outerRows.filter((candidate) => candidate.opponentId === row.opponentId);
+    const gameRows = outerRows.filter((candidate) => candidate.gameIndex === row.gameIndex);
+    byOpponent[row.opponentId] = {
+      pick: summarizeModel(nestedMetricRows(opponentRows), "pick", "nested"),
+      ban: summarizeModel(nestedMetricRows(opponentRows), "ban", "nested"),
+    };
+    byGameIndex[String(row.gameIndex)] = {
+      pick: summarizeModel(nestedMetricRows(gameRows), "pick", "nested"),
+      ban: summarizeModel(nestedMetricRows(gameRows), "ban", "nested"),
+    };
+  }
+  return {
+    method: "nested-rolling-origin-series-v1",
+    primaryMetric: "top3-hit-rate",
+    tieBreakers: ["mean-reciprocal-rank", "predefined-simplicity-order"],
+    innerWindowSeries,
+    minimumPriorSeries,
+    outerSeries: new Set(outerRows.map((row) => row.seriesId)).size,
+    decisions: outerRows.length,
+    period: dateRange,
+    pick: summarizeNestedTarget(outerRows, "pick"),
+    ban: summarizeNestedTarget(outerRows, "ban"),
+    byOpponent,
+    byGameIndex,
+    deploymentModelConfig: deploymentConfig,
   };
 }

@@ -105,8 +105,11 @@ function combineCounts(
       opportunities: total.opportunities + counts.opportunities,
       rawCount: total.rawCount + counts.rawCount,
       rawOpportunities: total.rawOpportunities + counts.rawOpportunities,
+      preDraftOpportunities: total.preDraftOpportunities + counts.preDraftOpportunities,
+      seriesCount: total.seriesCount + counts.seriesCount,
+      seriesOpportunities: total.seriesOpportunities + counts.seriesOpportunities,
     }),
-    { count: 0, opportunities: 0, rawCount: 0, rawOpportunities: 0 },
+    { count: 0, opportunities: 0, rawCount: 0, rawOpportunities: 0, preDraftOpportunities: 0, seriesCount: 0, seriesOpportunities: 0 },
   );
 }
 

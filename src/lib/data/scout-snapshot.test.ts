@@ -49,8 +49,8 @@ describe("aggregate GRID snapshot", () => {
     expect(snapshot.scope).toContain("not the full league-wide dataset");
     expect(payload?.source).toBe("aggregate-snapshot");
     expect(payload?.summaries.all.pack.opponentId).toBe("fly");
-    expect(snapshot.recommendationDataset.method).toBe("fearless-opportunity-counts-v1");
-    expect(payload?.recommendationEvidence.method).toBe("fearless-opportunity-counts-v1");
+    expect(snapshot.recommendationDataset.method).toBe("fearless-opportunity-counts-v3");
+    expect(payload?.recommendationEvidence.method).toBe("fearless-opportunity-counts-v3");
     expect(payload?.recommendationEvidence.population.draftCount).toBe(0);
     expect(payload?.recommendationPriorStrength).toBe(20);
     expect(payload?.summaries.all.recommendationPriorStrength).toBe(20);

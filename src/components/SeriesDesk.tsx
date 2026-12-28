@@ -226,10 +226,6 @@ export function SeriesDesk() {
               onChange={(e) => {
                 const value = e.target.value as string | "all";
                 setPatch(value);
-                setState((s) => ({
-                  ...s,
-                  patch: value === "all" ? patches[0] ?? s.patch : value,
-                }));
               }}
             >
               <option value="all">All patches</option>
@@ -299,7 +295,8 @@ export function SeriesDesk() {
         <RightNowPanel
           state={state}
           evidence={snapshot?.recommendationEvidence}
-          priorStrength={summary.recommendationPriorStrength}
+          modelConfig={snapshot?.recommendationModelConfig}
+          patchFilter={patch}
           backtestSummary={snapshot?.backtestSummary}
           loading={loadingScout || snapshot?.opponentId !== opponentId}
         />

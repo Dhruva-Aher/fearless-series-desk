@@ -1,236 +1,170 @@
 "use client";
 
 import { championName } from "@/lib/data/champions";
-import { DEFAULT_PRIOR_STRENGTH } from "@/lib/analytics/estimate";
-import { isGameLocked } from "@/lib/fearless/locks";
 import type { RecommendationEvidence } from "@/lib/analytics/evidence";
-import { recommend, type RankedCandidate, type RecommendationResult, type RecommendationTarget } from "@/lib/analytics/recommend";
-import type { TargetMetrics } from "@/lib/analytics/backtest";
+import {
+  recommendWithModel,
+  type ModelRanking,
+  type PatchFilter,
+  type RecommendationModelConfig,
+} from "@/lib/analytics/models";
+import type { RecommendationTarget } from "@/lib/analytics/recommend";
 import type { BacktestSummaryArtifact } from "@/lib/data/scout-snapshot";
 import type { SeriesState } from "@/lib/types";
 import { ScoutSkeleton } from "./ScoutSkeleton";
 
-function percent(rate: number): string {
-  return `${Math.round(rate * 100)}%`;
-}
-
-function intervalPrecision(quality: RankedCandidate["quality"]): string {
-  switch (quality) {
-    case "strong":
-      return "narrow interval";
-    case "moderate":
-      return "moderate interval";
-    case "limited":
-      return "wide interval";
-    case "insufficient":
-      return "insufficient data";
-  }
-}
-
-function validationLine(
-  summary: BacktestSummaryArtifact | undefined,
-  target: RecommendationTarget,
-): string | null {
+function validationMarkup(summary: BacktestSummaryArtifact | undefined, target: RecommendationTarget) {
   if (!summary) return null;
-  const metrics = summary.result.test[target];
-  const hierarchical = metrics.hierarchical;
-  const opponent = metrics.opponent;
-  const legacy = metrics.legacy;
-  if (hierarchical.decisions === 0) return null;
-
-  const hierarchicalRate = hierarchical.top1.rate;
-  const opponentRate = opponent.top1.rate;
-  const legacyRate = legacy.top1.rate;
-  const conclusion = hierarchicalRate > opponentRate && hierarchicalRate > legacyRate
-    ? "highest of these three top-1 rates in this small test"
-    : hierarchicalRate < opponentRate && hierarchicalRate < legacyRate
-      ? "below both baselines in this small test"
-      : hierarchicalRate === opponentRate && hierarchicalRate === legacyRate
-        ? "tied with both baselines in this small test"
-        : "mixed against these baselines in this small test";
-  const format = (model: TargetMetrics) =>
-    `${model.top1.hits}/${model.decisions} (${percent(model.top1.rate)})`;
-
-  return `Untouched test top-1 hit rate (full-game set membership, not next action): hierarchical ${format(hierarchical)}; opponent frequency ${format(opponent)}; legacy ${format(legacy)}. Hierarchical is ${conclusion}; this does not establish coaching value.`;
-}
-
-function contextLabel(candidate: RankedCandidate, patch: string, gameIndex: number): string {
-  switch (candidate.evidenceLevel) {
-    case "opponent-patch-game":
-      return `Opponent-specific · Patch ${patch} · Game ${gameIndex}`;
-    case "opponent-game":
-      return `Opponent-specific · Game ${gameIndex} · all patches`;
-    case "opponent-patch":
-      return `Opponent-specific · Patch ${patch} · all games`;
-    case "opponent-all":
-      return "Opponent-specific · all sampled patches and games";
-    case "c9-matchup-baseline":
-      return "C9 cross-opponent matchup baseline only";
-  }
+  const metrics = summary.nested[target];
+  const selected = metrics.selectedByNestedValidation;
+  const baseline = metrics.strongestInnerSelectedSimple;
+  const paired = metrics.pairedVsInnerSelectedSimple.top3;
+  const interval = paired.seriesBootstrap95;
+  const productionSelector = summary.nested[target].strongestInnerSelectedSimple;
+  return (
+    <details className="mt-3 text-xs text-muted">
+      <summary className="touch-target cursor-pointer font-medium text-ink">Rolling-origin validation</summary>
+      <div className="mt-2 space-y-1">
+        <p>
+          Production model selected from the simple-model family: {target === "pick" ? summary.nested.deploymentModelConfig.pickModel : summary.nested.deploymentModelConfig.banModel}.
+          {` The rolling simple-only selector scored ${productionSelector.top3.hits}/${productionSelector.decisions} Top-3 hits.`}
+        </p>
+        <p>
+          Full-game set-membership target, not next-action prediction. The full candidate selector scored {selected.top3.hits}/{selected.decisions};
+          {` its inner-selected simple comparator scored ${baseline.top3.hits}/${baseline.decisions}.`}
+        </p>
+        <p>
+          Paired Top-3 difference: {paired.meanDifference === null ? "not estimable" : `${(paired.meanDifference * 100).toFixed(1)} percentage points`}
+          {interval ? ` (series-bootstrap 95% ${ (interval.lower * 100).toFixed(1)}–${(interval.upper * 100).toFixed(1)} pp)` : ""};
+          {` ${paired.decisions} decisions across ${paired.series} outer series.`}
+        </p>
+        <p>
+          Selection used {summary.nested.innerWindowSeries} earlier series with Top-3, MRR and a predefined simplicity tie-break.
+          {` Evaluation spans ${summary.nested.period.from}–${summary.nested.period.to}.`}
+        </p>
+        <p>
+          This previously examined historical data is not an untouched future test; the dataset is small and limited to C9 matchups.
+          The simple-model comparison family was broadened after an exploratory run; these results are development evidence, not independent confirmation.
+          Prospective evaluation is needed, and shortlist overlap does not establish coaching or win impact.
+        </p>
+      </div>
+    </details>
+  );
 }
 
 function RecommendationCard({
   target,
-  result,
-  patch,
-  gameIndex,
+  ranking,
   backtestSummary,
 }: {
   target: RecommendationTarget;
-  result: RecommendationResult;
-  patch: string;
-  gameIndex: number;
+  ranking: ModelRanking;
   backtestSummary?: BacktestSummaryArtifact;
 }) {
-  const heading = target === "pick" ? "Opponent pick signal" : "Opponent ban signal";
-  if (result.status === "abstain") {
+  const isPick = target === "pick";
+  const heading = isPick ? "Opponent pick shortlist" : "Opponent ban shortlist";
+  if (ranking.status === "abstain") {
     return (
       <article className="rounded-sm border border-[var(--line)] bg-white/80 px-4 py-3">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">{heading}</h3>
-        <p className="mt-1 text-sm text-muted">{result.message}</p>
+        <p className="mt-1 text-sm text-muted">{ranking.message}</p>
       </article>
     );
   }
 
-  const { candidate } = result;
-  const headline = candidate.disposition === "likely"
-    ? "Smoothed estimate favors this behavior (not calibrated)"
-    : "Above-baseline historical preference; not a likely-event claim";
-  const validation = validationLine(backtestSummary, target);
-
   return (
     <article className="rounded-sm border border-[var(--line)] bg-white/80 px-4 py-3">
-      <header className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">{heading}</h3>
-          <p className="mt-1 text-base font-semibold text-ink">
-            {target === "pick" ? "Pick pattern" : "Ban pattern"}: {championName(candidate.championId)}
-          </p>
-          <p className="mt-1 text-xs font-medium text-muted">{headline}</p>
-        </div>
-        <span className="rounded-sm border border-[var(--line)] px-2 py-1 text-xs font-semibold text-ink">
-          {intervalPrecision(candidate.quality)}
-        </span>
+      <header>
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
+          {`Highest-ranked opponent ${isPick ? "picks" : "bans"}`}
+        </h3>
+        <p className="mt-1 text-xs text-muted">
+          Ranking model: {ranking.modelName}. Evidence scope: {ranking.patchFilter === "all" ? "all patches" : `patch ${ranking.patchFilter}`}.
+        </p>
       </header>
 
-      <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-        <div>
-          <dt className="text-xs text-muted">Observed in relevant context · eligible drafts</dt>
-          <dd className="font-medium text-ink">
-            {candidate.count}/{candidate.opportunities} eligible · raw {candidate.rawCount}/{candidate.rawOpportunities}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted">Opportunity definition</dt>
-          <dd className="font-medium text-ink">{candidate.opportunityDefinition}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted">Beta-smoothed estimate · 95% Wilson interval for observed rate</dt>
-          <dd className="font-medium text-ink">
-            {percent(candidate.estimatedLikelihood ?? 0)} ({percent(candidate.uncertainty?.lower ?? 0)}–{percent(candidate.uncertainty?.upper ?? 1)})
-          </dd>
-        </div>
-        {candidate.baselineRate !== null && candidate.baselineInterval && (
-          <div>
-            <dt className="text-xs text-muted">Other C9 matchups · population baseline</dt>
-            <dd className="font-medium text-ink">
-              {candidate.baselineCount}/{candidate.baselineOpportunities} · {percent(candidate.baselineRate)}
-              {" "}(95% Wilson {percent(candidate.baselineInterval.lower)}–{percent(candidate.baselineInterval.upper)})
-            </dd>
-          </div>
-        )}
-        <div>
-          <dt className="text-xs text-muted">Evidence scope</dt>
-          <dd className="font-medium text-ink">
-            {contextLabel(candidate, patch, gameIndex)}{candidate.fallbackUsed ? " · broader fallback" : ""}
-          </dd>
-        </div>
-      </dl>
-      {validation ? (
-        <p className="mt-3 border-l-2 border-[var(--warn)] pl-3 text-xs text-muted">
-          {validation}
-        </p>
-      ) : null}
-      {candidate.dateRange.from && candidate.dateRange.to ? (
-        <p className="mt-2 text-xs text-muted">
-          Sample dates: {candidate.dateRange.from}–{candidate.dateRange.to}; estimates are not calibrated forecasts.
-        </p>
-      ) : null}
-      <details className="mt-2 text-xs text-muted">
-        <summary className="touch-target cursor-pointer font-medium text-ink">Limits and alternatives</summary>
-        <ul className="mt-2 list-disc space-y-1 pl-5">
-          <li>{candidate.opportunityDefinition}</li>
-          {result.limitations.map((limitation) => <li key={limitation}>{limitation}</li>)}
-          {result.alternatives.length > 0 ? (
-            result.alternatives.map((alternative) => (
-              <li key={alternative.championId}>
-                Alternative {championName(alternative.championId)}: {alternative.count}/{alternative.opportunities} eligible;
-                estimate {percent(alternative.estimatedLikelihood ?? 0)}.
+      <ol className="mt-3 space-y-3">
+        {ranking.shortlist.map((candidate, index) => (
+          <li key={candidate.championId} className="border-b border-[var(--line)] pb-2 last:border-b-0">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <p className="font-semibold text-ink">{index + 1}. {championName(candidate.championId)}</p>
+              <span className="rounded-sm border border-[var(--line)] px-2 py-1 text-xs font-medium text-muted">
+                {candidate.quality === "strong" ? "narrow interval" : candidate.quality === "moderate" ? "moderate interval" : candidate.quality === "limited" ? "wide interval" : "insufficient sample"}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-muted">
+              Observed {candidate.count}/{candidate.opportunities} in the model scope; raw full-game count {candidate.rawCount}/{candidate.rawOpportunities};
+              {` independently observed in ${candidate.seriesCount}/${candidate.seriesOpportunities} series (of ${candidate.totalSeries} opponent series).`}
+            </p>
+            <p className="mt-1 text-xs text-muted">
+              {candidate.probabilityComparable ? "Historical rate ranking (not calibrated)" : "Model-specific ranking score, not an event probability"}
+              {` · ${candidate.scoreDefinition}.`}
+            </p>
+            <p className="mt-1 text-xs text-muted">
+              {candidate.uncertainty
+                ? `95% Wilson interval for series incidence: ${Math.round(candidate.uncertainty.lower * 100)}–${Math.round(candidate.uncertainty.upper * 100)}% (${candidate.seriesCount}/${candidate.seriesOpportunities} series).`
+                : `No series-level interval is available (${candidate.seriesCount}/${candidate.seriesOpportunities} supporting series).`}
+            </p>
+            <p className="mt-1 text-xs text-muted">{candidate.evidenceScope}</p>
+          </li>
+        ))}
+      </ol>
+
+      {ranking.watchlist.length > 0 ? (
+        <details className="mt-3 text-xs text-muted">
+          <summary className="touch-target cursor-pointer font-medium text-ink">Opponent-specific watchlist (separate from likelihood ranking)</summary>
+          <ul className="mt-2 space-y-1">
+            {ranking.watchlist.slice(0, 5).map((candidate) => (
+              <li key={candidate.championId}>
+                {championName(candidate.championId)}: opponent {candidate.seriesCount}/{candidate.seriesOpportunities} series;
+                {` other C9 matchups ${candidate.populationSeriesCount}/${candidate.populationSeriesOpportunities} series`}
+                {` (game rows ${candidate.rawCount}/${candidate.rawOpportunities} vs ${candidate.populationCount}/${candidate.populationOpportunities}).`}
               </li>
-            ))
-          ) : (
-            <li>No other candidate cleared the same evidence rule.</li>
-          )}
-        </ul>
-      </details>
-      {backtestSummary ? (
-        <details className="mt-2 text-xs text-muted">
-          <summary className="touch-target cursor-pointer font-medium text-ink">Historical validation · untouched test</summary>
-          <div className="mt-2 space-y-1">
-            <p>
-              Target: any opponent {target === "pick" ? "pick" : "ban"} in a game lineup, not the next draft action.
-              Test period {backtestSummary.result.test.period.from}–{backtestSummary.result.test.period.to}; {backtestSummary.result.test.period.seriesCount} held-out series.
-            </p>
-            <p>
-              Hierarchical top-1: {backtestSummary.result.test[target].hierarchical.top1.hits}/
-              {backtestSummary.result.test[target].hierarchical.decisions} ({percent(backtestSummary.result.test[target].hierarchical.top1.rate)}).
-              Opponent-frequency baseline: {backtestSummary.result.test[target].opponent.top1.hits}/
-              {backtestSummary.result.test[target].opponent.decisions} ({percent(backtestSummary.result.test[target].opponent.top1.rate)}).
-              Legacy baseline: {backtestSummary.result.test[target].legacy.top1.hits}/
-              {backtestSummary.result.test[target].legacy.decisions} ({percent(backtestSummary.result.test[target].legacy.top1.rate)}).
-            </p>
-            <p>
-              Hierarchical call coverage {percent(backtestSummary.result.test[target].hierarchical.callCoverage)}
-              ({backtestSummary.result.test[target].hierarchical.headlineCalls}/{backtestSummary.result.test[target].hierarchical.decisions});
-              when called, {backtestSummary.result.test[target].hierarchical.headlineHits}/
-              {backtestSummary.result.test[target].hierarchical.headlineCalls} matched the held-out game.
-              This is a small C9-matchup sample, not proof of coaching or win impact.
-            </p>
-            {backtestSummary.result.test[target].hierarchical.top1.seriesBootstrap95 ? (
-              <p>
-                Hierarchical top-1 series-bootstrap 95% interval: {percent(backtestSummary.result.test[target].hierarchical.top1.seriesBootstrap95.lower)}–
-                {percent(backtestSummary.result.test[target].hierarchical.top1.seriesBootstrap95.upper)}.
-              </p>
-            ) : null}
-          </div>
+            ))}
+          </ul>
         </details>
       ) : null}
+      {validationMarkup(backtestSummary, target)}
     </article>
   );
 }
 
+const DEFAULT_MODEL_CONFIG: RecommendationModelConfig = {
+  method: "nested-chronological-top3-v1",
+  pickModel: "opponent-raw",
+  banModel: "opponent-raw",
+  selectionMetric: "top3-hit-then-mrr-then-simplest",
+  selectedFromSeries: 0,
+  trainedThrough: "",
+};
+
 export function RightNowPanel({
   state,
   evidence,
-  priorStrength = DEFAULT_PRIOR_STRENGTH,
+  modelConfig = DEFAULT_MODEL_CONFIG,
+  patchFilter = state.patch,
   backtestSummary,
   loading,
 }: {
   state: SeriesState;
   evidence?: RecommendationEvidence | null;
-  priorStrength?: number;
+  modelConfig?: RecommendationModelConfig;
+  patchFilter?: PatchFilter;
   backtestSummary?: BacktestSummaryArtifact;
   loading?: boolean;
 }) {
-  const locked = isGameLocked(state, state.activeGameIndex);
-  const pickResult = !loading && evidence ? recommend(evidence, state, "pick", priorStrength) : null;
-  const banResult = !loading && evidence ? recommend(evidence, state, "ban", priorStrength) : null;
+  const pickRanking = !loading && evidence
+    ? recommendWithModel(evidence, state, "pick", modelConfig, patchFilter)
+    : null;
+  const banRanking = !loading && evidence
+    ? recommendWithModel(evidence, state, "ban", modelConfig, patchFilter)
+    : null;
 
   return (
     <section className="section-anchor rise-in space-y-3" aria-labelledby="right-now-heading">
       <header className="border-b border-[var(--line)] pb-3">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent-text">
-          Current series read · Game {state.activeGameIndex}
+          Current series read · Game {state.activeGameIndex} · {patchFilter === "all" ? "All patches" : `Patch ${patchFilter}`}
         </p>
         <h2
           id="right-now-heading"
@@ -239,32 +173,16 @@ export function RightNowPanel({
           Right now
         </h2>
         <p className="mt-1 text-sm text-muted">
-          Separate pick and ban behavior estimates; historical association is not a claim that a ban changes match outcomes.
+          Pick and ban rankings are separate full-game historical set signals. They do not predict exact draft order or prove that a ban improves outcomes.
         </p>
       </header>
 
       {loading ? (
         <ScoutSkeleton />
-      ) : locked ? (
-        <p className="rounded-sm border border-[var(--line)] bg-white/80 px-4 py-3 text-sm text-muted">
-          Game {state.activeGameIndex} is locked; choose an unlocked game for a current recommendation.
-        </p>
-      ) : pickResult && banResult ? (
+      ) : pickRanking && banRanking ? (
         <div className="grid gap-3 lg:grid-cols-2">
-          <RecommendationCard
-            target="pick"
-            result={pickResult}
-            patch={state.patch}
-            gameIndex={state.activeGameIndex}
-            backtestSummary={backtestSummary}
-          />
-          <RecommendationCard
-            target="ban"
-            result={banResult}
-            patch={state.patch}
-            gameIndex={state.activeGameIndex}
-            backtestSummary={backtestSummary}
-          />
+          <RecommendationCard target="pick" ranking={pickRanking} backtestSummary={backtestSummary} />
+          <RecommendationCard target="ban" ranking={banRanking} backtestSummary={backtestSummary} />
         </div>
       ) : (
         <p className="rounded-sm border border-[var(--line)] bg-white/80 px-4 py-3 text-sm text-muted">

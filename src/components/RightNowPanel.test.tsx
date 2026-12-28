@@ -2,9 +2,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { buildRecommendationEvidence } from "@/lib/analytics/evidence";
+import type { PatchFilter, RecommendationModelConfig } from "@/lib/analytics/models";
 import { createEmptySeries } from "@/lib/fearless/engine";
 import backtestSummary from "@/lib/data/backtest-summary.json";
 import type { HistoricalDraft, SeriesState } from "@/lib/types";
+import type { BacktestSummaryArtifact } from "@/lib/data/scout-snapshot";
 import { RightNowPanel } from "./RightNowPanel";
 
 function drafts(
@@ -66,6 +68,15 @@ function render(
   state = makeState(),
   loading = false,
   includeBacktest = false,
+  patchFilter: PatchFilter = "all",
+  modelConfig: RecommendationModelConfig = {
+    method: "nested-chronological-top3-v1",
+    pickModel: "opponent-raw",
+    banModel: "opponent-raw",
+    selectionMetric: "top3-hit-then-mrr-then-simplest",
+    selectedFromSeries: 8,
+    trainedThrough: "2025-11-01",
+  },
 ) {
   const evidence = buildRecommendationEvidence(history, "fly");
   return renderToStaticMarkup(
@@ -73,64 +84,62 @@ function render(
       evidence,
       state,
       loading,
-      backtestSummary: includeBacktest ? backtestSummary : undefined,
+      patchFilter,
+      modelConfig,
+      backtestSummary: includeBacktest ? backtestSummary as BacktestSummaryArtifact : undefined,
     }),
   );
 }
 
 describe("RightNowPanel", () => {
-  it("shows observed and availability-adjusted counts, interval, context, and limitations", () => {
+  it("shows ranked candidates with game and independent-series denominators", () => {
     const history = [
       ...drafts("fly", 20, { aatrox: 15 }),
       ...drafts("tl", 100, { aatrox: 5 }),
     ];
     const markup = render(history);
 
-    expect(markup).toContain("Pick pattern: Aatrox");
-    expect(markup).toContain("15/20 eligible");
-    expect(markup).toContain("raw 15/20");
-    expect(markup).toContain("Beta-smoothed estimate · 95% Wilson interval for observed rate");
-    expect(markup).toContain("Other C9 matchups · population baseline");
-    expect(markup).toContain("Opponent-specific · Patch 15.22 · Game 1");
-    expect(markup).toContain("not a calibrated forecast");
+    expect(markup).toContain("Highest-ranked opponent picks");
+    expect(markup).toContain("Aatrox");
+    expect(markup).toContain("Observed 15/20");
+    expect(markup).toContain("independently observed in 15/20 series");
+    expect(markup).toContain("raw full-game count 15/20");
+    expect(markup).toContain("not calibrated");
+    expect(markup).toContain("all patches");
   });
 
-  it("renders the generated held-out results and its simple baseline comparison", () => {
+  it("renders nested rolling-origin results and correctly labels the historical benchmark", () => {
     const markup = render(drafts("fly", 20, { aatrox: 15 }), makeState(), false, true);
-    const hierarchical = backtestSummary.result.test.pick.hierarchical;
-    const opponent = backtestSummary.result.test.pick.opponent;
+    const selected = backtestSummary.nested.pick.selectedByNestedValidation;
+    const simple = backtestSummary.nested.pick.strongestInnerSelectedSimple;
 
-    expect(markup).toContain("Historical validation · untouched test");
-    expect(markup).toContain("Untouched test top-1 hit rate");
-    expect(markup).toContain(
-      `Hierarchical top-1: ${hierarchical.top1.hits}/${hierarchical.decisions}`,
-    );
-    expect(markup).toContain(
-      `Opponent-frequency baseline: ${opponent.top1.hits}/${opponent.decisions}`,
-    );
-    expect(markup).toContain(`${hierarchical.headlineHits}/${hierarchical.headlineCalls} matched the held-out game`);
+    expect(markup).toContain("Rolling-origin validation");
+    expect(markup).toContain(`scored ${selected.top3.hits}/${selected.decisions}`);
+    expect(markup).toContain(`${simple.top3.hits}/${simple.decisions}`);
+    expect(markup).toContain("previously examined historical data is not an untouched future test");
   });
 
-  it("abstains rather than presenting a 3/100 observation as an expected pick", () => {
+  it("does not present a rare 3/100 event as the most likely pick", () => {
     const markup = render([
       ...drafts("fly", 100, { aatrox: 3 }),
       ...drafts("tl", 100, { aatrox: 10 }),
     ]);
 
-    expect(markup).toContain("No remaining champion has a sufficiently distinct opponent-specific pattern.");
-    expect(markup).not.toContain("Pick pattern: Aatrox");
+    expect(markup).toContain("Highest-ranked opponent picks");
+    expect(markup).not.toContain("Most likely opponent picks");
+    expect(markup).toContain("Observed 3/100");
   });
 
-  it("labels a 3/3 historical preference as limited and not likely", () => {
+  it("labels a 3/3 historical observation as limited evidence", () => {
     const markup = render([
       ...drafts("fly", 3, { aatrox: 3 }),
       ...drafts("tl", 100),
     ]);
 
-    expect(markup).toContain("Pick pattern: Aatrox");
-    expect(markup).toContain("3/3 eligible");
+    expect(markup).toContain("Aatrox");
+    expect(markup).toContain("Observed 3/3");
     expect(markup).toContain("wide interval");
-    expect(markup).toContain("not a likely-event claim");
+    expect(markup).toContain("95% Wilson interval for series incidence");
   });
 
   it("filters a current pick before ranking and surfaces the next eligible candidate", () => {
@@ -139,8 +148,8 @@ describe("RightNowPanel", () => {
       makeState({ plannedPicks: ["aatrox"] }),
     );
 
-    expect(markup).toContain("Pick pattern: Azir");
-    expect(markup).not.toContain("Pick pattern: Aatrox");
+    expect(markup).toContain("Azir");
+    expect(markup).not.toContain("Aatrox");
   });
 
   it("keeps opponent picks and bans as separate outcomes and respects draft legality", () => {
@@ -149,10 +158,9 @@ describe("RightNowPanel", () => {
       makeState({ opponentPicks: ["rumble"], priorityBans: ["aatrox"] }),
     );
 
-    expect(markup).toContain("Ban pattern: Azir");
-    expect(markup).not.toContain("Ban pattern: Rumble");
-    expect(markup).not.toContain("Pick pattern: Aatrox");
-    expect(markup).not.toContain("Ban Aatrox");
+    expect(markup).toContain("Azir");
+    expect(markup).not.toContain("Rumble");
+    expect(markup).not.toContain("Aatrox");
   });
 
   it("excludes spent picks and leaves historical evidence unchanged", () => {
@@ -160,24 +168,42 @@ describe("RightNowPanel", () => {
     const before = structuredClone(history);
     const markup = render(history, makeState({ activeGameIndex: 2, spentChampions: ["rumble"] }));
 
-    expect(markup).not.toContain("Pick pattern: Rumble");
-    expect(markup).toContain("Pick pattern: Azir");
+    expect(markup).not.toContain("Rumble");
+    expect(markup).toContain("Azir");
     expect(history).toEqual(before);
   });
 
-  it("abstains when every candidate is unavailable and when the game is locked", () => {
+  it("abstains when every candidate is unavailable and suppresses locked-game lists", () => {
     const history = drafts("fly", 10, { aatrox: 9 });
     const unavailable = render(history, makeState({ spentChampions: ["aatrox"] }));
     const locked = render(history, makeState({ lockedGames: [1] }));
 
     expect(unavailable).toContain("No historically observed champion is currently legal");
     expect(locked).toContain("Game 1 is locked");
-    expect(locked).not.toContain("Pick pattern: Aatrox");
+    expect(locked).not.toContain("Aatrox");
   });
 
   it("shows a loading skeleton rather than a stale recommendation", () => {
     const markup = render(drafts("fly", 10, { aatrox: 9 }), makeState(), true);
     expect(markup).toContain('role="status"');
-    expect(markup).not.toContain("Pick pattern: Aatrox");
+    expect(markup).not.toContain("Aatrox");
+  });
+
+  it("keeps the all-patches filter distinct from the target patch", () => {
+    const history = [
+      ...drafts("fly", 12, { aatrox: 10 }),
+      ...drafts("fly", 1, { vayne: 1 }).map((row) => ({ ...row, matchId: `${row.matchId}-new`, patch: "16.1" })),
+    ];
+    const markup = render(history, makeState(), false, false, "all", {
+      method: "nested-chronological-top3-v1",
+      pickModel: "patch-shrunk",
+      banModel: "patch-shrunk",
+      selectionMetric: "top3-hit-then-mrr-then-simplest",
+      selectedFromSeries: 8,
+      trainedThrough: "2025-11-01",
+    });
+    expect(markup).toContain("All patches");
+    expect(markup).toContain("Evidence scope: all patches");
+    expect(markup).not.toContain("Patch 16.1 · Game 1");
   });
 });

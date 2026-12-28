@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { HistoricalDraft } from "@/lib/types";
-import { BACKTEST_MODELS, runWalkForwardBacktest, seriesIdFor, summarizeModel, walkForwardDecisions } from "./backtest";
+import {
+  BACKTEST_MODELS,
+  nestedWalkForwardDecisions,
+  runNestedChronologicalBacktest,
+  runWalkForwardBacktest,
+  seriesIdFor,
+  summarizeModel,
+  walkForwardDecisions,
+} from "./backtest";
 import type { BacktestPrediction, WalkForwardDecision } from "./backtest";
+import { SIMPLE_BASELINE_IDS } from "./models";
 
 function draft(
   matchId: string,
@@ -140,10 +149,48 @@ describe("chronological series walk-forward evaluation", () => {
     const second = runWalkForwardBacktest(history);
 
     expect(first).toEqual(second);
-    expect(first.method).toBe("chronological-series-holdout-v1");
+    expect(first.method).toBe("previously-inspected-chronological-series-holdout-v1");
     expect(first.data.series).toBe(15);
     expect(first.test.pick.hierarchical.decisions).toBeGreaterThan(0);
     expect(first.validationBrierByPriorStrength).toHaveProperty("10");
     expect(first.test.pick.hierarchical.top1.seriesBootstrap95).not.toBeNull();
+  });
+
+  it("keeps nested outer decisions strictly later than all same-day and future series", () => {
+    const history = [
+      draft("early-g1", "2025-01-01", 1, { opponentPicks: ["aatrox"] }),
+      draft("same-day-g1", "2025-01-03", 1, { opponentPicks: ["azir"] }),
+      draft("target-g1", "2025-01-03", 1, { opponentPicks: ["viktor"] }),
+      draft("future-g1", "2025-01-04", 1, { opponentPicks: ["syndra"] }),
+    ];
+    const rows = nestedWalkForwardDecisions(history, ["target"]);
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].trainingSeriesIds).toEqual(["early"]);
+    expect(rows[0].trainingMatchIds).not.toContain("same-day-g1");
+    expect(rows[0].trainingMatchIds).not.toContain("target-g1");
+    expect(rows[0].trainingMatchIds).not.toContain("future-g1");
+  });
+
+  it("selects models chronologically and reports paired series-level metrics reproducibly", () => {
+    const history = Array.from({ length: 6 }, (_, index) => draft(
+      `nested-${index}-g1`,
+      new Date(Date.UTC(2025, 0, index + 1)).toISOString().slice(0, 10),
+      1,
+      { opponentPicks: [index % 2 === 0 ? "aatrox" : "azir"], opponentBans: [index % 2 === 0 ? "orianna" : "viktor"] },
+    ));
+    const result = runNestedChronologicalBacktest(history, 2, 2);
+    const rerun = runNestedChronologicalBacktest(history, 2, 2);
+
+    expect(result).toEqual(rerun);
+    expect(result.method).toBe("nested-rolling-origin-series-v1");
+    expect(result.primaryMetric).toBe("top3-hit-rate");
+    expect(result.outerSeries).toBe(4);
+    expect(result.pick.selectedByNestedValidation.decisions).toBeGreaterThan(0);
+    expect(result.pick.pairedVsInnerSelectedSimple.top3.series).toBe(4);
+    expect(result.deploymentModelConfig.selectedFromSeries).toBe(2);
+    expect(SIMPLE_BASELINE_IDS).toContain(result.deploymentModelConfig.pickModel);
+    expect(SIMPLE_BASELINE_IDS).toContain(result.deploymentModelConfig.banModel);
+    expect(result.deploymentModelConfig.trainedThrough).toBe("2025-01-06");
   });
 });
