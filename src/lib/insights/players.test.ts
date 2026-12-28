@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CompetitiveRole } from "@/lib/types";
 import type { GridPlayerGameRecord, PlayerRoleSource } from "@/lib/grid/players";
-import { buildPlayerIntelligence, buildPlayerProfiles } from "./players";
+import { buildPlayerIntelligence, buildPlayerProfiles, remainingObservedOptions, sharedObservedChampions } from "./players";
 
 function record(input: Partial<GridPlayerGameRecord> & Pick<GridPlayerGameRecord, "playerId" | "playerName" | "championId" | "seriesId">): GridPlayerGameRecord {
   return {
@@ -100,5 +100,17 @@ describe("player scouting aggregates", () => {
     expect(intelligence.coverage).toMatchObject({ expectedPlayerGames: 20, matchedPlayerGames: 3 });
     expect(serialized).not.toContain("private-player-id");
     expect(serialized).not.toContain("private-opponent-id");
+  });
+
+  it("counts remaining observed champions without treating frequency as mastery", () => {
+    const profiles = buildPlayerProfiles([
+      record({ playerId: "a", playerName: "Alpha", championId: "ahri", seriesId: "s1", team: "opponent", role: "mid" }),
+      record({ playerId: "a", playerName: "Alpha", championId: "viktor", seriesId: "s2", team: "opponent", role: "mid" }),
+      record({ playerId: "b", playerName: "Beta", championId: "ahri", seriesId: "s1", team: "opponent", role: "mid" }),
+    ], "opponent");
+    const remaining = remainingObservedOptions(profiles, ["ahri"]);
+    expect(remaining.find((row) => row.name === "Beta")?.remainingChampionIds).toEqual([]);
+    expect(remaining.find((row) => row.name === "Alpha")?.remainingChampionIds).toEqual(["viktor"]);
+    expect(sharedObservedChampions(profiles)).toEqual([{ championId: "ahri", playerNames: ["Alpha", "Beta"] }]);
   });
 });

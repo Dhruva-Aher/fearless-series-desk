@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { CHAMPIONS } from "./champions";
-import { createBo5TradeoffPlan, createFlyQuestDemoPlan } from "./demo-plan";
-import { validateGamePlan } from "@/lib/fearless/locks";
+import {
+  BO5_TRADEOFF_ALTERNATE_ID,
+  BO5_TRADEOFF_CHAMPION_ID,
+  bo5TradeoffRolePools,
+  createBo5TradeoffPlan,
+  createFlyQuestDemoPlan,
+} from "./demo-plan";
+import { lockEligibility, lockGame, validateGamePlan } from "@/lib/fearless/locks";
+import { toggleGameChampion } from "@/lib/fearless/engine";
+import type { SeriesState } from "@/lib/types";
 
 describe("FlyQuest demo plan", () => {
   it("does not target previously spent picks with later-game priority bans", () => {
@@ -33,9 +41,28 @@ describe("Bo5 tradeoff plan", () => {
     expect(new Set(picks).size).toBe(40);
     expect(plan.games[2].opponentPicks).toContain("leesin");
     expect(plan.games[2].opponentPicks).not.toContain("kindred");
+    expect(plan.games[3].priorityBans).not.toContain("leesin");
     expect(picks.every((id) => ids.has(id))).toBe(true);
     for (const game of plan.games) {
       expect(validateGamePlan(plan, game.gameIndex).filter((issue) => issue.kind !== "incomplete")).toEqual([]);
     }
+  });
+
+  it.each(["keep", "kindred"] as const)("locks Games 1 through 4 on the %s path", (path) => {
+    const pools = bo5TradeoffRolePools();
+    const context = { c9Pools: pools.c9, opponentPools: pools.opponent };
+    let state: SeriesState = createBo5TradeoffPlan();
+    if (path === "kindred") {
+      state = toggleGameChampion(state, 1, "plannedPicks", BO5_TRADEOFF_CHAMPION_ID);
+      state = toggleGameChampion(state, 1, "plannedPicks", BO5_TRADEOFF_ALTERNATE_ID);
+    }
+    for (const gameIndex of [1, 2, 3, 4] as const) {
+      const eligibility = lockEligibility(state, gameIndex, context);
+      expect(eligibility.ok, eligibility.ok ? "" : eligibility.message).toBe(true);
+      state = lockGame(state, gameIndex, context);
+    }
+    expect(state.activeGameIndex).toBe(5);
+    expect(state.spentChampions).toContain("leesin");
+    expect(state.games[3].priorityBans).not.toContain("leesin");
   });
 });

@@ -169,6 +169,12 @@ export function ScenarioSimulator({
   const [replaceBan, setReplaceBan] = useState("");
   const [fill, setFill] = useState("");
   const [alternateId, setAlternateId] = useState(demoAlternateId ?? "");
+  useEffect(() => {
+    if (replaceC9 && !active.plannedPicks.includes(replaceC9)) {
+      const fallback = active.plannedPicks.find((id) => id === demoAlternateId || id === demoChampionId) ?? "";
+      setReplaceC9(fallback);
+    }
+  }, [active.plannedPicks, replaceC9, demoAlternateId, demoChampionId]);
   const championId = candidateIds.includes(chosen) ? chosen : active.plannedPicks.find((id) => candidateIds.includes(id)) ?? candidateIds[0] ?? "";
   const roleHints = CHAMPIONS.find((champion) => champion.id === championId)?.roles ?? [];
   const replacements = useMemo(() => ({

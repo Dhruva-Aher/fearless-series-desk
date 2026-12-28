@@ -4,6 +4,7 @@ import { assessComposition, assignRoles, remainingRoleOptions } from "./composit
 import { analyzeTerminalResilience } from "./resilience";
 import { assessGameDraft } from "./validate";
 import { createBo5TradeoffPlan, bo5TradeoffRolePools } from "@/lib/data/demo-plan";
+import { illustrativeC9RolePools } from "@/lib/scenario/simulate";
 import { lockEligibility, lockGame } from "@/lib/fearless/locks";
 import { toggleGameChampion } from "@/lib/fearless/engine";
 
@@ -51,6 +52,19 @@ describe("composition matching", () => {
     expect(closed.feasible).toBe(false);
   });
 
+  it("finds a completion in the full illustrative pool instead of stopping after 16 champions", () => {
+    const illustrative = illustrativeC9RolePools();
+    expect(illustrative.top).toHaveLength(7);
+    expect(illustrative.jungle).toHaveLength(8);
+    expect(illustrative.mid).toHaveLength(8);
+    expect(illustrative.bot).toHaveLength(7);
+    expect(illustrative.support).toHaveLength(9);
+    const empty = assessComposition({ championIds: [], pools: illustrative });
+    expect(empty.status).toBe("partial");
+    expect(empty.feasible).toBe(true);
+    expect(empty.explanations.join(" ")).not.toContain("no remaining pool champion");
+  });
+
   it("reports remaining options without treating a shared flex as two champions", () => {
     const remaining = remainingRoleOptions({
       pools,
@@ -65,6 +79,23 @@ describe("composition matching", () => {
     });
     expect(resilience.roles.find((role) => role.role === "jungle")?.optionCount).toBe(1);
     expect(resilience.feasible).toBe(false);
+  });
+
+  it("counts assignments across the full live pool rather than the first 18 champions", () => {
+    const illustrative = analyzeTerminalResilience({
+      gameIndex: 5,
+      pools: illustrativeC9RolePools(),
+      unavailableChampionIds: [],
+    });
+    const exercise = analyzeTerminalResilience({
+      gameIndex: 5,
+      pools: bo5TradeoffRolePools().c9,
+      unavailableChampionIds: [],
+    });
+    expect(illustrative.feasible).toBe(true);
+    expect(illustrative.uniqueAssignments).toBeGreaterThan(0);
+    expect(exercise.feasible).toBe(true);
+    expect(exercise.uniqueAssignments).toBeGreaterThan(0);
   });
 });
 

@@ -23,9 +23,9 @@ export interface TerminalResilience {
 }
 
 function countAssignments(pools: RolePools, available: readonly string[]): number {
-  // Count perfect role assignments without reusing a champion. The live set for
-  // one game is small, so exhaustive search is exact and bounded.
-  const champions = Array.from(new Set(available)).slice(0, 18);
+  // Count perfect role assignments without reusing a champion. Every live
+  // champion stays in the search; dropping a suffix would under-count later roles.
+  const champions = new Set(available);
   let count = 0;
   function search(roleIndex: number, used: Set<string>): void {
     if (roleIndex === COMPETITIVE_ROLES.length) {
@@ -34,7 +34,7 @@ function countAssignments(pools: RolePools, available: readonly string[]): numbe
     }
     const role = COMPETITIVE_ROLES[roleIndex];
     for (const championId of pools[role] ?? []) {
-      if (!champions.includes(championId) || used.has(championId)) continue;
+      if (!champions.has(championId) || used.has(championId)) continue;
       used.add(championId);
       search(roleIndex + 1, used);
       used.delete(championId);

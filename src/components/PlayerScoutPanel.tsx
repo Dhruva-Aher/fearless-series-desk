@@ -5,7 +5,7 @@ import { championName, resolveChampionId } from "@/lib/data/champions";
 import { C9_POOL } from "@/lib/data/c9-pool";
 import { championAvailability } from "@/lib/fearless/availability";
 import { spentForGame } from "@/lib/fearless/locks";
-import type { PlayerIntelligence, PlayerProfile } from "@/lib/insights/players";
+import { remainingObservedOptions, sharedObservedChampions, type PlayerIntelligence, type PlayerProfile } from "@/lib/insights/players";
 import type { CompetitiveRole, SeriesState } from "@/lib/types";
 import { RoleMatrix } from "./RoleMatrix";
 
@@ -216,6 +216,19 @@ function ProductionPlayers({
           </tbody>
         </table>
         <p className="mt-2 text-xs text-faint">A champion missing from this illustrative list is not evidence that a player cannot play it.</p>
+        {(() => {
+          const constrained = [...C9_POOL]
+            .map((entry) => ({
+              role: entry.role,
+              remaining: Object.keys(entry.champions).filter((id) => statusOf(id)?.availableNow ?? !spent.has(id)).length,
+            }))
+            .sort((left, right) => left.remaining - right.remaining || left.role.localeCompare(right.role))[0];
+          return constrained ? (
+            <p className="mt-2 text-xs text-ink">
+              Most constrained illustrative role right now: {ROLE_LABEL[constrained.role]} with {constrained.remaining} tagged champion{constrained.remaining === 1 ? "" : "s"} still available. This uses the illustrative tags, not a roster.
+            </p>
+          ) : null;
+        })()}
       </div>
 
       <div className="rounded-md border border-line bg-surface-raised p-3">
@@ -316,6 +329,41 @@ export function PlayerScoutPanel({
       </dl>
 
       <RoleMatrix c9Players={c9Players} opponentPlayers={opponentPlayers} opponentName={opponentName} />
+
+      {(() => {
+        const unavailable = state
+          ? [
+              ...spentForGame(state, state.activeGameIndex),
+              ...(state.games.find((game) => game.gameIndex === state.activeGameIndex)?.priorityBans ?? []),
+            ]
+          : [];
+        const remaining = remainingObservedOptions(opponentPlayers, unavailable);
+        const shared = sharedObservedChampions(opponentPlayers);
+        const tightest = remaining[0];
+        return (
+          <div className="rounded-md border border-line bg-surface-raised px-3 py-3">
+            <p className="eyebrow">Observed options after the current draft</p>
+            <p className="mt-1 text-xs text-muted">
+              Counts use champions this player has already picked in the local sample. A champion they have never picked is not treated as impossible.
+            </p>
+            {tightest ? (
+              <p className="mt-2 text-xs text-ink">
+                Fewest remaining observed champions: {tightest.name}
+                {tightest.role ? ` · ${ROLE_LABEL[tightest.role]}` : ""} · {tightest.remainingChampionIds.length} of {tightest.observedChampionIds.length} observed picks still available.
+              </p>
+            ) : (
+              <p className="mt-2 text-xs text-faint">No current-roster player rows in this scope.</p>
+            )}
+            {shared.length > 0 ? (
+              <p className="mt-1 text-xs text-muted">
+                Shared observed champions: {shared.slice(0, 4).map((entry) => `${championName(entry.championId)} (${entry.playerNames.join(", ")})`).join("; ")}.
+              </p>
+            ) : (
+              <p className="mt-1 text-xs text-faint">No observed champion is shared by two current-roster players in this scope.</p>
+            )}
+          </div>
+        );
+      })()}
 
       <div className="grid gap-4 xl:grid-cols-2">
         <section className="rounded-md border border-line bg-surface-raised px-3 py-3" aria-label={`${opponentName} player profiles`}>

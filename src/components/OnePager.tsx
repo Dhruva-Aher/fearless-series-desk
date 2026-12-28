@@ -10,9 +10,12 @@ import type { WinImpact } from "@/lib/insights/winImpact";
 import type { SeriesState, TendencyPack, TendencyStat } from "@/lib/types";
 import { pct } from "@/lib/format";
 import { maxGames, spendChampions } from "@/lib/fearless/engine";
+import { isGameLocked } from "@/lib/fearless/locks";
 import type { PlayerIntelligence } from "@/lib/insights/players";
 import { analyzeRoleFeasibility, COMPETITIVE_ROLES } from "@/lib/scenario/feasibility";
 import { illustrativeC9RolePools, observedRolePoolsFromProfiles } from "@/lib/scenario/simulate";
+import { bo5TradeoffRolePools } from "@/lib/data/demo-plan";
+import { analyzeTerminalResilience } from "@/lib/draft/resilience";
 
 function statLine(rows: TendencyStat[]): string {
   if (rows.length === 0) return "nothing repeated yet";
@@ -55,14 +58,31 @@ export function OnePager({
   const usesObservedPools = Boolean(observedPools && Object.values(observedPools).some((ids) => ids.length > 0));
   const activeGame = state.games.find((game) => game.gameIndex === state.activeGameIndex);
   const futureGames = Math.max(0, maxGames(state.format) - state.activeGameIndex);
+  const exercise = exercisePools ? bo5TradeoffRolePools() : null;
+  const planningPools = exercise?.c9 ?? (usesObservedPools && observedPools ? observedPools : illustrativeC9RolePools());
   const futurePool = analyzeRoleFeasibility({
-    rolePools: usesObservedPools && observedPools ? observedPools : illustrativeC9RolePools(),
+    rolePools: planningPools,
     gamesRemaining: futureGames,
     unavailableChampionIds: spendChampions(state.spentChampions, [
       ...(activeGame?.plannedPicks ?? []),
       ...(activeGame?.opponentPicks ?? []),
     ]),
   });
+  const currentPicks = activeGame && !isGameLocked(state, activeGame.gameIndex)
+    ? [...activeGame.plannedPicks, ...activeGame.opponentPicks]
+    : [];
+  const terminal = exercise
+    ? analyzeTerminalResilience({
+        gameIndex: 5,
+        pools: exercise.c9,
+        unavailableChampionIds: spendChampions(state.spentChampions, currentPicks),
+        reservedChampionIds: state.games
+          .filter((game) => game.gameIndex > state.activeGameIndex && game.gameIndex < 5)
+          .flatMap((game) => [...game.plannedPicks, ...game.opponentPicks]),
+        bannedChampionIds: state.games.find((game) => game.gameIndex === 5)?.priorityBans ?? [],
+        opponentChampionIds: Object.values(exercise.opponent).flat(),
+      })
+    : null;
   const shortRoles = COMPETITIVE_ROLES.filter((role) => futurePool.perRole[role].shortage > 0);
   const tightestRoles = [...COMPETITIVE_ROLES]
     .sort((a, b) => futurePool.perRole[a].liveOptions.length - futurePool.perRole[b].liveOptions.length)
@@ -309,6 +329,12 @@ export function OnePager({
         <p className="mt-1 text-sm text-muted">
           Active Game {state.activeGameIndex} notes: {activeGame?.notes || "none"}. Win condition: {activeGame?.winCondition || "none"}.
         </p>
+        {terminal ? (
+          <p className="mt-1 text-sm">
+            Game 5 jungle under the current reservations: {terminal.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}.
+            {" "}{terminal.feasible ? `${terminal.uniqueAssignments} distinct five-role assignments remain.` : "The remaining exercise pools cannot cover five roles."}
+          </p>
+        ) : null}
       </div>
 
       <div className="mt-4 grid gap-4 border-t border-line pt-3 md:grid-cols-2 print:mt-2 print:grid-cols-2 print:gap-3 print:pt-1">
@@ -326,7 +352,7 @@ export function OnePager({
                 : "; no role shortage"}
               . Tightest: {tightestRoles.map((role) => `${role} (${futurePool.perRole[role].liveOptions.length} live)`).join(", ")}.
               <span className="block text-xs text-muted">
-                {usesObservedPools ? "Observed local GRID role pools" : "Illustrative pools, not roster data"}; unique-champion matching, picks spent, bans not.
+                {exercisePools ? "Game 5 exercise pools, not roster data" : usesObservedPools ? "Observed local GRID role pools" : "Illustrative pools, not roster data"}; unique-champion matching, picks spent, bans not.
               </span>
             </p>
           )}

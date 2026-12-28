@@ -102,7 +102,7 @@ export function createBo5TradeoffPlan() {
       win: "Hypothetical: Maokai is reserved here as the remaining jungle flex, used on support.",
     },
     {
-      bans: ["irelia", "leesin", "annie", "caitlyn", "renata_glasc"],
+      bans: ["irelia", "karma", "annie", "caitlyn", "renata_glasc"],
       c9: ["rumble", "xinzhao", "akali", "zeri", "braum"],
       opp: ["camille", "poppy", "tristana", "jhin", "leona"],
       win: "Hypothetical: the last reserved C9 jungler is spent before Game 5.",

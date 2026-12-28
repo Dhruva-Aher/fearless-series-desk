@@ -9,11 +9,12 @@ import {
   createBo5TradeoffPlan,
   createFlyQuestDemoPlan,
 } from "@/lib/data/demo-plan";
+import { compareTradeoffFromState } from "@/lib/data/tradeoff-comparison";
 import { comparePatchesDescending } from "@/lib/data/patches";
 import { registerChampionNames } from "@/lib/data/champions";
 import { emptyScoutSummary, type ScoutSnapshotApiPayload } from "@/lib/data/scout-snapshot";
 import { createEmptySeries, hasPlanContent } from "@/lib/fearless/engine";
-import { applyChampionScenario, championRolePools, illustrativeC9RolePools, simulateChampionScenario } from "@/lib/scenario/simulate";
+import { applyChampionScenario, championRolePools, illustrativeC9RolePools } from "@/lib/scenario/simulate";
 import { championName } from "@/lib/data/champions";
 import type { SeriesFormat, SeriesState } from "@/lib/types";
 import { OnePager } from "./OnePager";
@@ -189,27 +190,7 @@ export function SeriesDesk() {
     { id: "tendencies", label: "Tendencies" },
   ];
   const opponentObservedPickIds = pack.topPicks.map((row) => row.championId);
-  const demoComparison = tradeoffDemo
-    ? (() => {
-        const pools = bo5TradeoffRolePools();
-        const exercise = createBo5TradeoffPlan();
-        const shared = {
-          state: exercise,
-          c9RolePools: pools.c9,
-          opponentRolePools: pools.opponent,
-          poolSource: "illustrative-champion-roles" as const,
-          reserveFuturePicks: true,
-        };
-        const keep = simulateChampionScenario({ ...shared, action: "use-now", championId: BO5_TRADEOFF_CHAMPION_ID });
-        const alternative = simulateChampionScenario({
-          ...shared,
-          action: "use-now",
-          championId: BO5_TRADEOFF_ALTERNATE_ID,
-          replacements: { c9: BO5_TRADEOFF_CHAMPION_ID },
-        });
-        return { keep, alternative };
-      })()
-    : null;
+  const demoComparison = tradeoffDemo ? compareTradeoffFromState(state) : null;
   const lockPools = tradeoffDemo
     ? bo5TradeoffRolePools()
     : {
@@ -371,15 +352,17 @@ export function SeriesDesk() {
           <div className="mx-auto flex w-full max-w-[110rem] flex-col gap-1">
             <p className="eyebrow text-cyan-ink">Game 5 exercise · hypothetical pools</p>
             <p className="text-sm text-ink">
-              {demoComparison
-                ? `${state.games[0].plannedPicks.includes(BO5_TRADEOFF_ALTERNATE_ID) ? "Kindred is on the Game 1 board. " : ""}Keep ${championName(BO5_TRADEOFF_CHAMPION_ID)}: Game 1 roles ${demoComparison.keep.c9Composition.status}; Game 5 jungle ${demoComparison.keep.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}. Use ${championName(BO5_TRADEOFF_ALTERNATE_ID)}: Game 1 roles ${demoComparison.alternative.c9Composition.status}; Game 5 jungle ${demoComparison.alternative.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}.`
-                : "Load the exercise to compare the two Game 1 junglers."}
+              {demoComparison?.mode === "locked"
+                ? `Game 1 is locked${demoComparison.game1JunglerId ? ` with ${championName(demoComparison.game1JunglerId)}` : ""}. Game 5 jungle options under the current series: ${demoComparison.jungleOptions.map(championName).join(", ") || "none"}. ${demoComparison.feasible ? `${demoComparison.uniqueAssignments} distinct five-role assignment${demoComparison.uniqueAssignments === 1 ? "" : "s"} remain.` : "The remaining pools cannot cover five roles."}`
+                : demoComparison?.mode === "open"
+                  ? `${demoComparison.fromCurrentPlan ? "Calculated from the current series plan. " : ""}${state.games[0].plannedPicks.includes(BO5_TRADEOFF_ALTERNATE_ID) ? "Kindred is on the Game 1 board. " : ""}Keep ${championName(BO5_TRADEOFF_CHAMPION_ID)}: Game 1 roles ${demoComparison.keep.c9Composition.status}; Game 5 jungle ${demoComparison.keep.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}. Use ${championName(BO5_TRADEOFF_ALTERNATE_ID)}: Game 1 roles ${demoComparison.alternative.c9Composition.status}; Game 5 jungle ${demoComparison.alternative.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}.`
+                  : "Load the exercise to compare the two Game 1 junglers."}
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"
                 className="touch-target border border-cyan bg-cyan px-3 py-1.5 text-xs font-semibold text-paper disabled:opacity-40"
-                disabled={state.games[0].plannedPicks.includes(BO5_TRADEOFF_ALTERNATE_ID)}
+                disabled={state.games[0].plannedPicks.includes(BO5_TRADEOFF_ALTERNATE_ID) || Boolean(state.lockedGames?.includes(1))}
                 onClick={() => {
                   const pools = bo5TradeoffRolePools();
                   const outcome = applyChampionScenario({
@@ -446,7 +429,7 @@ export function SeriesDesk() {
 
           <details id="pool-stress" className="section-anchor rounded-md border border-line bg-surface-raised px-3 py-2">
             <summary className="touch-target cursor-pointer text-sm font-semibold text-ink">
-              Pool tags for Game {active.gameIndex} C9 picks <span className="font-normal text-faint">· illustrative, not roster data</span>
+              Pool tags for Game {active.gameIndex} C9 picks <span className="font-normal text-faint">· {tradeoffDemo ? "exercise pools, not roster data" : "illustrative, not roster data"}</span>
             </summary>
             <div className="pt-2">
               <PoolStress plannedPicks={active.plannedPicks} />

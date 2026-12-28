@@ -209,12 +209,17 @@ function canComplete(
   needed: number,
 ): boolean {
   if (needed <= 0) return assignRoles(champions, pools).length === 5;
-  const limit = Math.min(candidates.length, 16);
-  const pool = candidates.slice(0, limit);
+  if (champions.length + candidates.length < 5) return false;
+  // Even the full remaining pool cannot finish five roles, so no subset can.
+  if (assignRoles([...champions, ...candidates], pools).length < 5) return false;
+
   function search(start: number, chosen: string[]): boolean {
-    if (chosen.length === needed) return assignRoles([...champions, ...chosen], pools).length === 5;
-    for (let index = start; index < pool.length; index += 1) {
-      chosen.push(pool[index]);
+    const covered = assignRoles([...champions, ...chosen], pools).length;
+    if (chosen.length === needed) return covered === 5;
+    // Each added champion can cover at most one additional role.
+    if (covered + (needed - chosen.length) < 5) return false;
+    for (let index = start; index < candidates.length; index += 1) {
+      chosen.push(candidates[index]);
       if (search(index + 1, chosen)) return true;
       chosen.pop();
     }

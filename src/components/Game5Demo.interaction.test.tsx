@@ -83,5 +83,14 @@ describe("Game 5 demonstration workflow", () => {
       button("Undo last plan change")?.click();
     });
     expect(container.textContent).toMatch(/Keep Sejuani: Game 1 roles feasible/);
+
+    for (const gameIndex of [1, 2, 3, 4]) {
+      await act(async () => {
+        button(`Lock Game ${gameIndex} picks and advance`)?.click();
+      });
+      expect(container.textContent).not.toContain("cannot be banned");
+    }
+    expect(container.textContent).toContain("Game 5");
+    expect(container.textContent).toContain("Game 1 is locked");
   });
 });
