@@ -31,15 +31,15 @@ export function PoolStress({ plannedPicks }: { plannedPicks: string[] }) {
         Pool tags are hand-made for illustration. They are not live roster data.
       </p>
       <dl className="grid gap-2 text-sm sm:grid-cols-3">
-        <div className="rounded-sm border border-[var(--line)] bg-white/80 px-3 py-2">
+        <div className="rounded-sm border border-line bg-surface-raised px-3 py-2">
           <dt className="font-semibold text-ok">Main</dt>
           <dd className="text-muted">Tagged as a comfort pick.</dd>
         </div>
-        <div className="rounded-sm border border-[var(--line)] bg-white/80 px-3 py-2">
+        <div className="rounded-sm border border-line bg-surface-raised px-3 py-2">
           <dt className="font-semibold text-warn">Pocket</dt>
           <dd className="text-muted">Tagged as situational.</dd>
         </div>
-        <div className="rounded-sm border border-[var(--line)] bg-white/80 px-3 py-2">
+        <div className="rounded-sm border border-line bg-surface-raised px-3 py-2">
           <dt className="font-semibold text-danger">No owner</dt>
           <dd className="text-muted">Red flag before lock-in.</dd>
         </div>
@@ -57,7 +57,7 @@ export function PoolStress({ plannedPicks }: { plannedPicks: string[] }) {
             return (
               <li
                 key={id}
-                className="flex flex-col gap-1 border-b border-[var(--line)] py-2 text-sm sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-1 border-b border-line py-2 text-sm sm:flex-row sm:items-center sm:justify-between"
               >
                 <div>
                   <span className="font-semibold">{championName(id)}</span>

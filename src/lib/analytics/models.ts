@@ -1,4 +1,4 @@
-import { isRecommendationEligible } from "@/lib/fearless/engine";
+import { PICKS_PER_TEAM, isRecommendationEligible } from "@/lib/fearless/engine";
 import { isGameLocked } from "@/lib/fearless/locks";
 import type { SeriesState } from "@/lib/types";
 import { estimateRate, type EvidenceQuality } from "./estimate";
@@ -112,6 +112,59 @@ export interface ModelRanking {
   watchlist: WatchlistCandidate[];
   opponentSeriesCount: number;
   patchFilter: PatchFilter;
+  /** Which history the model actually used; it can be broader than the patch filter. */
+  scope: ModelEvidenceScope | null;
+}
+
+export interface ModelEvidenceScope {
+  modelUsesPatch: boolean;
+  modelHistory: "opponent-all" | "opponent-recent" | "opponent-patch-context";
+  modelDrafts: number;
+  modelSeries: number;
+  selectedPatchDrafts: number | null;
+  selectedPatchSeries: number | null;
+  label: string;
+}
+
+const PATCH_AWARE_MODELS: ReadonlySet<RecommendationModelId> = new Set<RecommendationModelId>([
+  "patch-shrunk",
+  "contextual-blend",
+  "hierarchical-v1",
+  "hierarchical-posterior-mean",
+  "hierarchical-no-disposition",
+  "hierarchical-no-interval",
+]);
+
+export function modelEvidenceScope(
+  evidence: PreparedRecommendationEvidence,
+  modelId: RecommendationModelId,
+  patchFilter: PatchFilter,
+): ModelEvidenceScope {
+  const selected = patchFilter === "all" ? null : evidence.byPatch[patchFilter];
+  const selectedPatchDrafts = patchFilter === "all" ? null : selected?.draftCount ?? 0;
+  const selectedPatchSeries = patchFilter === "all" ? null : selected?.seriesCount ?? 0;
+  const modelUsesPatch = patchFilter !== "all" && PATCH_AWARE_MODELS.has(modelId);
+  const history = modelId === "recent-opponent" ? evidence.recent : evidence.opponentAll;
+  const modelHistory = modelUsesPatch
+    ? "opponent-patch-context"
+    : modelId === "recent-opponent"
+      ? "opponent-recent"
+      : "opponent-all";
+  const historyLabel = modelHistory === "opponent-recent" ? "recent opponent history" : "all opponent history";
+  const label = patchFilter === "all"
+    ? `Model evidence: ${historyLabel} (${history.draftCount} games, ${history.seriesCount} series).`
+    : modelUsesPatch
+      ? `Model evidence: patch ${patchFilter} (${selectedPatchDrafts} games) shrunk toward ${historyLabel} (${history.draftCount} games).`
+      : `Filter: patch ${patchFilter} (${selectedPatchDrafts} games). This model ignores patch and uses ${historyLabel} (${history.draftCount} games, ${history.seriesCount} series).`;
+  return {
+    modelUsesPatch,
+    modelHistory,
+    modelDrafts: history.draftCount,
+    modelSeries: history.seriesCount,
+    selectedPatchDrafts,
+    selectedPatchSeries,
+    label,
+  };
 }
 
 export interface ModelRankingOptions {
@@ -457,6 +510,7 @@ export function rankByModel(
     watchlist: [],
     opponentSeriesCount: 0,
     patchFilter,
+    scope: null,
   };
   if (isGameLocked(state, state.activeGameIndex)) {
     return { ...base, reason: "locked", message: `Game ${state.activeGameIndex} is locked; no actionable shortlist is available.` };
@@ -469,10 +523,21 @@ export function rankByModel(
   }
 
   const evidence = prepareOnce(recommendationEvidence);
+  base.scope = modelEvidenceScope(evidence, modelId, patchFilter);
   const legalIds = Object.keys(evidence.opponentAll.byChampion).filter((championId) =>
     isRecommendationEligible(state, state.activeGameIndex, target === "pick" ? "expect-pick" : "expect-ban", championId),
   );
-  if (!legalIds.length) return { ...base, reason: "no-eligible-candidates", message: "No historically observed champion is currently legal." };
+  if (!legalIds.length) {
+    const activeGame = state.games.find((game) => game.gameIndex === state.activeGameIndex);
+    const picksComplete = target === "pick" && (activeGame?.opponentPicks.length ?? 0) >= PICKS_PER_TEAM;
+    return {
+      ...base,
+      reason: "no-eligible-candidates",
+      message: picksComplete
+        ? `All ${PICKS_PER_TEAM} opponent picks for Game ${state.activeGameIndex} are already planned; remove one to see a shortlist.`
+        : "No historically observed champion is currently legal.",
+    };
+  }
 
   let ranked: RankedModelCandidate[];
   if (modelId.startsWith("hierarchical-")) {

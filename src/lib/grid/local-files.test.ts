@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { fetchScoutPayload } from "@/lib/data/grid-connector";
 import {
   loadLocalGridDrafts,
+  loadLocalGridData,
+  loadLocalGridPlayerData,
   resetLocalGridCache,
   resolveStlDataDir,
 } from "./local-files";
@@ -36,8 +38,34 @@ function seriesFeed(options: {
         startedAt: "2025-02-03T00:15:55.540Z",
         titleVersion: { name: "15.2" },
         teams: [
-          { id: "c9", name: options.c9Name, side: "blue", won: true },
-          { id: "opp", name: options.opponentName, side: "red", won: false },
+          {
+            id: "c9",
+            name: options.c9Name,
+            side: "blue",
+            won: true,
+            players: [{
+              id: "p-c9",
+              name: "Player C9",
+              participationStatus: "active",
+              character: { name: "Zeri" },
+              unitKills: [{ unitName: "minion", count: 100 }],
+              visionScore: 20,
+            }],
+          },
+          {
+            id: "opp",
+            name: options.opponentName,
+            side: "red",
+            won: false,
+            players: [{
+              id: "p-opp",
+              name: "Player Opp",
+              participationStatus: "active",
+              character: { name: "Ambessa" },
+              unitKills: [{ unitName: "minion", count: 105 }],
+              visionScore: 18,
+            }],
+          },
         ],
         draftActions: [
           {
@@ -110,6 +138,14 @@ function writeFixture(dir: string) {
     path.join(dir, "meta", "characters.csv"),
     "title,character_id,name,games_played\nlol,1,Aurora,1\nlol,2,Ambessa,1\n",
   );
+  writeFileSync(
+    path.join(dir, "meta", "rosters.csv"),
+    [
+      "title,series_id,game_id,game_number,team_id,team_name,side,player_id,player_name,character_id,character_name,participation_status,session",
+      "lol,100,g1,1,c9,Cloud9 Kia,blue,p-c9,Player C9,3,Zeri,active,1",
+      "lol,100,g1,1,opp,FlyQuest,red,p-opp,Player Opp,2,Ambessa,active,1",
+    ].join("\n"),
+  );
   writeZst(
     path.join(dir, "lol", "events_100_grid.jsonl.zst"),
     seriesFeed({ id: "100", c9Name: "Cloud9 Kia", opponentName: "FlyQuest" }),
@@ -155,6 +191,14 @@ describe("local GRID files", () => {
     expect(fly?.drafts[0]?.opponentPicks).toEqual(["ambessa"]);
     expect(fly?.drafts[0]?.ourBans).toEqual(["aurora"]);
     expect(fly?.championNames.aurora).toBe("Aurora");
+
+    const flyData = await loadLocalGridData("fly");
+    expect(flyData?.playerGames).toHaveLength(2);
+    expect(flyData?.playerGames.map((row) => row.playerName).sort()).toEqual(["Player C9", "Player Opp"]);
+    expect(flyData?.playerGames.every((row) => row.championId.length > 0)).toBe(true);
+    const localPlayerData = await loadLocalGridPlayerData();
+    expect(localPlayerData).toMatchObject({ totalGames: 2 });
+    expect(localPlayerData?.playerGames).toHaveLength(2);
 
     const lyon = await loadLocalGridDrafts("lyon");
     expect(lyon?.drafts).toHaveLength(1);

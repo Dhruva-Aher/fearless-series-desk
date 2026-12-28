@@ -15,7 +15,7 @@ export function WinImpactPanel({
 }) {
   return (
     <section className="section-anchor space-y-3" aria-labelledby="win-impact-heading">
-      <header className="border-b border-[var(--line)] pb-3">
+      <header className="border-b border-line pb-3">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent-text">
           Step 1 · Draft calls
         </p>
@@ -33,7 +33,7 @@ export function WinImpactPanel({
       {loading ? (
         <ScoutSkeleton />
       ) : impact.rows.length === 0 ? (
-        <p className="rounded-sm border border-[var(--line)] bg-white/80 px-4 py-3 text-sm text-muted">
+        <p className="rounded-sm border border-line bg-surface-raised px-4 py-3 text-sm text-muted">
           Not enough data yet for a draft call ({impact.draftCount} drafts).
         </p>
       ) : (
@@ -43,8 +43,8 @@ export function WinImpactPanel({
               key={row.id}
               className={`rounded-sm border px-4 py-3 text-sm ${
                 row.lowConfidence
-                  ? "border-dashed border-[var(--line-strong)] text-muted"
-                  : "border-[var(--line)] bg-white/80 text-ink"
+                  ? "border-dashed border-line-strong text-muted"
+                  : "border-line bg-surface-raised text-ink"
               }`}
             >
               <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">

@@ -40,7 +40,7 @@ export function SelfScoutPanel({
       {loading ? (
         <ScoutSkeleton />
       ) : scout.bans.length + scout.picks.length === 0 ? (
-        <p className="rounded-sm border border-[var(--line)] bg-white/80 px-4 py-3 text-sm text-muted">
+        <p className="rounded-sm border border-line bg-surface-raised px-4 py-3 text-sm text-muted">
           Not enough data yet to show a C9 pattern ({scout.draftCount} drafts).
         </p>
       ) : (

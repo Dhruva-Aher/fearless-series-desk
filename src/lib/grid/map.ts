@@ -8,11 +8,26 @@ export interface GridDraftAction {
   draftable?: { id?: string; name?: string; type?: string };
 }
 
+export interface GridUnitKill {
+  unitName?: string;
+  count?: number;
+}
+
+export interface GridPlayer {
+  id?: string;
+  name?: string;
+  participationStatus?: string;
+  character?: { id?: string; name?: string } | null;
+  unitKills?: GridUnitKill[];
+  visionScore?: number | null;
+}
+
 export interface GridGameTeam {
   id?: string;
   name?: string;
   side?: string;
   won?: boolean;
+  players?: GridPlayer[];
 }
 
 export interface GridGame {

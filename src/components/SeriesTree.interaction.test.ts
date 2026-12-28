@@ -222,6 +222,27 @@ describe("backup branch availability", () => {
   });
 });
 
+describe("stale backup branch selections", () => {
+  it("invalidates a denied pick removed after selection and keeps Add branch disabled", () => {
+    mount(createElement(Harness, { initial: createFlyQuestDemoPlan() }));
+    const branchesBefore = latest.state!.games[0].branchIfDenied;
+    expect(latest.state!.games[0].plannedPicks).toContain("jinx");
+    const [deniedSelect, backupSelect] = Array.from(container.querySelectorAll("select")) as HTMLSelectElement[];
+    setValue(deniedSelect, "jinx");
+    setValue(backupSelect, "renekton");
+    const addBranch = () => Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Add branch") ?? null;
+    expect(addBranch()?.disabled).toBe(false);
+
+    click(removeButton(C9(1), "Jinx"));
+    expect(latest.state!.games[0].plannedPicks).not.toContain("jinx");
+    const deniedAfter = container.querySelectorAll("select")[0] as HTMLSelectElement;
+    expect(deniedAfter.value).toBe("");
+    expect(addBranch()?.disabled).toBe(true);
+    click(addBranch());
+    expect(latest.state!.games[0].branchIfDenied).toEqual(branchesBefore);
+  });
+});
+
 describe("lock eligibility in the planner", () => {
   it("disables an out-of-order lock with the earliest prerequisite and unlocks when it is satisfied", () => {
     mount(createElement(Harness, { initial: createFlyQuestDemoPlan() }));

@@ -49,6 +49,7 @@ export interface ScoutSnapshotApiPayload {
   recommendationEvidence: RecommendationEvidence;
   recommendationPriorStrength: number;
   recommendationModelConfig: RecommendationModelConfig;
+  playerIntelligence?: import("@/lib/insights/players").PlayerIntelligence;
   backtestSummary?: BacktestSummaryArtifact;
 }
 
@@ -66,7 +67,6 @@ export function buildOpponentScoutSummaries(
         patch === "all"
           ? opponentDrafts
           : opponentDrafts.filter((draft) => draft.patch === patch);
-
       return [
         patch,
         {
@@ -107,7 +107,6 @@ export function buildScoutSnapshot(
   );
   const totalGames = datasets.reduce((total, dataset) => total + dataset.drafts.length, 0);
   const opponentCount = Object.keys(opponents).length;
-
   return {
     snapshotDate,
     totalGames,

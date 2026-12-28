@@ -847,6 +847,24 @@ function summarizeNestedTarget(rows: NestedOuterDecision[], target: Recommendati
   };
 }
 
+/**
+ * Inner validation history for one outer target. Exact start times are not
+ * reliable across feeds, so same-calendar-day series are excluded even when
+ * they sort earlier by position.
+ */
+export function nestedValidationGroups<Group extends { date: string }>(
+  groups: readonly Group[],
+  targetIndex: number,
+  innerWindowSeries: number,
+): Group[] {
+  const target = groups[targetIndex];
+  if (!target) return [];
+  return groups
+    .slice(0, targetIndex)
+    .filter((group) => group.date < target.date)
+    .slice(-innerWindowSeries);
+}
+
 export function runNestedChronologicalBacktest(
   drafts: HistoricalDraft[],
   minimumPriorSeries = NESTED_MINIMUM_PRIOR_SERIES,
@@ -856,8 +874,7 @@ export function runNestedChronologicalBacktest(
   const outerRows: NestedOuterDecision[] = [];
   for (let index = minimumPriorSeries; index < groups.length; index += 1) {
     const targetGroup = groups[index];
-    const earlierGroups = groups.slice(0, index);
-    const validationGroups = earlierGroups.slice(-innerWindowSeries);
+    const validationGroups = nestedValidationGroups(groups, index, innerWindowSeries);
     const innerRows = nestedWalkForwardDecisions(drafts, validationGroups.map((group) => group.id));
     const selectedPickModel = selectedModelFor(innerRows, "pick");
     const selectedBanModel = selectedModelFor(innerRows, "ban");

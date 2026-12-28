@@ -8,6 +8,7 @@ import {
   seriesIdFor,
   summarizeModel,
   walkForwardDecisions,
+  nestedValidationGroups,
 } from "./backtest";
 import type { BacktestPrediction, WalkForwardDecision } from "./backtest";
 import { SIMPLE_BASELINE_IDS } from "./models";
@@ -192,5 +193,21 @@ describe("chronological series walk-forward evaluation", () => {
     expect(SIMPLE_BASELINE_IDS).toContain(result.deploymentModelConfig.pickModel);
     expect(SIMPLE_BASELINE_IDS).toContain(result.deploymentModelConfig.banModel);
     expect(result.deploymentModelConfig.trainedThrough).toBe("2025-01-06");
+  });
+});
+describe("nested selection history", () => {
+  it("excludes same-day series from inner model selection even when they sort earlier", () => {
+    const groups = [
+      { id: "a", date: "2026-01-01" },
+      { id: "b", date: "2026-01-02" },
+      { id: "c", date: "2026-01-03" },
+      { id: "d", date: "2026-01-03" },
+      { id: "e", date: "2026-01-03" },
+      { id: "f", date: "2026-01-04" },
+    ];
+    expect(nestedValidationGroups(groups, 4, 8).map((group) => group.id)).toEqual(["a", "b"]);
+    expect(nestedValidationGroups(groups, 5, 8).map((group) => group.id)).toEqual(["a", "b", "c", "d", "e"]);
+    expect(nestedValidationGroups(groups, 5, 2).map((group) => group.id)).toEqual(["d", "e"]);
+    expect(nestedValidationGroups(groups, 9, 2)).toEqual([]);
   });
 });

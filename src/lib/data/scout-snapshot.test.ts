@@ -23,6 +23,7 @@ function draft(patch: string, seriesGameIndex: 1 | 3, championId: string): Histo
   };
 }
 
+
 describe("aggregate GRID snapshot", () => {
   it("precomputes all-patch and patch-specific summaries", () => {
     const drafts = [draft("15.1", 1, "viktor"), draft("15.2", 3, "viktor")];
@@ -56,6 +57,7 @@ describe("aggregate GRID snapshot", () => {
     expect(payload?.summaries.all.recommendationPriorStrength).toBe(20);
     expect(serialized).not.toMatch(/"(?:matchId|ourPicks|opponentPicks|ourBans|opponentBans|spentEntering)"/);
     expect(serialized).not.toContain('"drafts"');
+    expect(serialized).not.toContain('"players"');
     expect(scoutSnapshotApiPayload(snapshot, "unknown")).toBeNull();
   });
 });

@@ -29,6 +29,8 @@ npm run build # production build
 - **Fearless series tree** — plan bans/picks per game; locking spends **both sides' picks** for the rest of the series (bans do not spend)
 - **C9 pool stress** — main / pocket / none tags flag unplayable plans
 - **Series one-pager** — print/export for Discord or paper
+- **Series scenario simulator** — compare *use now / preserve / they take it / ban* for one champion; future role coverage uses unique-champion bipartite matching (see `docs/PRODUCT.md`)
+- **Player scouting (local only)** — roster-joined player/champion history with labelled, inferred roles; built only from the authorized local GRID folder and never published in the snapshot
 - **GRID drafts** — official local event files first, live `GRID_API_KEY` second, seeded offline drafts if neither is available
 
 ## JetBrains tools used
