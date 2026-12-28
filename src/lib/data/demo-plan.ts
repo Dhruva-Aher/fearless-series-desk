@@ -43,19 +43,20 @@ export function createFlyQuestDemoPlan() {
  * so one substitution can be compared against the later-series plan.
  *
  * Bottleneck, stated as a modelling assumption:
- * C9 jungle coverage is sejuani, vi, nocturne, xinzhao, plus Maokai as a flex
- * that is reserved for Game 3 support. Spending Sejuani in Game 1 leaves no
- * unreserved jungle champion for Game 5 if Games 2–4 stay reserved.
+ * Games 2–4 reserve Vi, Nocturne and Xin Zhao. Maokai is reserved for Game 3
+ * support. The remaining Game 5 jungle options are Sejuani, Graves and Kindred.
+ * Sejuani is not in the opponent pool. Graves and Kindred are.
  */
 export const BO5_TRADEOFF_CHAMPION_ID = "sejuani";
-export const BO5_TRADEOFF_ALTERNATE_ID = "renekton";
+export const BO5_TRADEOFF_ALTERNATE_ID = "kindred";
+export const BO5_TRADEOFF_CONTEST_ID = "kindred";
 
 export function bo5TradeoffRolePools(): { c9: RolePools; opponent: RolePools; label: string } {
   return {
     label: "Hypothetical coaching pools for this exercise. Not a Cloud9 or opponent roster.",
     c9: {
       top: ["ksante", "renekton", "gnar", "jayce", "rumble", "ornn", "gwen"],
-      jungle: ["sejuani", "vi", "nocturne", "xinzhao", "maokai"],
+      jungle: ["sejuani", "vi", "nocturne", "xinzhao", "maokai", "graves", "kindred"],
       mid: ["azir", "orianna", "sylas", "viktor", "ahri", "akali", "leblanc"],
       bot: ["jinx", "kai_sa", "xayah", "ezreal", "varus", "zeri", "aphelios"],
       support: ["rakan", "alistar", "maokai", "braum", "rell", "nautilus", "lulu"],
@@ -86,7 +87,7 @@ export function createBo5TradeoffPlan() {
       bans: ["camille", "leesin", "leblanc", "caitlyn", "lulu"],
       c9: ["ksante", "sejuani", "azir", "jinx", "rakan"],
       opp: ["ornn", "skarner", "ahri", "varus", "rell"],
-      win: "Hypothetical exercise: decide whether Sejuani is worth spending before Game 5.",
+      win: "Hypothetical exercise: both Game 1 junglers cover five roles. Compare what each choice leaves for Game 5.",
     },
     {
       bans: ["gwen", "graves", "zed", "samira", "thresh"],
@@ -97,7 +98,7 @@ export function createBo5TradeoffPlan() {
     {
       bans: ["jax", "nidalee", "ryze", "aphelios", "janna"],
       c9: ["jayce", "nocturne", "sylas", "xayah", "maokai"],
-      opp: ["gragas", "kindred", "taliyah", "ziggs", "bard"],
+      opp: ["gragas", "leesin", "taliyah", "ziggs", "bard"],
       win: "Hypothetical: Maokai is reserved here as the remaining jungle flex, used on support.",
     },
     {

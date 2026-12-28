@@ -31,6 +31,8 @@ describe("Bo5 tradeoff plan", () => {
     expect(plan.games[0].opponentPicks).toHaveLength(5);
     expect(plan.games[4].plannedPicks).toEqual([]);
     expect(new Set(picks).size).toBe(40);
+    expect(plan.games[2].opponentPicks).toContain("leesin");
+    expect(plan.games[2].opponentPicks).not.toContain("kindred");
     expect(picks.every((id) => ids.has(id))).toBe(true);
     for (const game of plan.games) {
       expect(validateGamePlan(plan, game.gameIndex).filter((issue) => issue.kind !== "incomplete")).toEqual([]);

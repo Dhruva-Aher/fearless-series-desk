@@ -13,6 +13,8 @@ import { comparePatchesDescending } from "@/lib/data/patches";
 import { registerChampionNames } from "@/lib/data/champions";
 import { emptyScoutSummary, type ScoutSnapshotApiPayload } from "@/lib/data/scout-snapshot";
 import { createEmptySeries, hasPlanContent } from "@/lib/fearless/engine";
+import { applyChampionScenario, championRolePools, illustrativeC9RolePools, simulateChampionScenario } from "@/lib/scenario/simulate";
+import { championName } from "@/lib/data/champions";
 import type { SeriesFormat, SeriesState } from "@/lib/types";
 import { OnePager } from "./OnePager";
 import { PlayerScoutPanel } from "./PlayerScoutPanel";
@@ -40,6 +42,7 @@ export function SeriesDesk() {
   const [deskTab, setDeskTab] = useState<DeskTab>("read");
   const [workspace, setWorkspace] = useState<Workspace>("draft");
   const [tradeoffDemo, setTradeoffDemo] = useState(false);
+  const [undoState, setUndoState] = useState<SeriesState | null>(null);
   const [state, setState] = useState<SeriesState>(() =>
     createEmptySeries({
       format: "Bo3",
@@ -76,6 +79,23 @@ export function SeriesDesk() {
           opponentId,
           patch: selectedPatch,
         }));
+        if (payload.playerIntelligencePending) {
+          const poll = async () => {
+            for (let attempt = 0; attempt < 20 && !cancelled; attempt += 1) {
+              await new Promise((resolve) => setTimeout(resolve, 500));
+              const retry = await fetch(`/api/scout?opponent=${encodeURIComponent(opponentId)}`);
+              if (!retry.ok) return;
+              const next = await retry.json() as ScoutSnapshotApiPayload;
+              if (cancelled || next.opponentId !== opponentId) return;
+              if (!next.playerIntelligencePending) {
+                setSnapshot(next);
+                setProvenance(next.provenance);
+                return;
+              }
+            }
+          };
+          void poll();
+        }
       })
       .catch(() => {
         if (cancelled) return;
@@ -123,6 +143,7 @@ export function SeriesDesk() {
     setFormat(nextFormat);
     setPatch("all");
     setTradeoffDemo(false);
+    setUndoState(null);
     setState(
       createEmptySeries({
         format: nextFormat,
@@ -140,6 +161,7 @@ export function SeriesDesk() {
     setPatch("all");
     setState(createFlyQuestDemoPlan());
     setTradeoffDemo(false);
+    setUndoState(null);
   }
 
   function seedBo5Tradeoff() {
@@ -152,6 +174,12 @@ export function SeriesDesk() {
     setWorkspace("analysis");
     setState(createBo5TradeoffPlan());
     setTradeoffDemo(true);
+    setUndoState(null);
+  }
+
+  function commitPlan(next: SeriesState) {
+    setUndoState(state);
+    setState(next);
   }
 
   const tabs: Array<{ id: DeskTab; label: string }> = [
@@ -161,11 +189,42 @@ export function SeriesDesk() {
     { id: "tendencies", label: "Tendencies" },
   ];
   const opponentObservedPickIds = pack.topPicks.map((row) => row.championId);
+  const demoComparison = tradeoffDemo
+    ? (() => {
+        const pools = bo5TradeoffRolePools();
+        const exercise = createBo5TradeoffPlan();
+        const shared = {
+          state: exercise,
+          c9RolePools: pools.c9,
+          opponentRolePools: pools.opponent,
+          poolSource: "illustrative-champion-roles" as const,
+          reserveFuturePicks: true,
+        };
+        const keep = simulateChampionScenario({ ...shared, action: "use-now", championId: BO5_TRADEOFF_CHAMPION_ID });
+        const alternative = simulateChampionScenario({
+          ...shared,
+          action: "use-now",
+          championId: BO5_TRADEOFF_ALTERNATE_ID,
+          replacements: { c9: BO5_TRADEOFF_CHAMPION_ID },
+        });
+        return { keep, alternative };
+      })()
+    : null;
+  const lockPools = tradeoffDemo
+    ? bo5TradeoffRolePools()
+    : {
+        c9: illustrativeC9RolePools(),
+        opponent: championRolePools([
+          ...state.games.flatMap((game) => game.opponentPicks),
+          ...opponentObservedPickIds,
+        ]),
+        label: "Illustrative C9 tags and curated opponent champion roles.",
+      };
   const selectClass =
     "touch-target w-full rounded-sm border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-medium normal-case tracking-normal text-ink";
 
   return (
-    <div className="min-h-screen w-full">
+    <div className="desk-shell min-h-screen w-full">
       <header className="no-print border-b border-line bg-paper/95">
         <nav className="sticky top-0 z-30 border-b border-line bg-paper/95 px-4 py-2 backdrop-blur sm:px-6" aria-label="Workspace">
           <div className="mx-auto flex w-full max-w-[110rem] flex-wrap gap-1">
@@ -307,6 +366,61 @@ export function SeriesDesk() {
         </div>
       </header>
 
+      {tradeoffDemo ? (
+        <section className="desk-decision no-print border-b border-cyan/30 bg-surface-raised px-4 py-3 sm:px-6" aria-label="Game 5 decision">
+          <div className="mx-auto flex w-full max-w-[110rem] flex-col gap-1">
+            <p className="eyebrow text-cyan-ink">Game 5 exercise · hypothetical pools</p>
+            <p className="text-sm text-ink">
+              {demoComparison
+                ? `${state.games[0].plannedPicks.includes(BO5_TRADEOFF_ALTERNATE_ID) ? "Kindred is on the Game 1 board. " : ""}Keep ${championName(BO5_TRADEOFF_CHAMPION_ID)}: Game 1 roles ${demoComparison.keep.c9Composition.status}; Game 5 jungle ${demoComparison.keep.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}. Use ${championName(BO5_TRADEOFF_ALTERNATE_ID)}: Game 1 roles ${demoComparison.alternative.c9Composition.status}; Game 5 jungle ${demoComparison.alternative.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}.`
+                : "Load the exercise to compare the two Game 1 junglers."}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="touch-target border border-cyan bg-cyan px-3 py-1.5 text-xs font-semibold text-paper disabled:opacity-40"
+                disabled={state.games[0].plannedPicks.includes(BO5_TRADEOFF_ALTERNATE_ID)}
+                onClick={() => {
+                  const pools = bo5TradeoffRolePools();
+                  const outcome = applyChampionScenario({
+                    state,
+                    action: "use-now",
+                    championId: BO5_TRADEOFF_ALTERNATE_ID,
+                    c9RolePools: pools.c9,
+                    opponentRolePools: pools.opponent,
+                    poolSource: "illustrative-champion-roles",
+                    replacements: { c9: BO5_TRADEOFF_CHAMPION_ID },
+                    reserveFuturePicks: true,
+                  });
+                  if (outcome.applied) commitPlan(outcome.state);
+                }}
+              >
+                {state.games[0].plannedPicks.includes(BO5_TRADEOFF_ALTERNATE_ID) ? "Kindred is already planned" : "Apply Kindred and preserve Sejuani"}
+              </button>
+              <button
+                type="button"
+                className="touch-target border border-line-strong px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-40"
+                disabled={!undoState}
+                onClick={() => {
+                  if (!undoState) return;
+                  setState(undoState);
+                  setUndoState(null);
+                }}
+              >
+                Undo last plan change
+              </button>
+              <button
+                type="button"
+                className="touch-target border border-line-strong px-3 py-1.5 text-xs font-semibold text-ink"
+                onClick={seedBo5Tradeoff}
+              >
+                Reset exercise
+              </button>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
       <main
         id="main-content"
         className="no-print mx-auto grid w-full max-w-[110rem] items-start gap-4 px-4 py-4 sm:px-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(24rem,1fr)]"
@@ -315,7 +429,8 @@ export function SeriesDesk() {
           <SeriesTree
             key={seriesKey}
             state={state}
-            onChange={setState}
+            onChange={commitPlan}
+            lockContext={{ c9Pools: lockPools.c9, opponentPools: lockPools.opponent }}
             onCompareDecision={() => {
               setWorkspace("analysis");
               setDeskTab("scenario");
@@ -381,7 +496,13 @@ export function SeriesDesk() {
             <ScenarioSimulator
               key={seriesKey}
               state={state}
-              onApply={setState}
+              onApply={commitPlan}
+              onUndo={() => {
+                if (!undoState) return;
+                setState(undoState);
+                setUndoState(null);
+              }}
+              canUndo={undoState !== null}
               intelligence={snapshot?.playerIntelligence}
               patch={patch}
               opponentObservedPickIds={opponentObservedPickIds}
@@ -414,6 +535,7 @@ export function SeriesDesk() {
           scope={snapshot?.scope ?? ""}
           patchFilter={patch}
           playerIntelligence={snapshot?.playerIntelligence}
+          exercisePools={tradeoffDemo}
         />
       </div>
     </div>

@@ -18,7 +18,7 @@ Air parallelized: one thread on the Fearless tree picker, one on the one-pager e
 
 ### 4. Evidence folders
 
-This repo commits `.idea/`, `.junie/`, and `.air/` stubs so judges can see JetBrains-native project configuration alongside the application code.
+This repo commits `.idea/`, `.junie/guidelines.md`, and `.air/README.md`. Those files show project configuration and review rules. They are not a session log, and this write-up does not add timestamps or screenshots that are not in the repository.
 
 ## Key challenges AI helped solve
 

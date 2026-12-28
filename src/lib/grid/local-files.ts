@@ -75,6 +75,15 @@ export function localGridAvailable(): boolean {
   return resolveStlDataDir() !== null;
 }
 
+export function localGridCacheReady(): boolean {
+  const dataDir = resolveStlDataDir();
+  return Boolean(dataDir && cache && cache.dataDir === dataDir);
+}
+
+export function warmLocalGridCache(): void {
+  void ensureCache();
+}
+
 function seriesTeams(teams: string): string[] {
   return teams.split(/\s+vs\s+/i).map((part) => part.trim()).filter(Boolean);
 }

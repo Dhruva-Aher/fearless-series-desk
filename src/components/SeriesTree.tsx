@@ -27,6 +27,8 @@ import {
   validateGamePlan,
 } from "@/lib/fearless/locks";
 import type { SeriesState } from "@/lib/types";
+import { assessGameDraft, type DraftValidationContext } from "@/lib/draft/validate";
+import { championName as roleChampionName } from "@/lib/data/champions";
 import { ChampionMark } from "./ChampionMark";
 
 const ROLE_ORDER = ["top", "jungle", "mid", "bot", "support"] as const;
@@ -42,17 +44,21 @@ export function SeriesTree({
   state,
   onChange,
   onCompareDecision,
+  lockContext,
 }: {
   state: SeriesState;
   onChange: (next: SeriesState) => void;
   onCompareDecision?: () => void;
+  lockContext?: DraftValidationContext;
 }) {
   const active = state.games.find((g) => g.gameIndex === state.activeGameIndex)!;
   const locked = isGameLocked(state, active.gameIndex);
   const spentBefore = spentForGame(state, active.gameIndex);
   const issues = validateGamePlan(state, active.gameIndex);
   const conflicts = issues.filter((issue) => issue.kind !== "incomplete");
-  const lockEligibilityResult = lockEligibility(state, active.gameIndex);
+  const [allowOffMeta, setAllowOffMeta] = useState(false);
+  const draftAssessment = assessGameDraft(state, active.gameIndex, { ...lockContext, allowOffMeta });
+  const lockEligibilityResult = lockEligibility(state, active.gameIndex, { ...lockContext, allowOffMeta });
   const remaining = availableChampionIds(allChampionIds(), state.spentChampions);
   const [lockError, setLockError] = useState<{
     gameIndex: SeriesState["activeGameIndex"];
@@ -79,7 +85,7 @@ export function SeriesTree({
     try {
       setLockError(null);
       setSearch("");
-      onChange(lockGame(state, active.gameIndex));
+      onChange(lockGame(state, active.gameIndex, { ...lockContext, allowOffMeta }));
     } catch (err) {
       setLockError({
         gameIndex: active.gameIndex,
@@ -325,6 +331,36 @@ export function SeriesTree({
               <li key={`${issue.kind}-${issue.message}`}>{issue.message}</li>
             ))}
           </ul>
+        </div>
+      ) : null}
+
+      {draftAssessment.c9 && active.plannedPicks.length === 5 ? (
+        <div className={`border px-3 py-2 text-sm ${draftAssessment.c9.status === "feasible" ? "border-line text-muted" : "border-warn/50 text-ink"}`} role="status">
+          <p className="font-semibold">
+            C9 roles: {draftAssessment.c9.status === "feasible" ? "five roles covered" : draftAssessment.c9.status.replace("-", " ")}
+          </p>
+          {draftAssessment.c9.assignments.length > 0 ? (
+            <p className="mt-1 text-xs text-muted">
+              {draftAssessment.c9.assignments.map((row) => `${row.role} ${roleChampionName(row.championId)}`).join(" · ")}
+            </p>
+          ) : null}
+          {draftAssessment.c9.status !== "feasible" ? (
+            <p className="mt-1 text-xs">{draftAssessment.c9.explanations[0]}</p>
+          ) : null}
+          {draftAssessment.c9.replacements.length > 0 ? (
+            <p className="mt-1 text-xs text-muted">
+              Replacements that restore a role: {draftAssessment.c9.replacements.map((row) => roleChampionName(row.championId)).join(", ")}.
+            </p>
+          ) : null}
+          {draftAssessment.opponent && draftAssessment.opponent.status !== "feasible" ? (
+            <p className="mt-1 text-xs">{draftAssessment.opponent.explanations[0]}</p>
+          ) : null}
+          {draftAssessment.c9.status !== "feasible" || draftAssessment.opponent?.status === "role-infeasible" || draftAssessment.opponent?.status === "role-uncertain" ? (
+            <label className="mt-2 flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={allowOffMeta} onChange={(event) => setAllowOffMeta(event.target.checked)} />
+              Allow an explicit off-meta lock. This does not make the composition role-feasible.
+            </label>
+          ) : null}
         </div>
       ) : null}
 

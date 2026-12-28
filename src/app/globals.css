@@ -170,6 +170,17 @@ summary {
   scroll-margin-top: var(--header-offset);
 }
 
+.desk-shell {
+  display: flex;
+  flex-direction: column;
+}
+
+@media (max-width: 767px) {
+  .desk-decision {
+    order: -1;
+  }
+}
+
 .touch-target {
   min-height: 2.75rem;
   min-width: 2.75rem;
@@ -236,12 +247,21 @@ summary {
   }
 
   .one-pager {
-    /* Keep the series sheet on one page. */
-    zoom: 0.68;
     box-shadow: none !important;
     border: none !important;
     margin: 0 !important;
     padding: 0 !important;
+    break-inside: auto;
+  }
+
+  .one-pager h2,
+  .one-pager h3 {
+    break-after: avoid;
+  }
+
+  .one-pager p,
+  .one-pager li {
+    break-inside: avoid;
   }
 }
 

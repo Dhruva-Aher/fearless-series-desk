@@ -50,6 +50,7 @@ export interface ScoutSnapshotApiPayload {
   recommendationPriorStrength: number;
   recommendationModelConfig: RecommendationModelConfig;
   playerIntelligence?: import("@/lib/insights/players").PlayerIntelligence;
+  playerIntelligencePending?: boolean;
   backtestSummary?: BacktestSummaryArtifact;
 }
 

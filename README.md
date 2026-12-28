@@ -14,7 +14,7 @@ git -C ../stl-hackathon-2026-grid-starter sparse-checkout set meta lol
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000), then click **Load demo: C9 vs FLY series plan**.
+Open [http://localhost:3000](http://localhost:3000). Click **Explore Game 5 tradeoffs** for the series decision, or **Load sample C9 vs FlyQuest plan** for a Bo3 board.
 
 The desk reads local GRID LoL event files when that folder exists. Do not copy `.zst`, `.jsonl`, or extracted GRID tables into this repository.
 
@@ -30,6 +30,8 @@ npm run build # production build
 - **C9 pool stress** — main / pocket / none tags flag unplayable plans
 - **Series one-pager** — print/export for Discord or paper
 - **Series scenario simulator** — compare *use now / preserve / they take it / ban* for one champion; future role coverage uses unique-champion bipartite matching (see `docs/PRODUCT.md`)
+- **Role-feasible drafts** — a complete composition must assign five distinct champions to five roles. A Fearless-legal draft with no jungler cannot be locked unless the coach turns on the explicit off-meta override
+- **Game 5 exercise** — two role-feasible Game 1 junglers, Sejuani and Kindred, leave different Game 5 jungle options under the labelled hypothetical pools
 - **Player scouting (local only)** — roster-joined player/champion history with labelled, inferred roles; built only from the authorized local GRID folder and never published in the snapshot
 - **GRID drafts** — official local event files first, live `GRID_API_KEY` second, seeded offline drafts if neither is available
 
@@ -47,6 +49,9 @@ Committed evidence folders: `.idea/`, `.junie/`, `.air/`.
 ## Docs
 
 - [Methodology](docs/METHODOLOGY.md) — approach & Fearless assumptions
+- [Demo script](docs/DEMO_SCRIPT.md) — under-three-minute walkthrough
+- [Judging evidence](docs/JUDGING_EVIDENCE.md) — what can be verified
+- [Known limitations](docs/KNOWN_LIMITATIONS.md)
 - [AI workflow story](docs/AI_WORKFLOW_STORY.md) — bonus prize write-up
 
 ## License

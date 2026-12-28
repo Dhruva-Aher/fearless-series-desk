@@ -36,6 +36,7 @@ export function OnePager({
   scope,
   patchFilter = "all",
   playerIntelligence,
+  exercisePools = false,
 }: {
   state: SeriesState;
   pack: TendencyPack;
@@ -45,6 +46,7 @@ export function OnePager({
   scope: string;
   patchFilter?: string | "all";
   playerIntelligence?: PlayerIntelligence;
+  exercisePools?: boolean;
 }) {
   const playerScope = playerIntelligence
     ? playerIntelligence.byPatch[patchFilter] ?? playerIntelligence.byPatch.all
@@ -237,7 +239,9 @@ export function OnePager({
 
       <div className="mt-6 space-y-4 print:mt-2 print:grid print:grid-cols-3 print:gap-x-4 print:gap-y-1 print:space-y-0">
         <p className="text-sm text-muted print:col-span-3">
-          [main], [pocket] and [none] are illustrative pool tags, not live roster data.
+          {exercisePools
+            ? "This sheet uses the Game 5 exercise pools. Those pools are hypothetical coaching assumptions, not the illustrative C9 tags and not a roster."
+            : "[main], [pocket] and [none] are illustrative pool tags, not live roster data."}
         </p>
         {state.games.map((g) => (
           <div key={g.gameIndex} className="border-t border-line pt-3 print:pt-1">
@@ -256,7 +260,7 @@ export function OnePager({
                 ? g.plannedPicks
                     .map((id) => {
                       const depth = poolDepthForChampion(id).level;
-                      return `${championName(id)} [${depth}]`;
+                      return exercisePools ? championName(id) : `${championName(id)} [${depth}]`;
                     })
                     .join(", ")
                 : "—"}
@@ -294,6 +298,16 @@ export function OnePager({
           {state.spentChampions.length
             ? state.spentChampions.map(championName).join(" · ")
             : "None yet"}
+        </p>
+      </div>
+
+      <div className="mt-4 border-t border-line pt-3 print:mt-2 print:pt-1">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Coaching assumptions</h3>
+        <p className="mt-1 text-sm">
+          Role coverage uses unique-champion matching. A champion fills one role and one game. Historical pick and ban counts are separate from this feasibility check and are not win probabilities.
+        </p>
+        <p className="mt-1 text-sm text-muted">
+          Active Game {state.activeGameIndex} notes: {activeGame?.notes || "none"}. Win condition: {activeGame?.winCondition || "none"}.
         </p>
       </div>
 

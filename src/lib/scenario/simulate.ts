@@ -18,6 +18,8 @@ import {
   type RolePools,
 } from "./feasibility";
 import { analyzeJointFeasibility, type JointFeasibilityResult } from "./joint";
+import { assessComposition, type CompositionAssessment } from "@/lib/draft/composition";
+import { analyzeTerminalResilience, contestChampion, type TerminalResilience } from "@/lib/draft/resilience";
 
 export type ScenarioAction = "use-now" | "preserve" | "opponent-takes" | "ban";
 export type ScenarioPoolSource =
@@ -88,6 +90,10 @@ export interface ScenarioResult {
   futurePlanConflicts: FuturePlanConflictChange[];
   invalidatedBackupBranches: PlanIssue[];
   bottleneckNotes: string[];
+  c9Composition: CompositionAssessment;
+  opponentComposition: CompositionAssessment;
+  terminalResilience: TerminalResilience | null;
+  contestedTerminal: TerminalResilience | null;
 }
 
 export interface ApplyScenarioResult {
@@ -457,6 +463,39 @@ export function simulateChampionScenario(input: ScenarioInput): ScenarioResult {
     unavailableChampionIds: spentAfterCurrentGame,
   });
   const futurePlanConflicts = conflictChanges(beforeProjected, afterProjected);
+  const terminalGameIndex = futureGameIndexes.at(-1) ?? gameIndex;
+  const reservedIds = reserved(result.state).map((pick) => pick.championId);
+  const terminalBans = result.state.games.find((game) => game.gameIndex === terminalGameIndex)?.priorityBans ?? [];
+  const terminalResilience = futureGames > 0
+    ? analyzeTerminalResilience({
+        gameIndex: terminalGameIndex,
+        pools: c9RolePools,
+        unavailableChampionIds: spentAfterCurrentGame,
+        reservedChampionIds: reservedIds,
+        bannedChampionIds: terminalBans,
+        opponentChampionIds: opponentRolePools ? COMPETITIVE_ROLES.flatMap((role) => opponentRolePools[role]) : [],
+      })
+    : null;
+  const contestedId = terminalResilience?.roles
+    .find((role) => role.role === "jungle")
+    ?.contestedChampionIds.find((id) => id !== championId);
+  const contestedTerminal = terminalResilience && contestedId
+    ? contestChampion(terminalResilience, contestedId, c9RolePools, spentAfterCurrentGame, reservedIds, terminalBans)
+    : null;
+  const c9Composition = assessComposition({
+    championIds: activeAfter?.plannedPicks ?? [],
+    pools: c9RolePools,
+    unavailableChampionIds: state.spentChampions,
+    bannedChampionIds: activeAfter?.priorityBans ?? [],
+    label: `C9 Game ${gameIndex}`,
+  });
+  const opponentComposition = assessComposition({
+    championIds: activeAfter?.opponentPicks ?? [],
+    pools: opponentRolePools,
+    unavailableChampionIds: state.spentChampions,
+    bannedChampionIds: activeAfter?.priorityBans ?? [],
+    label: `Opponent Game ${gameIndex}`,
+  });
 
   return {
     action,
@@ -487,6 +526,10 @@ export function simulateChampionScenario(input: ScenarioInput): ScenarioResult {
       conflict.added.filter((issue) => issue.kind === "invalid-branch"),
     ),
     bottleneckNotes: bottleneckNotes(c9Feasibility, action),
+    c9Composition,
+    opponentComposition,
+    terminalResilience,
+    contestedTerminal,
   };
 }
 
@@ -497,6 +540,13 @@ export function applyChampionScenario(input: ScenarioInput): ApplyScenarioResult
   if (!scenario.applicable) return { applied: false, state: input.state, reason: scenario.note };
   if (!scenario.changedPlan) {
     return { applied: false, state: input.state, reason: "This scenario makes no change to the active plan." };
+  }
+  if (scenario.projection === "complete" && scenario.c9Composition.status === "role-infeasible") {
+    return {
+      applied: false,
+      state: input.state,
+      reason: scenario.c9Composition.explanations[0] ?? "This composition cannot cover five roles under the configured pools.",
+    };
   }
   return { applied: true, state: scenario.hypotheticalState, reason: null };
 }
