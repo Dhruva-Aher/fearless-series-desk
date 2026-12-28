@@ -112,6 +112,8 @@ describe("Fearless series counterfactuals", () => {
     expect(result.hypotheticalState.games[0].plannedPicks).not.toContain("target");
     expect(result.spentAfterCurrentGame).not.toContain("target");
     expect(result.possible).toBe(true);
+    expect(result.projection).toBe("incomplete");
+    expect(result.missingPrerequisite).toMatch(/already selected/);
 
     const spent = { ...state, spentChampions: ["target"] };
     expect(scenario(spent, "preserve").possible).toBe(false);
@@ -275,11 +277,11 @@ describe("comparison-only branches", () => {
   it("still compares spending when the target list is full, but refuses to apply", () => {
     const state = updateGamePlan(baseState(), 1, { opponentPicks: ["o1", "o2", "o3", "o4", "o5"] });
     const takes = scenario(state, "opponent-takes");
-    expect(takes.possible).toBe(true);
     expect(takes.applicable).toBe(false);
-    expect(takes.note).toMatch(/opponent picks are full \(5\/5\)/);
-    expect(takes.spentAfterCurrentGame).toContain("target");
-    expect(takes.c9Feasibility.maxCoveredSlots).toBe(19);
+    expect(takes.projection).toBe("incomplete");
+    expect(takes.missingPrerequisite).toMatch(/opponent picks are full \(5\/5\)/);
+    expect(takes.spentAfterCurrentGame).not.toContain("target");
+    expect(takes.spentAfterCurrentGame.length).toBeLessThanOrEqual(10);
     const applied = applyChampionScenario({
       state,
       action: "opponent-takes",

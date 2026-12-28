@@ -17,6 +17,7 @@ import {
   type RoleFeasibilityResult,
   type RolePools,
 } from "./feasibility";
+import { analyzeJointFeasibility, type JointFeasibilityResult } from "./joint";
 
 export type ScenarioAction = "use-now" | "preserve" | "opponent-takes" | "ban";
 export type ScenarioPoolSource =
@@ -24,13 +25,31 @@ export type ScenarioPoolSource =
   | "coach-entered"
   | "illustrative-champion-roles";
 
+export interface ScenarioReplacements {
+  /** C9 pick this action replaces. Required when C9 already has five picks. */
+  c9?: string;
+  /** Opponent pick this action replaces. Required when the opponent already has five picks. */
+  opponent?: string;
+  /** Existing priority ban to drop when the ban list is full. */
+  ban?: string;
+  /**
+   * Champion that fills a pick slot freed by this action, for example when a
+   * planned pick is preserved or banned. Without it the projection stays partial.
+   */
+  fill?: string;
+}
+
 export interface ScenarioInput {
   state: SeriesState;
   action: ScenarioAction;
   championId: string;
   c9RolePools: RolePools;
-  opponentRolePools: RolePools;
+  /** null when opponent role information is unavailable. */
+  opponentRolePools: RolePools | null;
   poolSource: ScenarioPoolSource;
+  replacements?: ScenarioReplacements;
+  /** When true, future planned picks may only be used in their planned game. */
+  reserveFuturePicks?: boolean;
 }
 
 export interface FuturePlanConflictChange {
@@ -54,6 +73,13 @@ export interface ScenarioResult {
   hypotheticalState: SeriesState;
   futureGames: number;
   spentAfterCurrentGame: string[];
+  /** complete = ten picks; partial = fewer; incomplete = a required choice is missing. */
+  projection: "complete" | "partial" | "incomplete" | "illegal";
+  missingPrerequisite: string | null;
+  releasedChampionIds: string[];
+  consumedChampionIds: string[];
+  baselineJoint: JointFeasibilityResult;
+  joint: JointFeasibilityResult;
   baselineC9Feasibility: RoleFeasibilityResult;
   c9Feasibility: RoleFeasibilityResult;
   baselineOpponentFeasibility: RoleFeasibilityResult;
@@ -76,12 +102,6 @@ const ACTION_LABELS: Record<ScenarioAction, string> = {
   "opponent-takes": "Opponent selects",
   ban: "Ban this game",
 };
-
-function restrictionKey(action: ScenarioAction): ChampionListKey {
-  if (action === "use-now") return "plannedPicks";
-  if (action === "opponent-takes") return "opponentPicks";
-  return "priorityBans";
-}
 
 function restrictionMessage(restriction: ChampionRestriction, championId: string): string {
   switch (restriction.kind) {
@@ -122,20 +142,6 @@ function actionAssumptions(action: ScenarioAction, championId: string): string[]
   }
 }
 
-function withoutChampionInGame(
-  state: SeriesState,
-  gameIndex: GamePlan["gameIndex"],
-  championId: string,
-): SeriesState {
-  let next = state;
-  const game = state.games.find((candidate) => candidate.gameIndex === gameIndex);
-  if (!game) return state;
-  for (const key of ["plannedPicks", "opponentPicks", "priorityBans"] as const) {
-    if (game[key].includes(championId)) next = toggleGameChampion(next, gameIndex, key, championId);
-  }
-  return next;
-}
-
 /**
  * Every branch starts from the same base: the current plan with this champion
  * removed from the active game's picks and bans. The branch then adds it to
@@ -144,41 +150,138 @@ function withoutChampionInGame(
 interface ScenarioSetResult {
   state: SeriesState;
   reason: string | null;
-  comparisonOnlySpent?: string;
   note?: string;
+  missing?: string;
+  released: string[];
+}
+
+function listFor(action: ScenarioAction): ChampionListKey | null {
+  if (action === "use-now") return "plannedPicks";
+  if (action === "opponent-takes") return "opponentPicks";
+  if (action === "ban") return "priorityBans";
+  return null;
+}
+
+function replaceInList(
+  state: SeriesState,
+  gameIndex: GamePlan["gameIndex"],
+  key: ChampionListKey,
+  outgoing: string,
+  incoming: string,
+): SeriesState | null {
+  const game = state.games.find((candidate) => candidate.gameIndex === gameIndex);
+  if (!game || !game[key].includes(outgoing) || outgoing === incoming) return null;
+  const without = toggleGameChampion(state, gameIndex, key, outgoing);
+  const restriction = championRestriction(without, gameIndex, key, incoming);
+  if (restriction.kind !== "available") return null;
+  return toggleGameChampion(without, gameIndex, key, incoming);
 }
 
 function setForScenario(input: ScenarioInput): ScenarioSetResult {
-  const { state, action, championId } = input;
+  const { state, action, championId, replacements } = input;
   const gameIndex = state.activeGameIndex;
   const game = state.games.find((candidate) => candidate.gameIndex === gameIndex);
-  if (!game) return { state, reason: "The active game is not part of this series." };
-  if (isGameLocked(state, gameIndex)) return { state, reason: `Game ${gameIndex} is locked.` };
-  if (!championId) return { state, reason: "Choose a champion to compare." };
+  const released: string[] = [];
+  if (!game) return { state, reason: "The active game is not part of this series.", released };
+  if (isGameLocked(state, gameIndex)) return { state, reason: `Game ${gameIndex} is locked.`, released };
+  if (!championId) return { state, reason: "Choose a champion to compare.", released };
   if (state.spentChampions.includes(championId)) {
-    return { state, reason: `${championName(championId)} was spent in an earlier game.` };
+    return { state, reason: `${championName(championId)} was spent in an earlier game.`, released };
   }
 
-  const base = withoutChampionInGame(state, gameIndex, championId);
-  if (action === "preserve") return { state: base, reason: null };
+  const name = championName(championId);
+  let next = state;
 
-  const key = restrictionKey(action);
-  const restriction = championRestriction(base, gameIndex, key, championId);
-  if (restriction.kind === "list-full") {
-    // The future effect depends only on what is spent: a pick spends it for
-    // both teams, a ban spends nothing. Compare without editing the full list.
+  const drop = (key: ChampionListKey, id: string) => {
+    if (next.games.find((candidate) => candidate.gameIndex === gameIndex)?.[key].includes(id)) {
+      next = toggleGameChampion(next, gameIndex, key, id);
+      if (key !== "priorityBans") released.push(id);
+    }
+  };
+
+  if (action === "preserve") {
+    const onC9 = game.plannedPicks.includes(championId);
+    const onOpponent = game.opponentPicks.includes(championId);
+    drop("plannedPicks", championId);
+    drop("opponentPicks", championId);
+    if ((onC9 || onOpponent) && !replacements?.fill) {
+      return {
+        state: next,
+        reason: null,
+        released,
+        missing: `${name} is already selected. Choose the champion that replaces it, or compare only the partial draft.`,
+        note: "Partial draft: a selected champion was removed and no replacement was chosen.",
+      };
+    }
+    if (replacements?.fill) {
+      const key = onOpponent ? "opponentPicks" : "plannedPicks";
+      const filled = replaceInList(next, gameIndex, key, championId, replacements.fill)
+        ?? (championRestriction(next, gameIndex, key, replacements.fill).kind === "available"
+          ? toggleGameChampion(next, gameIndex, key, replacements.fill)
+          : null);
+      if (!filled) return { state, reason: `${championName(replacements.fill)} cannot fill the freed slot.`, released };
+      next = filled;
+    }
+    return { state: next, reason: null, released };
+  }
+
+  // A champion already used elsewhere in this game must leave that list first.
+  if (game.plannedPicks.includes(championId) && action !== "use-now") drop("plannedPicks", championId);
+  if (game.opponentPicks.includes(championId) && action !== "opponent-takes") drop("opponentPicks", championId);
+  if (game.priorityBans.includes(championId) && action !== "ban") drop("priorityBans", championId);
+
+  const key = listFor(action)!;
+  const current = next.games.find((candidate) => candidate.gameIndex === gameIndex)!;
+  if (current[key].includes(championId)) return { state: next, reason: null, released };
+
+  const freedPick = released[0];
+  const restriction = championRestriction(next, gameIndex, key, championId);
+  if (restriction.kind === "list-full" && freedPick && replacements?.fill) {
+    const fillKey: ChampionListKey = game.plannedPicks.includes(championId) ? "plannedPicks" : "opponentPicks";
+    if (championRestriction(next, gameIndex, fillKey, replacements.fill).kind !== "available") {
+      return { state, reason: `${championName(replacements.fill)} cannot fill the freed slot.`, released };
+    }
+    next = toggleGameChampion(next, gameIndex, fillKey, replacements.fill);
+  }
+  const afterFill = championRestriction(next, gameIndex, key, championId);
+  if (afterFill.kind === "list-full") {
+    const replacement = key === "plannedPicks" ? replacements?.c9 : key === "opponentPicks" ? replacements?.opponent : replacements?.ban;
     const listName = key === "plannedPicks" ? "C9 picks" : key === "opponentPicks" ? "opponent picks" : "priority bans";
+    if (!replacement) {
+      return {
+        state,
+        reason: null,
+        released,
+        missing: `${listName} are full (5/5). Choose which one ${name} replaces.`,
+      };
+    }
+    const swapped = replaceInList(next, gameIndex, key, replacement, championId);
+    if (!swapped) return { state, reason: `${championName(replacement)} is not a legal replacement in ${listName}.`, released };
+    if (key !== "priorityBans") released.push(replacement);
+    next = swapped;
+  } else if (restriction.kind !== "available") {
+    return { state, reason: restrictionMessage(restriction, championId), released };
+  } else {
+    next = toggleGameChampion(next, gameIndex, key, championId);
+  }
+
+  const freed = released[0];
+  if (freed && replacements?.fill && action === "ban") {
+    const fillKey: ChampionListKey = game.plannedPicks.includes(championId) ? "plannedPicks" : "opponentPicks";
+    if (championRestriction(next, gameIndex, fillKey, replacements.fill).kind === "available") {
+      next = toggleGameChampion(next, gameIndex, fillKey, replacements.fill);
+    }
+  } else if (freed && !replacements?.fill && action !== "ban" && (game.plannedPicks.includes(championId) || game.opponentPicks.includes(championId))) {
     return {
-      state: base,
+      state: next,
       reason: null,
-      comparisonOnlySpent: key === "priorityBans" ? undefined : championId,
-      note: `Comparison only: ${listName} are full (${restriction.current}/${restriction.max}); remove one there to apply.`,
+      released,
+      missing: `${name} was already selected. Choose the champion that fills the freed pick slot.`,
+      note: "Partial draft: a pick slot was freed and no replacement was chosen.",
     };
   }
-  if (restriction.kind !== "available") {
-    return { state, reason: restrictionMessage(restriction, championId) };
-  }
-  return { state: toggleGameChampion(base, gameIndex, key, championId), reason: null };
+
+  return { state: next, reason: null, released };
 }
 
 function sameGameLists(a: SeriesState, b: SeriesState, gameIndex: GamePlan["gameIndex"]): boolean {
@@ -212,7 +315,7 @@ function projectCurrentGameAsLocked(
 function futureIssues(state: SeriesState): Map<number, PlanIssue[]> {
   const issues = new Map<number, PlanIssue[]>();
   for (const game of state.games) {
-    if (game.gameIndex <= state.activeGameIndex) continue;
+    if (game.gameIndex < state.activeGameIndex) continue;
     issues.set(
       game.gameIndex,
       validateGamePlan(state, game.gameIndex).filter((issue) => issue.kind !== "incomplete"),
@@ -280,11 +383,49 @@ export function simulateChampionScenario(input: ScenarioInput): ScenarioResult {
   const futureGames = Math.max(0, maxGames(state.format) - gameIndex);
   const beforeProjected = projectCurrentGameAsLocked(state, gameIndex);
   const projected = projectCurrentGameAsLocked(result.state, gameIndex);
-  const afterProjected = result.comparisonOnlySpent
-    ? { ...projected, spentChampions: spendChampions(projected.spentChampions, [result.comparisonOnlySpent]) }
-    : projected;
+  const afterProjected = projected;
   const baselineSpent = beforeProjected.spentChampions;
   const spentAfterCurrentGame = afterProjected.spentChampions;
+  const activeAfter = result.state.games.find((game) => game.gameIndex === gameIndex);
+  const pickCount = (activeAfter?.plannedPicks.length ?? 0) + (activeAfter?.opponentPicks.length ?? 0);
+  const projection = result.reason
+    ? "illegal"
+    : result.missing
+      ? "incomplete"
+      : pickCount === 10
+        ? "complete"
+        : "partial";
+  const futureGameIndexes = Array.from({ length: futureGames }, (_, index) => gameIndex + index + 1);
+  const reserved = (scenarioState: SeriesState) =>
+    input.reserveFuturePicks
+      ? scenarioState.games.flatMap((game) =>
+          game.gameIndex <= gameIndex
+            ? []
+            : [
+                ...game.plannedPicks.map((id) => ({ team: "c9" as const, gameIndex: game.gameIndex, championId: id })),
+                ...game.opponentPicks.map((id) => ({ team: "opponent" as const, gameIndex: game.gameIndex, championId: id })),
+              ],
+        )
+      : [];
+  const baselineJoint = analyzeJointFeasibility({
+    c9Pools: c9RolePools,
+    opponentPools: opponentRolePools,
+    futureGameIndexes,
+    unavailableChampionIds: baselineSpent,
+    reservedPicks: reserved(state),
+  });
+  const joint = analyzeJointFeasibility({
+    c9Pools: c9RolePools,
+    opponentPools: opponentRolePools,
+    futureGameIndexes,
+    unavailableChampionIds: spentAfterCurrentGame,
+    reservedPicks: reserved(result.state),
+  });
+  const baselinePicks = new Set([
+    ...(state.games.find((game) => game.gameIndex === gameIndex)?.plannedPicks ?? []),
+    ...(state.games.find((game) => game.gameIndex === gameIndex)?.opponentPicks ?? []),
+  ]);
+  const afterPicks = new Set([...(activeAfter?.plannedPicks ?? []), ...(activeAfter?.opponentPicks ?? [])]);
   const baselineC9Feasibility = analyzeRoleFeasibility({
     rolePools: c9RolePools,
     gamesRemaining: futureGames,
@@ -295,13 +436,15 @@ export function simulateChampionScenario(input: ScenarioInput): ScenarioResult {
     gamesRemaining: futureGames,
     unavailableChampionIds: spentAfterCurrentGame,
   });
+  const emptyOpponent: RolePools = { top: [], jungle: [], mid: [], bot: [], support: [] };
+  const opponentPoolsForIndependent = opponentRolePools ?? emptyOpponent;
   const baselineOpponentFeasibility = analyzeRoleFeasibility({
-    rolePools: opponentRolePools,
+    rolePools: opponentPoolsForIndependent,
     gamesRemaining: futureGames,
     unavailableChampionIds: baselineSpent,
   });
   const opponentFeasibility = analyzeRoleFeasibility({
-    rolePools: opponentRolePools,
+    rolePools: opponentPoolsForIndependent,
     gamesRemaining: futureGames,
     unavailableChampionIds: spentAfterCurrentGame,
   });
@@ -311,20 +454,26 @@ export function simulateChampionScenario(input: ScenarioInput): ScenarioResult {
     action,
     championId,
     possible,
-    reason: result.reason,
-    applicable: possible && !result.note,
-    note: result.note ?? null,
-    changedPlan: !result.note && !sameGameLists(result.state, state, gameIndex),
+    reason: result.reason ?? result.missing ?? null,
+    applicable: possible && !result.missing?.includes("5/5"),
+    note: result.note ?? result.missing ?? null,
+    changedPlan: possible && !sameGameLists(result.state, state, gameIndex),
     poolSource,
     assumptions: actionAssumptions(action, championId),
     hypotheticalState: result.state,
     futureGames,
     spentAfterCurrentGame,
+    projection,
+    missingPrerequisite: result.missing ?? null,
+    releasedChampionIds: result.released.filter((id) => !afterPicks.has(id)),
+    consumedChampionIds: Array.from(afterPicks).filter((id) => !baselinePicks.has(id)),
+    baselineJoint,
+    joint,
     baselineC9Feasibility,
     c9Feasibility,
     baselineOpponentFeasibility,
     opponentFeasibility,
-    opponentObservedRemaining: liveOptions(opponentRolePools, spentAfterCurrentGame),
+    opponentObservedRemaining: liveOptions(opponentPoolsForIndependent, spentAfterCurrentGame),
     futurePlanConflicts,
     invalidatedBackupBranches: futurePlanConflicts.flatMap((conflict) =>
       conflict.added.filter((issue) => issue.kind === "invalid-branch"),

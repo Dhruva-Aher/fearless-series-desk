@@ -21,7 +21,7 @@ Role labels are hypotheses, never GRID facts:
 
 On the C9 sample, 568 rows are stat-derived, 452 champion-inferred and 400 unknown.
 
-**Licensing:** the starter README forbids redistributing the feed or its derivatives. Player profiles are therefore built only by the development API when the authorized local folder exists (`NODE_ENV=development`). The committed snapshot and production API contain no player names, ids, or player-level counts; a test asserts that.
+**Licensing:** the starter README forbids redistributing the feed or reconstructable derivatives, and allows aggregate results. Player profiles are built only when authorized local GRID files exist on that machine. The committed snapshot contains no player names, ids, or player-level counts. Without those files, the Players tab uses illustrative role tags and coach-entered profiles. See `docs/DATA_USE.md`.
 
 ## Series scenario simulator
 
@@ -34,7 +34,7 @@ For one champion it compares four branches from the same current plan:
 - **They take it** — the opponent picks it.
 - **Ban** — it is banned this game.
 
-Every branch first removes the champion from this game's lists, so all four start from the same base. It then treats the active game as locked: picks by either team are spent, bans are not. When the target list is already full, the branch is still compared on spending, but it is marked *comparison only* and cannot be applied. Applying goes through the existing engine and needs `window.confirm`; locked games cannot be changed.
+Every branch first removes the champion from this game's lists, so all four start from the same base. It then treats the active game as locked: picks by either team are spent, bans are not. When the target list is already full, the coach must choose a replacement. A complete hypothetical draft always contains ten distinct picks. Applying goes through the existing engine and needs `window.confirm`; locked games cannot be changed. Joint coverage matches both teams against one champion capacity.
 
 Each branch reports:
 

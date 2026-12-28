@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { OPPONENTS } from "@/lib/data/opponents";
-import { createFlyQuestDemoPlan } from "@/lib/data/demo-plan";
+import { createBo5TradeoffPlan, createFlyQuestDemoPlan } from "@/lib/data/demo-plan";
 import { comparePatchesDescending } from "@/lib/data/patches";
 import { registerChampionNames } from "@/lib/data/champions";
 import { emptyScoutSummary, type ScoutSnapshotApiPayload } from "@/lib/data/scout-snapshot";
@@ -19,6 +19,7 @@ import { TendencyPanel } from "./TendencyPanel";
 import { WinImpactPanel } from "./WinImpactPanel";
 
 type DeskTab = "read" | "players" | "scenario" | "tendencies";
+type Workspace = "draft" | "analysis";
 
 export function SeriesDesk() {
   const [opponentId, setOpponentId] = useState(OPPONENTS[0].id);
@@ -31,6 +32,8 @@ export function SeriesDesk() {
   // boxes, backup draft selections) starts fresh for the new series.
   const [seriesKey, setSeriesKey] = useState(0);
   const [deskTab, setDeskTab] = useState<DeskTab>("read");
+  const [workspace, setWorkspace] = useState<Workspace>("draft");
+  const [tradeoffDemo, setTradeoffDemo] = useState(false);
   const [state, setState] = useState<SeriesState>(() =>
     createEmptySeries({
       format: "Bo3",
@@ -113,6 +116,7 @@ export function SeriesDesk() {
     setOpponentId(nextOpponent);
     setFormat(nextFormat);
     setPatch("all");
+    setTradeoffDemo(false);
     setState(
       createEmptySeries({
         format: nextFormat,
@@ -129,6 +133,19 @@ export function SeriesDesk() {
     setFormat("Bo3");
     setPatch("all");
     setState(createFlyQuestDemoPlan());
+    setTradeoffDemo(false);
+  }
+
+  function seedBo5Tradeoff() {
+    if (!confirmReplacePlan("Loading the Game 5 tradeoff exercise")) return;
+    setSeriesKey((key) => key + 1);
+    setOpponentId("fly");
+    setFormat("Bo5");
+    setPatch("all");
+    setDeskTab("scenario");
+    setWorkspace("analysis");
+    setState(createBo5TradeoffPlan());
+    setTradeoffDemo(true);
   }
 
   const tabs: Array<{ id: DeskTab; label: string }> = [
@@ -143,16 +160,48 @@ export function SeriesDesk() {
 
   return (
     <div className="min-h-screen w-full">
-      <header className="no-print z-30 border-b border-line bg-paper/95 backdrop-blur md:sticky md:top-0">
-        <div className="mx-auto flex w-full max-w-[110rem] flex-wrap items-end gap-x-4 gap-y-2 px-4 py-2.5 sm:px-6">
-          <div className="mr-auto min-w-0">
+      <header className="no-print border-b border-line bg-paper/95">
+        <nav className="sticky top-0 z-30 border-b border-line bg-paper/95 px-4 py-2 backdrop-blur sm:px-6" aria-label="Workspace">
+          <div className="mx-auto flex w-full max-w-[110rem] flex-wrap gap-1">
+            {([
+              ["draft", "Draft"],
+              ["read", "Intelligence"],
+              ["players", "Players"],
+              ["scenario", "What-if"],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                data-workspace={id}
+                aria-current={id === "draft" ? workspace === "draft" : workspace === "analysis" && deskTab === id ? "page" : undefined}
+                onClick={() => {
+                  if (id === "draft") setWorkspace("draft");
+                  else {
+                    setWorkspace("analysis");
+                    setDeskTab(id);
+                  }
+                }}
+                className={`touch-target rounded-sm px-3 py-1.5 text-sm font-semibold ${
+                  (id === "draft" ? workspace === "draft" : workspace === "analysis" && deskTab === id)
+                    ? "bg-cyan text-paper"
+                    : "border border-line-strong text-ink"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+            <p className="ml-auto self-center text-xs text-muted">Game {active.gameIndex}</p>
+          </div>
+        </nav>
+        <div className="mx-auto flex w-full max-w-[110rem] flex-col gap-2 px-4 py-2 sm:px-6 lg:flex-row lg:items-end">
+          <div className="min-w-0 lg:mr-auto">
             <p className="eyebrow text-cyan-ink">Cloud9 · Fearless prep</p>
             <h1 className="font-display text-lg font-extrabold tracking-tight text-ink sm:text-xl">
               Fearless Series Desk
             </h1>
           </div>
           <form
-            className="grid w-full grid-cols-2 gap-2 sm:w-auto sm:grid-cols-[minmax(9rem,12rem)_minmax(7rem,9rem)_minmax(7rem,9rem)_auto_auto]"
+            className="grid w-full grid-cols-2 gap-2 lg:w-auto lg:grid-cols-[minmax(9rem,12rem)_minmax(7rem,9rem)_minmax(7rem,9rem)_auto_auto_auto]"
             onSubmit={(e) => e.preventDefault()}
           >
             <label className="flex flex-col gap-0.5 text-[0.68rem] font-semibold uppercase tracking-wider text-faint" htmlFor="opponent">
@@ -207,6 +256,15 @@ export function SeriesDesk() {
             <div className="flex flex-col justify-end">
               <button
                 type="button"
+                onClick={seedBo5Tradeoff}
+                className="touch-target w-full rounded-sm border border-cyan/60 bg-cyan/10 px-3 py-1.5 text-sm font-semibold text-ink"
+              >
+                Explore Game 5 tradeoffs
+              </button>
+            </div>
+            <div className="flex flex-col justify-end">
+              <button
+                type="button"
                 onClick={seedFlyQuestPlan}
                 className="touch-target w-full rounded-sm border border-cyan/60 bg-cyan/10 px-3 py-1.5 text-sm font-semibold text-ink transition-colors hover:bg-cyan/20 active:bg-cyan/30"
               >
@@ -224,8 +282,8 @@ export function SeriesDesk() {
             </div>
           </form>
         </div>
-        <div className="mx-auto flex w-full max-w-[110rem] flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-4 py-1.5 text-xs text-muted sm:px-6">
-          <p role="status" aria-live="polite" aria-atomic="true" className="min-w-0 flex-1 truncate">
+        <div className="mx-auto flex w-full max-w-[110rem] flex-col gap-1 border-t border-line px-4 py-1.5 text-xs text-muted sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:px-6">
+          <p role="status" aria-live="polite" aria-atomic="true" className="min-w-0 sm:flex-1 sm:truncate">
             {loadingScout ? "Loading opponent drafts…" : provenance}
           </p>
           <p className="tabular-nums">
@@ -247,8 +305,23 @@ export function SeriesDesk() {
         id="main-content"
         className="no-print mx-auto grid w-full max-w-[110rem] items-start gap-4 px-4 py-4 sm:px-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(24rem,1fr)]"
       >
-        <div className="min-w-0 space-y-4">
-          <SeriesTree key={seriesKey} state={state} onChange={setState} />
+        <div className={`min-w-0 space-y-4 ${workspace === "draft" ? "" : "hidden xl:block"}`}>
+          <SeriesTree
+            key={seriesKey}
+            state={state}
+            onChange={setState}
+            onCompareDecision={() => {
+              setWorkspace("analysis");
+              setDeskTab("scenario");
+            }}
+          />
+          {tradeoffDemo ? (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="touch-target rounded-sm border border-line-strong px-3 py-1.5 text-xs font-semibold text-ink" onClick={seedBo5Tradeoff}>
+                Reset Game 5 exercise
+              </button>
+            </div>
+          ) : null}
 
           <details id="pool-stress" className="section-anchor rounded-md border border-line bg-surface-raised px-3 py-2">
             <summary className="touch-target cursor-pointer text-sm font-semibold text-ink">
@@ -260,7 +333,7 @@ export function SeriesDesk() {
           </details>
         </div>
 
-        <aside className="min-w-0 xl:sticky xl:top-[7.25rem] xl:max-h-[calc(100vh-8rem)] xl:overflow-y-auto xl:pr-1 [scrollbar-width:thin]" aria-label="Scouting and scenarios">
+        <aside className={`min-w-0 xl:sticky xl:top-[7.25rem] xl:max-h-[calc(100vh-8rem)] xl:overflow-y-auto xl:pr-1 [scrollbar-width:thin] ${workspace === "analysis" ? "" : "hidden xl:block"}`} aria-label="Scouting and scenarios">
           <div role="tablist" aria-label="Analysis views" className="mb-3 grid grid-cols-4 gap-1 rounded-md border border-line bg-surface-sunken p-1">
             {tabs.map((tab) => (
               <button
@@ -295,6 +368,7 @@ export function SeriesDesk() {
               intelligence={snapshot?.playerIntelligence}
               patch={patch}
               opponentName={opponentName}
+              state={state}
             />
           </div>
           <div role="tabpanel" id="desk-panel-scenario" aria-labelledby="desk-tab-scenario" hidden={deskTab !== "scenario"}>
@@ -306,6 +380,10 @@ export function SeriesDesk() {
               patch={patch}
               opponentObservedPickIds={opponentObservedPickIds}
               opponentName={opponentName}
+              reserveFutureByDefault={tradeoffDemo}
+              demoChampionId={tradeoffDemo ? "ksante" : undefined}
+              demoReplacementId={tradeoffDemo ? "ksante" : undefined}
+              forceIllustrativePools={tradeoffDemo}
             />
           </div>
           <div role="tabpanel" id="desk-panel-tendencies" aria-labelledby="desk-tab-tendencies" hidden={deskTab !== "tendencies"} className="space-y-8">

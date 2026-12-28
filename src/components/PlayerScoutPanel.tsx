@@ -1,7 +1,31 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import { championName } from "@/lib/data/champions";
+import { C9_POOL } from "@/lib/data/c9-pool";
 import type { PlayerIntelligence, PlayerProfile } from "@/lib/insights/players";
-import type { CompetitiveRole } from "@/lib/types";
+import type { CompetitiveRole, SeriesState } from "@/lib/types";
 import { RoleMatrix } from "./RoleMatrix";
+
+const PROFILE_KEY = "fearless-series-desk:coach-profiles:v1";
+
+interface CoachProfile {
+  id: string;
+  label: string;
+  role: CompetitiveRole;
+  champions: string;
+}
+
+function loadProfiles(): CoachProfile[] {
+  try {
+    const raw = window.localStorage.getItem(PROFILE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as CoachProfile[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
 
 const ROLE_LABEL: Record<CompetitiveRole, string> = {
   top: "Top",
@@ -17,7 +41,10 @@ function roleSourceLabel(profile: PlayerProfile): string {
   return "role unknown";
 }
 
-function PlayerCard({ profile }: { profile: PlayerProfile }) {
+function PlayerCard({ profile, state }: { profile: PlayerProfile; state?: SeriesState }) {
+  const active = state?.games.find((game) => game.gameIndex === state.activeGameIndex);
+  const spent = new Set(state?.spentChampions ?? []);
+  const pickedNow = new Set([...(active?.plannedPicks ?? []), ...(active?.opponentPicks ?? []), ...(active?.priorityBans ?? [])]);
   const rosterLabel = profile.currentRoster === true
     ? "Latest observed lineup"
     : profile.currentRoster === false
@@ -57,6 +84,7 @@ function PlayerCard({ profile }: { profile: PlayerProfile }) {
                   <span className="font-medium text-ink">{championName(champion.championId)}</span>
                   <span className="ml-1.5 tabular-nums text-faint">
                     {champion.games}/{profile.games} · {champion.seriesCount} series · G1 {champion.game1} / later {champion.later}
+                    {spent.has(champion.championId) ? " · spent" : pickedNow.has(champion.championId) ? " · restricted this game" : " · still listed"}
                   </span>
                 </li>
               ))}
@@ -101,25 +129,148 @@ function PlayerCard({ profile }: { profile: PlayerProfile }) {
   );
 }
 
+function ProductionPlayers({
+  opponentName,
+  state,
+}: {
+  opponentName: string;
+  state?: SeriesState;
+}) {
+  const [profiles, setProfiles] = useState<CoachProfile[]>([]);
+  const [label, setLabel] = useState("");
+  const [role, setRole] = useState<CompetitiveRole>("top");
+  const [champions, setChampions] = useState("");
+  useEffect(() => {
+    setProfiles(loadProfiles());
+  }, []);
+
+  const active = state?.games.find((game) => game.gameIndex === state.activeGameIndex);
+  const spent = new Set(state?.spentChampions ?? []);
+  const pickedNow = new Set([...(active?.plannedPicks ?? []), ...(active?.opponentPicks ?? [])]);
+
+  function save(next: CoachProfile[]) {
+    setProfiles(next);
+    window.localStorage.setItem(PROFILE_KEY, JSON.stringify(next));
+  }
+
+  return (
+    <section className="space-y-3" aria-labelledby="player-scout-heading">
+      <header className="border-b border-line pb-3">
+        <p className="eyebrow">No historical player rows on this host</p>
+        <h2 id="player-scout-heading" className="mt-1 font-display text-xl font-bold text-ink">Role coverage</h2>
+        <p className="mt-1 text-xs leading-relaxed text-muted">
+          Official GRID player rows stay on the authorized local machine. This view uses labelled sources only: illustrative role tags, and profiles you type. Neither is a historical observation, and a missing champion is not proof that a player cannot play it.
+        </p>
+      </header>
+
+      <div className="rounded-md border border-line bg-surface-raised p-3">
+        <p className="eyebrow">Illustrative C9 role tags · not roster data</p>
+        <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+          {C9_POOL.map((entry) => (
+            <li key={entry.role} className="text-xs">
+              <span className="font-semibold text-ink">{ROLE_LABEL[entry.role]}</span>
+              <span className="mt-1 flex flex-wrap gap-1">
+                {Object.keys(entry.champions).map((id) => {
+                  const status = spent.has(id) ? "spent" : pickedNow.has(id) ? "in this game" : "open";
+                  return (
+                    <span key={id} className={`rounded-sm border px-1.5 py-0.5 ${status === "open" ? "border-line text-ink" : "border-line text-faint line-through"}`}>
+                      {championName(id)} · {status}
+                    </span>
+                  );
+                })}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="overflow-x-auto rounded-md border border-line bg-surface-raised p-3">
+        <p className="eyebrow">Role by champion · illustrative tags</p>
+        <table className="mt-2 w-full min-w-[28rem] border-collapse text-xs">
+          <thead>
+            <tr>
+              <th className="px-2 py-1 text-left text-faint">Role</th>
+              <th className="px-2 py-1 text-left text-faint">Open</th>
+              <th className="px-2 py-1 text-left text-faint">In this game</th>
+              <th className="px-2 py-1 text-left text-faint">Spent earlier</th>
+            </tr>
+          </thead>
+          <tbody>
+            {C9_POOL.map((entry) => {
+              const ids = Object.keys(entry.champions);
+              const open = ids.filter((id) => !spent.has(id) && !pickedNow.has(id));
+              const current = ids.filter((id) => pickedNow.has(id));
+              const gone = ids.filter((id) => spent.has(id));
+              return (
+                <tr key={entry.role} className="border-t border-line">
+                  <th className="px-2 py-1 text-left font-semibold text-ink">{ROLE_LABEL[entry.role]}</th>
+                  <td className="px-2 py-1 text-ink">{open.map(championName).join(", ") || "None tagged"}</td>
+                  <td className="px-2 py-1 text-muted">{current.map(championName).join(", ") || "—"}</td>
+                  <td className="px-2 py-1 text-faint">{gone.map(championName).join(", ") || "—"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <p className="mt-2 text-xs text-faint">A champion missing from this illustrative list is not evidence that a player cannot play it.</p>
+      </div>
+
+      <div className="rounded-md border border-line bg-surface-raised p-3">
+        <p className="eyebrow">Coach-configured profiles · stored in this browser</p>
+        <p className="mt-1 text-xs text-faint">These are assumptions you enter. They are not {opponentName} or Cloud9 roster records.</p>
+        <form
+          className="mt-2 grid gap-2 sm:grid-cols-[1fr_7rem_1fr_auto]"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!label.trim()) return;
+            save([...profiles, { id: `${Date.now()}`, label: label.trim(), role, champions }]);
+            setLabel("");
+            setChampions("");
+          }}
+        >
+          <input aria-label="Profile label" value={label} onChange={(event) => setLabel(event.target.value)} placeholder="Profile label" className="rounded-sm border border-line-strong bg-surface px-2 py-1.5 text-sm" />
+          <select aria-label="Profile role" value={role} onChange={(event) => setRole(event.target.value as CompetitiveRole)} className="rounded-sm border border-line-strong bg-surface px-2 py-1.5 text-sm">
+            {(Object.keys(ROLE_LABEL) as CompetitiveRole[]).map((item) => <option key={item} value={item}>{ROLE_LABEL[item]}</option>)}
+          </select>
+          <input aria-label="Profile champions" value={champions} onChange={(event) => setChampions(event.target.value)} placeholder="Champions, comma separated" className="rounded-sm border border-line-strong bg-surface px-2 py-1.5 text-sm" />
+          <button type="submit" className="rounded-sm bg-cyan px-3 py-1.5 text-sm font-semibold text-paper">Add profile</button>
+        </form>
+        {profiles.length === 0 ? <p className="mt-2 text-xs text-muted">No coach profiles yet.</p> : (
+          <ul className="mt-2 space-y-2">
+            {profiles.map((profile) => {
+              const ids = profile.champions.split(",").map((name) => name.trim()).filter(Boolean);
+              const open = ids.filter((name) => {
+                const id = name.toLowerCase().replace(/[^a-z0-9]/g, "");
+                return !spent.has(id) && !pickedNow.has(id);
+              });
+              return (
+                <li key={profile.id} className="border-t border-line pt-2 text-xs">
+                  <p className="font-semibold text-ink">{profile.label} · {ROLE_LABEL[profile.role]} · coach-configured</p>
+                  <p className="text-muted">Listed: {ids.join(", ") || "none"}. Still open in this series: {open.join(", ") || "none of the listed champions"}.</p>
+                  <button type="button" className="mt-1 text-cyan-ink" onClick={() => save(profiles.filter((item) => item.id !== profile.id))}>Remove {profile.label}</button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export function PlayerScoutPanel({
   intelligence,
   patch,
   opponentName,
+  state,
 }: {
   intelligence?: PlayerIntelligence;
   patch: string | "all";
   opponentName: string;
+  state?: SeriesState;
 }) {
   if (!intelligence) {
-    return (
-      <section className="rounded-md border border-line bg-surface-raised p-4" aria-labelledby="player-scout-heading">
-        <p className="eyebrow">Player intelligence</p>
-        <h2 id="player-scout-heading" className="mt-1 text-lg font-semibold text-ink">Roster scouting</h2>
-        <p className="mt-2 text-sm leading-relaxed text-muted">
-          Player identities and game-level rows are available only in the authorized local GRID feed. Production snapshots intentionally omit those restricted records and derived player profiles.
-        </p>
-      </section>
-    );
+    return <ProductionPlayers opponentName={opponentName} state={state} />;
   }
 
   const scope = intelligence.byPatch[patch] ?? intelligence.byPatch.all;
@@ -171,7 +322,7 @@ export function PlayerScoutPanel({
           </header>
           {opponentPlayers.length === 0 ? (
             <p className="py-3 text-sm text-muted">No joined player rows are available for this opponent and scope.</p>
-          ) : opponentPlayers.map((profile) => <PlayerCard key={profile.name} profile={profile} />)}
+          ) : opponentPlayers.map((profile) => <PlayerCard key={profile.name} profile={profile} state={state} />)}
         </section>
         <section className="rounded-md border border-line bg-surface-raised px-3 py-3" aria-label="Cloud9 player profiles">
           <header className="mb-1 border-b border-line pb-2">
@@ -180,7 +331,7 @@ export function PlayerScoutPanel({
           </header>
           {c9Players.length === 0 ? (
             <p className="py-3 text-sm text-muted">No joined C9 player rows are available for this scope.</p>
-          ) : c9Players.map((profile) => <PlayerCard key={profile.name} profile={profile} />)}
+          ) : c9Players.map((profile) => <PlayerCard key={profile.name} profile={profile} state={state} />)}
         </section>
       </div>
       <p className="text-xs leading-relaxed text-faint">

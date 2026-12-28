@@ -27,6 +27,7 @@ import {
   validateGamePlan,
 } from "@/lib/fearless/locks";
 import type { SeriesState } from "@/lib/types";
+import { ChampionMark } from "./ChampionMark";
 
 const ROLE_ORDER = ["top", "jungle", "mid", "bot", "support"] as const;
 const ROLE_LABEL: Record<(typeof ROLE_ORDER)[number], string> = {
@@ -40,9 +41,11 @@ const ROLE_LABEL: Record<(typeof ROLE_ORDER)[number], string> = {
 export function SeriesTree({
   state,
   onChange,
+  onCompareDecision,
 }: {
   state: SeriesState;
   onChange: (next: SeriesState) => void;
+  onCompareDecision?: () => void;
 }) {
   const active = state.games.find((g) => g.gameIndex === state.activeGameIndex)!;
   const locked = isGameLocked(state, active.gameIndex);
@@ -56,9 +59,14 @@ export function SeriesTree({
     sourceState: SeriesState;
     message: string;
   } | null>(null);
+  const [activeList, setActiveList] = useState<ChampionListKey>("plannedPicks");
+  const [search, setSearch] = useState("");
+  const [availableOnly, setAvailableOnly] = useState(false);
+  const [roleFilter, setRoleFilter] = useState<(typeof ROLE_ORDER)[number] | "all">("all");
 
   function setActive(gameIndex: SeriesState["activeGameIndex"]) {
     setLockError(null);
+    setSearch("");
     onChange({ ...state, activeGameIndex: gameIndex });
   }
 
@@ -70,6 +78,7 @@ export function SeriesTree({
   function lockAndAdvance() {
     try {
       setLockError(null);
+      setSearch("");
       onChange(lockGame(state, active.gameIndex));
     } catch (err) {
       setLockError({
@@ -160,53 +169,109 @@ export function SeriesTree({
         id="active-game-plan"
         role="tabpanel"
         aria-labelledby={`game-tab-${active.gameIndex}`}
-        className="grid gap-3 md:grid-cols-3"
+        className="space-y-3"
       >
-        <ChampionPicker
-          key={`${active.gameIndex}-priorityBans`}
-          title={`Game ${active.gameIndex} priority bans`}
-          meaning="Bans spend nothing; spent champions can’t be banned."
-          listKey="priorityBans"
-          max={MAX_PRIORITY_BANS}
-          gameIndex={active.gameIndex}
-          state={state}
-          selected={active.priorityBans}
-          spent={spentBefore}
-          blockedBy={[...active.plannedPicks, ...active.opponentPicks]}
-          readOnly={locked}
-          tone="neutral"
-          onToggle={(id) => toggleList("priorityBans", id)}
-        />
-        <ChampionPicker
-          key={`${active.gameIndex}-plannedPicks`}
-          title={`Game ${active.gameIndex} C9 picks`}
-          meaning="Spent for both teams after lock."
-          listKey="plannedPicks"
-          max={PICKS_PER_TEAM}
-          gameIndex={active.gameIndex}
-          state={state}
-          selected={active.plannedPicks}
-          spent={spentBefore}
-          blockedBy={[...active.opponentPicks, ...active.priorityBans]}
-          readOnly={locked}
-          tone="c9"
-          onToggle={(id) => toggleList("plannedPicks", id)}
-        />
-        <ChampionPicker
-          key={`${active.gameIndex}-opponentPicks`}
-          title={`Game ${active.gameIndex} opponent picks`}
-          meaning="Expected picks; also spent after lock."
-          listKey="opponentPicks"
-          max={PICKS_PER_TEAM}
-          gameIndex={active.gameIndex}
-          state={state}
-          selected={active.opponentPicks}
-          spent={spentBefore}
-          blockedBy={[...active.plannedPicks, ...active.priorityBans]}
-          readOnly={locked}
-          tone="opponent"
-          onToggle={(id) => toggleList("opponentPicks", id)}
-        />
+        <div className="grid gap-2 md:grid-cols-3">
+          <ChampionPicker
+            title={`Game ${active.gameIndex} priority bans`}
+            meaning="Bans spend nothing."
+            max={MAX_PRIORITY_BANS}
+            selected={active.priorityBans}
+            spent={spentBefore}
+            blockedBy={[...active.plannedPicks, ...active.opponentPicks]}
+            readOnly={locked}
+            tone="neutral"
+            active={activeList === "priorityBans"}
+            search={search}
+            onSearch={setSearch}
+            onActivate={() => setActiveList("priorityBans")}
+            onToggle={(id) => toggleList("priorityBans", id)}
+          />
+          <ChampionPicker
+            title={`Game ${active.gameIndex} C9 picks`}
+            meaning="Spent for both teams after lock."
+            max={PICKS_PER_TEAM}
+            selected={active.plannedPicks}
+            spent={spentBefore}
+            blockedBy={[...active.opponentPicks, ...active.priorityBans]}
+            readOnly={locked}
+            tone="c9"
+            active={activeList === "plannedPicks"}
+            search={search}
+            onSearch={setSearch}
+            onActivate={() => setActiveList("plannedPicks")}
+            onToggle={(id) => toggleList("plannedPicks", id)}
+          />
+          <ChampionPicker
+            title={`Game ${active.gameIndex} opponent picks`}
+            meaning="Expected picks; also spent after lock."
+            max={PICKS_PER_TEAM}
+            selected={active.opponentPicks}
+            spent={spentBefore}
+            blockedBy={[...active.plannedPicks, ...active.priorityBans]}
+            readOnly={locked}
+            tone="opponent"
+            active={activeList === "opponentPicks"}
+            search={search}
+            onSearch={setSearch}
+            onActivate={() => setActiveList("opponentPicks")}
+            onToggle={(id) => toggleList("opponentPicks", id)}
+          />
+        </div>
+        <div className="rounded-md border border-line bg-surface-raised p-3">
+          <div className="mb-2 flex flex-wrap items-end gap-2">
+            <p className="mr-auto text-sm font-semibold text-ink">
+              Champion browser · {activeList === "plannedPicks" ? "C9 picks" : activeList === "opponentPicks" ? "opponent picks" : "priority bans"}
+            </p>
+            {onCompareDecision ? (
+              <button
+                type="button"
+                onClick={onCompareDecision}
+                className="touch-target rounded-sm border border-cyan/60 px-2 py-1 text-xs font-semibold text-ink"
+              >
+                Compare decision
+              </button>
+            ) : null}
+            <label className="flex items-center gap-1 text-xs text-muted">
+              <input type="checkbox" checked={availableOnly} onChange={(event) => setAvailableOnly(event.target.checked)} />
+              Available only
+            </label>
+            <label className="text-xs text-muted">
+              Role
+              <select
+                className="ml-1 rounded-sm border border-line-strong bg-surface px-2 py-1 text-sm text-ink"
+                value={roleFilter}
+                onChange={(event) => setRoleFilter(event.target.value as typeof roleFilter)}
+                aria-label="Filter champions by role"
+              >
+                <option value="all">All roles</option>
+                {ROLE_ORDER.map((role) => <option key={role} value={role}>{ROLE_LABEL[role]}</option>)}
+              </select>
+            </label>
+          </div>
+          <div
+            className="max-h-56 space-y-3 overflow-y-auto rounded-sm border border-line bg-surface-sunken p-2.5 [scrollbar-width:thin]"
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || locked) return;
+              const first = event.currentTarget.querySelector<HTMLButtonElement>("button:not(:disabled)");
+              if (!first) return;
+              event.preventDefault();
+              first.click();
+            }}
+          >
+            <ChampionPickerOptions
+              search={search}
+              state={state}
+              gameIndex={active.gameIndex}
+              listKey={activeList}
+              selected={active[activeList]}
+              readOnly={locked}
+              availableOnly={availableOnly}
+              roleFilter={roleFilter}
+              onToggle={(id) => toggleList(activeList, id)}
+            />
+          </div>
+        </div>
       </div>
 
       <label className="block space-y-1" htmlFor="win-condition">
@@ -423,6 +488,8 @@ export function ChampionPickerOptions({
   listKey,
   selected,
   readOnly = false,
+  availableOnly = false,
+  roleFilter = "all",
   onToggle,
 }: {
   search: string;
@@ -431,12 +498,15 @@ export function ChampionPickerOptions({
   listKey: ChampionListKey;
   selected: string[];
   readOnly?: boolean;
+  availableOnly?: boolean;
+  roleFilter?: (typeof ROLE_ORDER)[number] | "all";
   onToggle: (id: string) => void;
 }) {
   const normalizedSearch = search.trim().toLowerCase();
   const curated = CHAMPIONS.filter(
     (champion) =>
-      !normalizedSearch || champion.name.toLowerCase().includes(normalizedSearch),
+      (!normalizedSearch || champion.name.toLowerCase().includes(normalizedSearch)) &&
+      (roleFilter === "all" || champion.roles.includes(roleFilter)),
   );
   const extra = normalizedSearch
     ? registeredOnlyChampionIds()
@@ -451,6 +521,7 @@ export function ChampionPickerOptions({
     const unavailable =
       restriction.kind !== "available" && restriction.kind !== "selected";
     const disabled = readOnly || unavailable;
+    if (availableOnly && unavailable && !isOn) return null;
     const reason = readOnly
       ? "game locked"
       : restriction.kind === "spent"
@@ -479,7 +550,7 @@ export function ChampionPickerOptions({
         aria-pressed={isOn}
         aria-label={`${name}, ${reason}`}
         onClick={() => onToggle(id)}
-        className={`champ-chip rounded-sm border px-2.5 py-1 text-xs font-medium transition-colors ${
+        className={`champ-chip inline-flex items-center gap-1.5 rounded-sm border px-2 py-1 text-xs font-medium transition-colors ${
           unavailable
             ? "cursor-not-allowed border-transparent bg-surface-sunken text-faint line-through"
             : isOn
@@ -489,6 +560,7 @@ export function ChampionPickerOptions({
                 : "border-line bg-surface text-ink hover:border-cyan/60 hover:bg-cyan/10 active:bg-cyan/20"
         }`}
       >
+        <ChampionMark championId={id} role={CHAMPIONS.find((champion) => champion.id === id)?.roles[0]} size="sm" />
         {name}
       </button>
     );
@@ -581,6 +653,7 @@ export function SelectedChampions({
                 }`}
               >
                 <span className="font-medium text-ink">{name}</span>
+                <ChampionMark championId={id} size="sm" />
                 <span className={problem ? "text-xs font-semibold text-danger" : "sr-only"}>
                   {status}
                 </span>
@@ -598,13 +671,16 @@ export function SelectedChampions({
           })}
         </ul>
         {Array.from({ length: emptySlots }, (_, index) => (
-          <span
+          <button
             key={`empty-${index}`}
-            aria-hidden="true"
-            className="flex h-8 w-9 items-center justify-center rounded-sm border border-dashed border-line text-[0.68rem] text-faint"
+            type="button"
+            disabled={readOnly}
+            aria-label={`Empty slot ${selected.length + index + 1} in ${title}`}
+            onClick={() => onRemove("")}
+            className="flex h-8 w-9 items-center justify-center rounded-sm border border-dashed border-line text-[0.68rem] text-faint disabled:opacity-40"
           >
             {selected.length + index + 1}
-          </span>
+          </button>
         ))}
       </div>
     </div>
@@ -628,38 +704,42 @@ const TONE_TEXT: Record<PickerTone, string> = {
 function ChampionPicker({
   title,
   meaning,
-  listKey,
   max,
-  gameIndex,
-  state,
   selected,
   spent,
   blockedBy,
   readOnly = false,
   tone = "neutral",
+  active = false,
+  search,
+  onSearch,
+  onActivate,
   onToggle,
 }: {
   title: string;
   meaning: string;
   tone?: PickerTone;
-  listKey: ChampionListKey;
   max: number;
-  gameIndex: SeriesState["activeGameIndex"];
-  state: SeriesState;
   selected: string[];
   spent: string[];
   blockedBy: string[];
   readOnly?: boolean;
+  active?: boolean;
+  search: string;
+  onSearch: (value: string) => void;
+  onActivate: () => void;
   onToggle: (id: string) => void;
 }) {
-  // Search is local UI state; the parent keys each picker by game so it resets
-  // whenever the game (or series) changes, without touching selections.
-  const [search, setSearch] = useState("");
-
   return (
-    <div role="group" aria-label={title} className={`min-w-0 rounded-md border border-line border-t-2 bg-surface-raised p-3 ${TONE_BORDER[tone]}`}>
-      <h3 className={`text-sm font-semibold ${TONE_TEXT[tone]}`}>{title}</h3>
-      <p className="mb-2 text-xs text-faint">{meaning}</p>
+    <div
+      role="group"
+      aria-label={title}
+      className={`min-w-0 rounded-md border border-line border-t-2 bg-surface-raised p-2 ${TONE_BORDER[tone]} ${active ? "ring-1 ring-cyan" : ""}`}
+    >
+      <button type="button" className="mb-1 w-full text-left" onClick={onActivate} aria-pressed={active}>
+        <h3 className={`text-sm font-semibold ${TONE_TEXT[tone]}`}>{title}</h3>
+        <p className="text-xs text-faint">{meaning}</p>
+      </button>
       <SelectedChampions
         title={title}
         max={max}
@@ -668,39 +748,31 @@ function ChampionPicker({
         blockedBy={blockedBy}
         readOnly={readOnly}
         tone={tone}
-        onRemove={onToggle}
+        onRemove={(id) => {
+          onActivate();
+          if (id) onToggle(id);
+        }}
       />
       {!readOnly && selected.length >= max ? (
-        <p className="mb-2 text-sm text-muted" role="status" aria-live="polite">
-          All {selected.length}/{max} {listKey === "priorityBans" ? "priority bans" : "picks"} are
-          selected. Remove one to add another.
+        <p className="text-xs text-muted" role="status">
+          All {selected.length}/{max} selected. Remove one to add another.
         </p>
       ) : null}
-      <label className="mb-2 block space-y-1 text-xs font-semibold text-muted">
-        <span className="sr-only">Search champions</span>
+      <label className="mt-1 block">
+        <span className="sr-only">Search {title}</span>
         <input
           type="search"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Type a champion name"
-          className="w-full rounded-sm border border-line-strong bg-surface px-3 py-2 text-sm font-normal text-ink placeholder:text-faint"
+          value={active ? search : ""}
+          onFocus={onActivate}
+          onChange={(event) => {
+            onActivate();
+            onSearch(event.target.value);
+          }}
+          placeholder="Search"
+          className="w-full rounded-sm border border-line-strong bg-surface px-2 py-1.5 text-sm text-ink"
           aria-label={`Search ${title}`}
         />
-        <span className="block font-normal text-faint">
-          Role groups show curated champions; search also finds match-data champions.
-        </span>
       </label>
-      <div className="max-h-72 space-y-3 overflow-y-auto rounded-sm border border-line bg-surface-sunken p-2.5 [scrollbar-width:thin]">
-        <ChampionPickerOptions
-          search={search}
-          state={state}
-          gameIndex={gameIndex}
-          listKey={listKey}
-          selected={selected}
-          readOnly={readOnly}
-          onToggle={onToggle}
-        />
-      </div>
     </div>
   );
 }

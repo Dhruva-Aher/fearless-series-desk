@@ -22,15 +22,15 @@ export async function GET(req: NextRequest) {
       { status: 404 },
     );
   }
-  if (process.env.NODE_ENV === "development") {
-    const localPlayerData = await loadLocalGridPlayerData();
-    if (localPlayerData) {
-      payload.playerIntelligence = buildPlayerIntelligence(
-        localPlayerData.playerGames,
-        localPlayerData.totalGames,
-        opponentId,
-      );
-    }
+  // Authorized local files only. A production host without that folder never
+  // receives player rows, and the rows are not written into the public snapshot.
+  const localPlayerData = await loadLocalGridPlayerData();
+  if (localPlayerData) {
+    payload.playerIntelligence = buildPlayerIntelligence(
+      localPlayerData.playerGames,
+      localPlayerData.totalGames,
+      opponentId,
+    );
   }
   return NextResponse.json(payload);
 }
