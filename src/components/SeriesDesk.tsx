@@ -9,7 +9,7 @@ import {
   createBo5TradeoffPlan,
   createFlyQuestDemoPlan,
 } from "@/lib/data/demo-plan";
-import { compareTradeoffFromState } from "@/lib/data/tradeoff-comparison";
+import { compareTradeoffFromState, formatGame5Outlook } from "@/lib/data/tradeoff-comparison";
 import { comparePatchesDescending } from "@/lib/data/patches";
 import { registerChampionNames } from "@/lib/data/champions";
 import { emptyScoutSummary, type ScoutSnapshotApiPayload } from "@/lib/data/scout-snapshot";
@@ -353,7 +353,7 @@ export function SeriesDesk() {
             <p className="eyebrow text-cyan-ink">Game 5 exercise · hypothetical pools</p>
             <p className="text-sm text-ink">
               {demoComparison?.mode === "locked"
-                ? `Game 1 is locked${demoComparison.game1JunglerId ? ` with ${championName(demoComparison.game1JunglerId)}` : ""}. Game 5 jungle options under the current series: ${demoComparison.jungleOptions.map(championName).join(", ") || "none"}. ${demoComparison.feasible ? `${demoComparison.uniqueAssignments} distinct five-role assignment${demoComparison.uniqueAssignments === 1 ? "" : "s"} remain.` : "The remaining pools cannot cover five roles."}`
+                ? `Game 1 is locked${demoComparison.game1JunglerId ? ` with ${championName(demoComparison.game1JunglerId)}` : ""}. ${formatGame5Outlook(demoComparison)}`
                 : demoComparison?.mode === "open"
                   ? `${demoComparison.fromCurrentPlan ? "Calculated from the current series plan. " : ""}${state.games[0].plannedPicks.includes(BO5_TRADEOFF_ALTERNATE_ID) ? "Kindred is on the Game 1 board. " : ""}Keep ${championName(BO5_TRADEOFF_CHAMPION_ID)}: Game 1 roles ${demoComparison.keep.c9Composition.status}; Game 5 jungle ${demoComparison.keep.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}. Use ${championName(BO5_TRADEOFF_ALTERNATE_ID)}: Game 1 roles ${demoComparison.alternative.c9Composition.status}; Game 5 jungle ${demoComparison.alternative.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}.`
                   : "Load the exercise to compare the two Game 1 junglers."}

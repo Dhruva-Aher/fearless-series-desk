@@ -22,14 +22,20 @@ export interface TerminalResilience {
   explanations: string[];
 }
 
-function countAssignments(pools: RolePools, available: readonly string[]): number {
+function countAssignments(
+  pools: RolePools,
+  available: readonly string[],
+  required: readonly string[] = [],
+): number {
   // Count perfect role assignments without reusing a champion. Every live
   // champion stays in the search; dropping a suffix would under-count later roles.
+  // Required champions are already on the board, so a completion must use each one.
   const champions = new Set(available);
+  const mustUse = Array.from(new Set(required));
   let count = 0;
   function search(roleIndex: number, used: Set<string>): void {
     if (roleIndex === COMPETITIVE_ROLES.length) {
-      count += 1;
+      if (mustUse.every((championId) => used.has(championId))) count += 1;
       return;
     }
     const role = COMPETITIVE_ROLES[roleIndex];
@@ -42,6 +48,56 @@ function countAssignments(pools: RolePools, available: readonly string[]): numbe
   }
   search(0, new Set());
   return count;
+}
+
+export interface AssignedResilience {
+  feasible: boolean;
+  uniqueAssignments: number;
+  assignedChampionIds: string[];
+  assignedJungleId: string | null;
+  openRoleCount: number;
+  backupJungleOptions: string[];
+}
+
+/**
+ * Score the draft currently on the board. C9's selections stay assigned to this
+ * composition. Only spent, banned, reserved, and opponent-selected champions
+ * are unavailable. Unselected legal champions can still fill open roles, and
+ * unused junglers are reported separately as backups.
+ */
+export function analyzeAssignedResilience(input: {
+  pools: RolePools;
+  assignedChampionIds: readonly string[];
+  unavailableChampionIds: readonly string[];
+  reservedChampionIds?: readonly string[];
+  bannedChampionIds?: readonly string[];
+}): AssignedResilience {
+  const assignedChampionIds = Array.from(new Set(input.assignedChampionIds.filter(Boolean)));
+  const blocked = new Set([
+    ...input.unavailableChampionIds,
+    ...(input.reservedChampionIds ?? []),
+    ...(input.bannedChampionIds ?? []),
+  ]);
+  const assignedBlocked = assignedChampionIds.some((championId) => blocked.has(championId));
+  const available = Array.from(
+    new Set(COMPETITIVE_ROLES.flatMap((role) => input.pools[role] ?? [])),
+  ).filter((championId) => championId && !blocked.has(championId) && !assignedChampionIds.includes(championId));
+  const live = assignedBlocked ? [] : [...assignedChampionIds, ...available];
+  const assignedRoles = assignRoles(assignedChampionIds, input.pools);
+  const uniqueAssignments = assignedBlocked ? 0 : countAssignments(input.pools, live, assignedChampionIds);
+  const backupJungleOptions = (input.pools.jungle ?? [])
+    .filter((championId) => championId && !blocked.has(championId) && !assignedChampionIds.includes(championId))
+    .filter((championId, index, all) => all.indexOf(championId) === index)
+    .sort((a, b) => a.localeCompare(b));
+
+  return {
+    feasible: uniqueAssignments > 0,
+    uniqueAssignments,
+    assignedChampionIds,
+    assignedJungleId: assignedRoles.find((row) => row.role === "jungle")?.championId ?? null,
+    openRoleCount: Math.max(0, COMPETITIVE_ROLES.length - assignedRoles.length),
+    backupJungleOptions,
+  };
 }
 
 export function analyzeTerminalResilience(input: {

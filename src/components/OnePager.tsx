@@ -10,12 +10,11 @@ import type { WinImpact } from "@/lib/insights/winImpact";
 import type { SeriesState, TendencyPack, TendencyStat } from "@/lib/types";
 import { pct } from "@/lib/format";
 import { maxGames, spendChampions } from "@/lib/fearless/engine";
-import { isGameLocked } from "@/lib/fearless/locks";
 import type { PlayerIntelligence } from "@/lib/insights/players";
 import { analyzeRoleFeasibility, COMPETITIVE_ROLES } from "@/lib/scenario/feasibility";
 import { illustrativeC9RolePools, observedRolePoolsFromProfiles } from "@/lib/scenario/simulate";
 import { bo5TradeoffRolePools } from "@/lib/data/demo-plan";
-import { analyzeTerminalResilience } from "@/lib/draft/resilience";
+import { analyzeGame5Outlook, formatGame5Outlook } from "@/lib/data/tradeoff-comparison";
 
 function statLine(rows: TendencyStat[]): string {
   if (rows.length === 0) return "nothing repeated yet";
@@ -68,21 +67,7 @@ export function OnePager({
       ...(activeGame?.opponentPicks ?? []),
     ]),
   });
-  const currentPicks = activeGame && !isGameLocked(state, activeGame.gameIndex)
-    ? [...activeGame.plannedPicks, ...activeGame.opponentPicks]
-    : [];
-  const terminal = exercise
-    ? analyzeTerminalResilience({
-        gameIndex: 5,
-        pools: exercise.c9,
-        unavailableChampionIds: spendChampions(state.spentChampions, currentPicks),
-        reservedChampionIds: state.games
-          .filter((game) => game.gameIndex > state.activeGameIndex && game.gameIndex <= 5)
-          .flatMap((game) => [...game.plannedPicks, ...game.opponentPicks]),
-        bannedChampionIds: state.games.find((game) => game.gameIndex === 5)?.priorityBans ?? [],
-        opponentChampionIds: Object.values(exercise.opponent).flat(),
-      })
-    : null;
+  const game5Outlook = exercise ? analyzeGame5Outlook(state) : null;
   const shortRoles = COMPETITIVE_ROLES.filter((role) => futurePool.perRole[role].shortage > 0);
   const tightestRoles = [...COMPETITIVE_ROLES]
     .sort((a, b) => futurePool.perRole[a].liveOptions.length - futurePool.perRole[b].liveOptions.length)
@@ -329,11 +314,8 @@ export function OnePager({
         <p className="mt-1 text-sm text-muted">
           Active Game {state.activeGameIndex} notes: {activeGame?.notes || "none"}. Win condition: {activeGame?.winCondition || "none"}.
         </p>
-        {terminal ? (
-          <p className="mt-1 text-sm">
-            Game 5 jungle under the current reservations: {terminal.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}.
-            {" "}{terminal.feasible ? `${terminal.uniqueAssignments} distinct five-role assignments remain.` : "The remaining exercise pools cannot cover five roles."}
-          </p>
+        {game5Outlook ? (
+          <p className="mt-1 text-sm">{formatGame5Outlook(game5Outlook)}</p>
         ) : null}
       </div>
 

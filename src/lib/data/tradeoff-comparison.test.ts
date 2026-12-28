@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { toggleGameChampion } from "@/lib/fearless/engine";
 import { lockGame } from "@/lib/fearless/locks";
+import { formatGame5Outlook } from "./tradeoff-comparison";
 import {
   BO5_TRADEOFF_ALTERNATE_ID,
   BO5_TRADEOFF_CHAMPION_ID,
@@ -64,5 +65,56 @@ describe("Game 5 tradeoff comparison", () => {
       expect(afterBan.uniqueAssignments).toBe(0);
       expect(afterBan.feasible).toBe(false);
     }
+  });
+
+  it("keeps C9 Game 5 picks assigned while counting remaining completions and backup junglers", () => {
+    const pools = bo5TradeoffRolePools();
+    const context = { c9Pools: pools.c9, opponentPools: pools.opponent };
+    let state: SeriesState = createBo5TradeoffPlan();
+    for (const gameIndex of [1, 2, 3, 4] as const) state = lockGame(state, gameIndex, context);
+
+    state = toggleGameChampion(state, 5, "plannedPicks", "graves");
+    const afterGraves = compareTradeoffFromState(state);
+    expect(afterGraves.mode).toBe("locked");
+    if (afterGraves.mode !== "locked") return;
+    expect(afterGraves.assignedJungleId).toBe("graves");
+    expect(afterGraves.jungleOptions).toEqual(["kindred"]);
+    expect(afterGraves.openRoleCount).toBe(4);
+    expect(afterGraves.uniqueAssignments).toBe(2);
+    expect(afterGraves.feasible).toBe(true);
+
+    for (const championId of ["renekton", "leblanc", "aphelios", "lulu"]) {
+      state = toggleGameChampion(state, 5, "plannedPicks", championId);
+    }
+    const complete = compareTradeoffFromState(state);
+    expect(complete.mode).toBe("locked");
+    if (complete.mode !== "locked") return;
+    expect(complete.assignedJungleId).toBe("graves");
+    expect(complete.jungleOptions).toEqual(["kindred"]);
+    expect(complete.openRoleCount).toBe(0);
+    expect(complete.uniqueAssignments).toBe(1);
+    expect(complete.feasible).toBe(true);
+    expect(formatGame5Outlook(complete)).toBe(
+      "Game 5 jungle is Graves. Current composition covers five roles. Backup jungler: Kindred.",
+    );
+
+    for (const championId of ["irelia", "kindred", "ryze", "caitlyn", "thresh"]) {
+      state = toggleGameChampion(state, 5, "opponentPicks", championId);
+    }
+    const contested = compareTradeoffFromState(state);
+    expect(contested.mode).toBe("locked");
+    if (contested.mode !== "locked") return;
+    expect(contested.feasible).toBe(true);
+    expect(contested.uniqueAssignments).toBe(1);
+    expect(contested.jungleOptions).toEqual([]);
+    const locked = lockGame(state, 5, context);
+    expect(locked.lockedGames).toContain(5);
+    const afterLock = compareTradeoffFromState(locked);
+    expect(afterLock.mode).toBe("locked");
+    if (afterLock.mode !== "locked") return;
+    expect(afterLock.assignedJungleId).toBe("graves");
+    expect(afterLock.feasible).toBe(true);
+    expect(afterLock.openRoleCount).toBe(0);
+    expect(formatGame5Outlook(afterLock)).toContain("Current composition covers five roles.");
   });
 });

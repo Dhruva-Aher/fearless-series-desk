@@ -1,5 +1,6 @@
-import { isGameLocked } from "@/lib/fearless/locks";
-import { analyzeTerminalResilience } from "@/lib/draft/resilience";
+import { championName } from "@/lib/data/champions";
+import { analyzeAssignedResilience, analyzeTerminalResilience } from "@/lib/draft/resilience";
+import { isGameLocked, spentForGame } from "@/lib/fearless/locks";
 import { simulateChampionScenario, type ScenarioResult } from "@/lib/scenario/simulate";
 import type { SeriesState } from "@/lib/types";
 import {
@@ -22,9 +23,22 @@ export interface LockedTradeoffComparison {
   jungleOptions: string[];
   uniqueAssignments: number;
   feasible: boolean;
+  assignedChampionIds: string[];
+  assignedJungleId: string | null;
+  openRoleCount: number;
 }
 
 export type TradeoffComparison = OpenTradeoffComparison | LockedTradeoffComparison;
+
+export interface Game5Outlook {
+  game1JunglerId: string | null;
+  jungleOptions: string[];
+  uniqueAssignments: number;
+  feasible: boolean;
+  assignedChampionIds: string[];
+  assignedJungleId: string | null;
+  openRoleCount: number;
+}
 
 function planSignature(state: SeriesState): string {
   return state.games
@@ -60,37 +74,117 @@ function scenarioFor(state: SeriesState, championId: string): ScenarioResult {
   });
 }
 
-/** Compare the two Game 1 junglers against the series the coach is actually editing. */
-export function compareTradeoffFromState(state: SeriesState): TradeoffComparison {
+function game1JunglerId(state: SeriesState): string | null {
   const pools = bo5TradeoffRolePools();
-  if (isGameLocked(state, 1)) {
-    const activeGame = state.games.find((game) => game.gameIndex === state.activeGameIndex);
-    // Picks in the game being drafted are not spent yet, but they are already
-    // unavailable to the other side and cannot be counted as remaining options.
-    const currentPicks = activeGame && !isGameLocked(state, activeGame.gameIndex)
-      ? [...activeGame.plannedPicks, ...activeGame.opponentPicks]
+  return state.games[0]?.plannedPicks.find((championId) => pools.c9.jungle.includes(championId)) ?? null;
+}
+
+/**
+ * Game 5 outlook for the series being edited.
+ * C9 picks on an unlocked Game 5 board stay assigned to the current composition.
+ * Opponent picks, bans, earlier spent champions, and picks from an earlier
+ * unlocked game are unavailable. Later reserved picks stay reserved.
+ */
+export function analyzeGame5Outlook(state: SeriesState): Game5Outlook {
+  const pools = bo5TradeoffRolePools();
+  const activeGame = state.games.find((game) => game.gameIndex === state.activeGameIndex);
+  const game5 = state.games.find((game) => game.gameIndex === 5);
+  const game5Locked = isGameLocked(state, 5);
+  const draftingGame5 = state.activeGameIndex === 5 && Boolean(game5) && !game5Locked;
+  const scoringGame5Board = Boolean(game5) && (draftingGame5 || game5Locked);
+  const assignedChampionIds = scoringGame5Board ? [...(game5?.plannedPicks ?? [])] : [];
+  const currentUnavailable = game5Locked
+    ? [...spentForGame(state, 5), ...(game5?.opponentPicks ?? [])]
+    : activeGame && !isGameLocked(state, activeGame.gameIndex)
+      ? draftingGame5
+        ? [...activeGame.opponentPicks]
+        : [...activeGame.plannedPicks, ...activeGame.opponentPicks]
       : [];
-    const reserved = state.games
+  const reserved = scoringGame5Board
+    ? []
+    : state.games
       .filter((game) => game.gameIndex > state.activeGameIndex && game.gameIndex <= 5)
       .flatMap((game) => [...game.plannedPicks, ...game.opponentPicks]);
-    const terminalBans = state.games.find((game) => game.gameIndex === 5)?.priorityBans ?? [];
-    const resilience = analyzeTerminalResilience({
-      gameIndex: 5,
+  const terminalBans = game5?.priorityBans ?? [];
+  const unavailableChampionIds = game5Locked
+    ? currentUnavailable
+    : [...state.spentChampions, ...currentUnavailable];
+
+  if (scoringGame5Board) {
+    const assigned = analyzeAssignedResilience({
       pools: pools.c9,
-      unavailableChampionIds: [...state.spentChampions, ...currentPicks],
+      assignedChampionIds,
+      unavailableChampionIds,
       reservedChampionIds: reserved,
       bannedChampionIds: terminalBans,
-      opponentChampionIds: Object.values(pools.opponent).flat(),
     });
-    const jungle = resilience.roles.find((role) => role.role === "jungle");
-    const game1 = state.games[0];
+    return {
+      game1JunglerId: game1JunglerId(state),
+      jungleOptions: assigned.backupJungleOptions,
+      uniqueAssignments: assigned.uniqueAssignments,
+      feasible: assigned.feasible,
+      assignedChampionIds: assigned.assignedChampionIds,
+      assignedJungleId: assigned.assignedJungleId,
+      openRoleCount: assigned.openRoleCount,
+    };
+  }
+
+  const resilience = analyzeTerminalResilience({
+    gameIndex: 5,
+    pools: pools.c9,
+    unavailableChampionIds,
+    reservedChampionIds: reserved,
+    bannedChampionIds: terminalBans,
+    opponentChampionIds: Object.values(pools.opponent).flat(),
+  });
+  const jungle = resilience.roles.find((role) => role.role === "jungle");
+  return {
+    game1JunglerId: game1JunglerId(state),
+    jungleOptions: jungle?.options ?? [],
+    uniqueAssignments: resilience.uniqueAssignments,
+    feasible: resilience.feasible,
+    assignedChampionIds: [],
+    assignedJungleId: null,
+    openRoleCount: 5,
+  };
+}
+
+export function formatGame5Outlook(outlook: Game5Outlook): string {
+  if (outlook.assignedChampionIds.length === 0) {
+    const jungle = outlook.jungleOptions.map(championName).join(", ") || "none";
+    const tail = outlook.feasible
+      ? `${outlook.uniqueAssignments} distinct five-role assignment${outlook.uniqueAssignments === 1 ? "" : "s"} remain.`
+      : "The remaining pools cannot cover five roles.";
+    return `Game 5 jungle options under the current series: ${jungle}. ${tail}`;
+  }
+
+  const jungle = outlook.assignedJungleId
+    ? `Game 5 jungle is ${championName(outlook.assignedJungleId)}.`
+    : "Game 5 jungle is still open.";
+  let completions: string;
+  if (!outlook.feasible) {
+    completions = "The current picks cannot cover five roles.";
+  } else if (outlook.openRoleCount === 0) {
+    completions = "Current composition covers five roles.";
+  } else {
+    const roleLabel = outlook.openRoleCount === 4
+      ? "other four roles"
+      : `other ${outlook.openRoleCount} role${outlook.openRoleCount === 1 ? "" : "s"}`;
+    completions = `${outlook.uniqueAssignments} completion${outlook.uniqueAssignments === 1 ? "" : "s"} remain for the ${roleLabel}.`;
+  }
+  const backups = outlook.jungleOptions.length === 0
+    ? "No backup jungler remains."
+    : `Backup jungler${outlook.jungleOptions.length === 1 ? "" : "s"}: ${outlook.jungleOptions.map(championName).join(", ")}.`;
+  return `${jungle} ${completions} ${backups}`;
+}
+
+/** Compare the two Game 1 junglers against the series the coach is actually editing. */
+export function compareTradeoffFromState(state: SeriesState): TradeoffComparison {
+  if (isGameLocked(state, 1)) {
+    const outlook = analyzeGame5Outlook(state);
     return {
       mode: "locked",
-      game1JunglerId:
-        game1?.plannedPicks.find((championId) => pools.c9.jungle.includes(championId)) ?? null,
-      jungleOptions: jungle?.options ?? [],
-      uniqueAssignments: resilience.uniqueAssignments,
-      feasible: resilience.feasible,
+      ...outlook,
     };
   }
 
