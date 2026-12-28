@@ -1,19 +1,14 @@
-import { allChampionIds, championIdFromName, championName } from "@/lib/data/champions";
+import { allChampionIds, resolveChampionId } from "@/lib/data/champions";
 import type { CompetitiveRole } from "@/lib/types";
 import type { RolePools } from "./feasibility";
 
 export const COACH_POOL_STORAGE_KEY = "fearless-series-desk:coach-role-pools:v1";
 const STORAGE_VERSION = 1;
 
-function compactChampionName(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]/g, "");
-}
-
-function resolveKnownChampionId(value: string, knownChampionIds: readonly string[]): string {
-  const normalizedId = championIdFromName(value);
-  if (knownChampionIds.includes(normalizedId)) return normalizedId;
-  const compact = compactChampionName(value);
-  return knownChampionIds.find((id) => compactChampionName(championName(id)) === compact) ?? normalizedId;
+function resolveKnownChampionId(value: string, knownChampionIds: readonly string[]): string | null {
+  const resolved = resolveChampionId(value);
+  if (resolved && knownChampionIds.includes(resolved)) return resolved;
+  return null;
 }
 
 export interface CoachPoolParseResult {
@@ -42,7 +37,7 @@ export function parseCoachPoolText(
       .filter(Boolean);
     for (const rawId of rawIds) {
       const championId = resolveKnownChampionId(rawId, knownChampionIds);
-      if (!known.has(championId)) {
+      if (!championId || !known.has(championId)) {
         unknownNames.add(rawId);
         continue;
       }

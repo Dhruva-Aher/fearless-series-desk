@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { championName } from "@/lib/data/champions";
+import { championName, resolveChampionId } from "@/lib/data/champions";
 import { C9_POOL } from "@/lib/data/c9-pool";
+import { championAvailability } from "@/lib/fearless/availability";
+import { spentForGame } from "@/lib/fearless/locks";
 import type { PlayerIntelligence, PlayerProfile } from "@/lib/insights/players";
 import type { CompetitiveRole, SeriesState } from "@/lib/types";
 import { RoleMatrix } from "./RoleMatrix";
@@ -42,9 +44,7 @@ function roleSourceLabel(profile: PlayerProfile): string {
 }
 
 function PlayerCard({ profile, state }: { profile: PlayerProfile; state?: SeriesState }) {
-  const active = state?.games.find((game) => game.gameIndex === state.activeGameIndex);
-  const spent = new Set(state?.spentChampions ?? []);
-  const pickedNow = new Set([...(active?.plannedPicks ?? []), ...(active?.opponentPicks ?? []), ...(active?.priorityBans ?? [])]);
+  const spent = new Set(state ? spentForGame(state, state.activeGameIndex) : []);
   const rosterLabel = profile.currentRoster === true
     ? "Latest observed lineup"
     : profile.currentRoster === false
@@ -84,7 +84,7 @@ function PlayerCard({ profile, state }: { profile: PlayerProfile; state?: Series
                   <span className="font-medium text-ink">{championName(champion.championId)}</span>
                   <span className="ml-1.5 tabular-nums text-faint">
                     {champion.games}/{profile.games} · {champion.seriesCount} series · G1 {champion.game1} / later {champion.later}
-                    {spent.has(champion.championId) ? " · spent" : pickedNow.has(champion.championId) ? " · restricted this game" : " · still listed"}
+                    {state ? ` · ${championAvailability(state, champion.championId).label}` : spent.has(champion.championId) ? " · spent earlier" : " · still listed"}
                   </span>
                 </li>
               ))}
@@ -144,9 +144,8 @@ function ProductionPlayers({
     setProfiles(loadProfiles());
   }, []);
 
-  const active = state?.games.find((game) => game.gameIndex === state.activeGameIndex);
-  const spent = new Set(state?.spentChampions ?? []);
-  const pickedNow = new Set([...(active?.plannedPicks ?? []), ...(active?.opponentPicks ?? [])]);
+  const spent = new Set(state ? spentForGame(state, state.activeGameIndex) : []);
+  const statusOf = (championId: string) => (state ? championAvailability(state, championId) : null);
 
   function save(next: CoachProfile[]) {
     setProfiles(next);
@@ -171,10 +170,11 @@ function ProductionPlayers({
               <span className="font-semibold text-ink">{ROLE_LABEL[entry.role]}</span>
               <span className="mt-1 flex flex-wrap gap-1">
                 {Object.keys(entry.champions).map((id) => {
-                  const status = spent.has(id) ? "spent" : pickedNow.has(id) ? "in this game" : "open";
+                  const availability = statusOf(id);
+                  const open = availability?.availableNow ?? !spent.has(id);
                   return (
-                    <span key={id} className={`rounded-sm border px-1.5 py-0.5 ${status === "open" ? "border-line text-ink" : "border-line text-faint line-through"}`}>
-                      {championName(id)} · {status}
+                    <span key={id} className={`rounded-sm border px-1.5 py-0.5 ${open ? "border-line text-ink" : "border-line text-faint line-through"}`}>
+                      {championName(id)} · {availability?.label ?? (spent.has(id) ? "Spent earlier" : "Available now")}
                     </span>
                   );
                 })}
@@ -190,22 +190,25 @@ function ProductionPlayers({
           <thead>
             <tr>
               <th className="px-2 py-1 text-left text-faint">Role</th>
-              <th className="px-2 py-1 text-left text-faint">Open</th>
-              <th className="px-2 py-1 text-left text-faint">In this game</th>
+              <th className="px-2 py-1 text-left text-faint">Available now</th>
+              <th className="px-2 py-1 text-left text-faint">Unavailable this game</th>
               <th className="px-2 py-1 text-left text-faint">Spent earlier</th>
             </tr>
           </thead>
           <tbody>
             {C9_POOL.map((entry) => {
               const ids = Object.keys(entry.champions);
-              const open = ids.filter((id) => !spent.has(id) && !pickedNow.has(id));
-              const current = ids.filter((id) => pickedNow.has(id));
-              const gone = ids.filter((id) => spent.has(id));
+              const open = ids.filter((id) => statusOf(id)?.availableNow ?? !spent.has(id));
+              const current = ids.filter((id) => {
+                const status = statusOf(id)?.status;
+                return status === "banned-this-game" || status === "selected-by-c9" || status === "selected-by-opponent";
+              });
+              const gone = ids.filter((id) => statusOf(id)?.status === "spent-earlier" || (!state && spent.has(id)));
               return (
                 <tr key={entry.role} className="border-t border-line">
                   <th className="px-2 py-1 text-left font-semibold text-ink">{ROLE_LABEL[entry.role]}</th>
                   <td className="px-2 py-1 text-ink">{open.map(championName).join(", ") || "None tagged"}</td>
-                  <td className="px-2 py-1 text-muted">{current.map(championName).join(", ") || "—"}</td>
+                  <td className="px-2 py-1 text-muted">{current.map((id) => `${championName(id)} (${statusOf(id)?.label ?? "Unavailable this game"})`).join(", ") || "—"}</td>
                   <td className="px-2 py-1 text-faint">{gone.map(championName).join(", ") || "—"}</td>
                 </tr>
               );
@@ -238,15 +241,15 @@ function ProductionPlayers({
         {profiles.length === 0 ? <p className="mt-2 text-xs text-muted">No coach profiles yet.</p> : (
           <ul className="mt-2 space-y-2">
             {profiles.map((profile) => {
-              const ids = profile.champions.split(",").map((name) => name.trim()).filter(Boolean);
-              const open = ids.filter((name) => {
-                const id = name.toLowerCase().replace(/[^a-z0-9]/g, "");
-                return !spent.has(id) && !pickedNow.has(id);
-              });
+              const names = profile.champions.split(",").map((name) => name.trim()).filter(Boolean);
+              const resolved = names.map((name) => ({ name, id: resolveChampionId(name) }));
+              const unknown = resolved.filter((entry) => !entry.id).map((entry) => entry.name);
+              const open = resolved.filter((entry) => entry.id && (statusOf(entry.id)?.availableNow ?? false)).map((entry) => entry.name);
               return (
                 <li key={profile.id} className="border-t border-line pt-2 text-xs">
                   <p className="font-semibold text-ink">{profile.label} · {ROLE_LABEL[profile.role]} · coach-configured</p>
-                  <p className="text-muted">Listed: {ids.join(", ") || "none"}. Still open in this series: {open.join(", ") || "none of the listed champions"}.</p>
+                  <p className="text-muted">Listed: {names.join(", ") || "none"}. Available now: {open.join(", ") || "none of the listed champions"}.</p>
+                  {unknown.length > 0 ? <p className="text-warn">Unknown champion {unknown.join(", ")}. These entries are not treated as available.</p> : null}
                   <button type="button" className="mt-1 text-cyan-ink" onClick={() => save(profiles.filter((item) => item.id !== profile.id))}>Remove {profile.label}</button>
                 </li>
               );

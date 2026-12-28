@@ -2,7 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { OPPONENTS } from "@/lib/data/opponents";
-import { createBo5TradeoffPlan, createFlyQuestDemoPlan } from "@/lib/data/demo-plan";
+import {
+  BO5_TRADEOFF_ALTERNATE_ID,
+  BO5_TRADEOFF_CHAMPION_ID,
+  bo5TradeoffRolePools,
+  createBo5TradeoffPlan,
+  createFlyQuestDemoPlan,
+} from "@/lib/data/demo-plan";
 import { comparePatchesDescending } from "@/lib/data/patches";
 import { registerChampionNames } from "@/lib/data/champions";
 import { emptyScoutSummary, type ScoutSnapshotApiPayload } from "@/lib/data/scout-snapshot";
@@ -381,8 +387,10 @@ export function SeriesDesk() {
               opponentObservedPickIds={opponentObservedPickIds}
               opponentName={opponentName}
               reserveFutureByDefault={tradeoffDemo}
-              demoChampionId={tradeoffDemo ? "ksante" : undefined}
-              demoReplacementId={tradeoffDemo ? "ksante" : undefined}
+              demoChampionId={tradeoffDemo ? BO5_TRADEOFF_CHAMPION_ID : undefined}
+              demoReplacementId={tradeoffDemo ? BO5_TRADEOFF_CHAMPION_ID : undefined}
+              demoAlternateId={tradeoffDemo ? BO5_TRADEOFF_ALTERNATE_ID : undefined}
+              demoRolePools={tradeoffDemo ? bo5TradeoffRolePools() : undefined}
               forceIllustrativePools={tradeoffDemo}
             />
           </div>

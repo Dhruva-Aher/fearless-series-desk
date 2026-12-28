@@ -99,6 +99,16 @@ export function championIdFromName(name: string): string {
   return byName.get(key) ?? key;
 }
 
+/** Resolve a typed name or id. Unknown entries return null instead of a guessed id. */
+export function resolveChampionId(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (byId.has(trimmed) || displayNames.has(trimmed)) return trimmed;
+  const resolved = championIdFromName(trimmed);
+  if (byId.has(resolved) || displayNames.has(resolved)) return resolved;
+  return null;
+}
+
 /**
  * Champion ids known only because they were registered from real GRID data
  * (not part of the curated demo roster, so they have no role tag).

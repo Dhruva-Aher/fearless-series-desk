@@ -407,12 +407,19 @@ export function simulateChampionScenario(input: ScenarioInput): ScenarioResult {
               ],
         )
       : [];
+  const futureBans = (scenarioState: SeriesState) =>
+    scenarioState.games.flatMap((game) =>
+      futureGameIndexes.includes(game.gameIndex)
+        ? game.priorityBans.map((championId) => ({ gameIndex: game.gameIndex, championId }))
+        : [],
+    );
   const baselineJoint = analyzeJointFeasibility({
     c9Pools: c9RolePools,
     opponentPools: opponentRolePools,
     futureGameIndexes,
     unavailableChampionIds: baselineSpent,
     reservedPicks: reserved(state),
+    gameBans: futureBans(state),
   });
   const joint = analyzeJointFeasibility({
     c9Pools: c9RolePools,
@@ -420,6 +427,7 @@ export function simulateChampionScenario(input: ScenarioInput): ScenarioResult {
     futureGameIndexes,
     unavailableChampionIds: spentAfterCurrentGame,
     reservedPicks: reserved(result.state),
+    gameBans: futureBans(result.state),
   });
   const baselinePicks = new Set([
     ...(state.games.find((game) => game.gameIndex === gameIndex)?.plannedPicks ?? []),

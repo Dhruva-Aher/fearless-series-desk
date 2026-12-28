@@ -25,6 +25,7 @@ import {
 } from "@/lib/scenario/simulate";
 import type { CompetitiveRole, SeriesState } from "@/lib/types";
 import { CHAMPIONS } from "@/lib/data/champions";
+import { championAvailability } from "@/lib/fearless/availability";
 import { TradeoffBrief } from "./TradeoffBrief";
 
 const ACTIONS: Array<{ id: ScenarioAction; label: string; short: string }> = [
@@ -81,6 +82,8 @@ export function ScenarioSimulator({
   reserveFutureByDefault = false,
   demoChampionId,
   demoReplacementId,
+  demoAlternateId,
+  demoRolePools,
   forceIllustrativePools = false,
 }: {
   state: SeriesState;
@@ -92,6 +95,8 @@ export function ScenarioSimulator({
   reserveFutureByDefault?: boolean;
   demoChampionId?: string;
   demoReplacementId?: string;
+  demoAlternateId?: string;
+  demoRolePools?: { c9: RolePools; opponent: RolePools; label: string };
   forceIllustrativePools?: boolean;
 }) {
   const active = state.games.find((game) => game.gameIndex === state.activeGameIndex)!;
@@ -128,15 +133,17 @@ export function ScenarioSimulator({
     : availableSources[0];
 
   const c9RolePools = useMemo<RolePools>(() => {
+    if (demoRolePools) return demoRolePools.c9;
     if (poolSource === "grid-player-observed" && observedC9) return observedC9;
     if (poolSource === "coach-entered" && coachPools) return coachPools;
     return illustrativeC9RolePools();
-  }, [poolSource, observedC9, coachPools]);
+  }, [demoRolePools, poolSource, observedC9, coachPools]);
   const opponentRolePools = useMemo<RolePools | null>(() => {
+    if (demoRolePools) return demoRolePools.opponent;
     if (hasObserved && observedOpponent) return observedOpponent;
     if (opponentObservedPickIds.length === 0) return null;
     return championRolePools(opponentObservedPickIds);
-  }, [hasObserved, observedOpponent, opponentObservedPickIds]);
+  }, [demoRolePools, hasObserved, observedOpponent, opponentObservedPickIds]);
   const [reserveFuturePicks, setReserveFuturePicks] = useState(reserveFutureByDefault);
 
   const candidateIds = useMemo(() => {
@@ -145,16 +152,19 @@ export function ScenarioSimulator({
       ...COMPETITIVE_ROLES.flatMap((role) => c9RolePools[role]),
     ]);
     return Array.from(ids)
-      .filter((id) => !state.spentChampions.includes(id))
+      .filter((id) => {
+        const availability = championAvailability(state, id);
+        return availability.availableNow || active.plannedPicks.includes(id);
+      })
       .sort((a, b) => championName(a).localeCompare(championName(b)));
-  }, [active.plannedPicks, c9RolePools, state.spentChampions]);
+  }, [active.plannedPicks, c9RolePools, state]);
 
   const [chosen, setChosen] = useState(demoChampionId ?? "");
   const [replaceC9, setReplaceC9] = useState(demoReplacementId ?? "");
   const [replaceOpponent, setReplaceOpponent] = useState("");
   const [replaceBan, setReplaceBan] = useState("");
-  const [fill, setFill] = useState(forceIllustrativePools ? "gnar" : "");
-  const [alternateId, setAlternateId] = useState(demoReplacementId ? "gnar" : "");
+  const [fill, setFill] = useState("");
+  const [alternateId, setAlternateId] = useState(demoAlternateId ?? "");
   const championId = candidateIds.includes(chosen) ? chosen : active.plannedPicks.find((id) => candidateIds.includes(id)) ?? candidateIds[0] ?? "";
   const roleHints = CHAMPIONS.find((champion) => champion.id === championId)?.roles ?? [];
   const replacements = useMemo(() => ({
@@ -273,13 +283,14 @@ export function ScenarioSimulator({
           </select>
         </label>
       </div>
-      {results.some(({ result }) => result.missingPrerequisite) ? (
+      {results.some(({ id, result }) => result.missingPrerequisite && (id === "use-now" || !demoChampionId)) ? (
         <ul className="space-y-1 text-xs text-warn" role="status">
-          {results.filter(({ result }) => result.missingPrerequisite).map(({ short, result }) => (
+          {results.filter(({ id, result }) => result.missingPrerequisite && (id === "use-now" || !demoChampionId)).map(({ short, result }) => (
             <li key={short}>{short}: {result.missingPrerequisite}</li>
           ))}
         </ul>
       ) : null}
+      {demoRolePools ? <p className="text-xs text-muted">{demoRolePools.label}</p> : null}
       <label className="flex items-center gap-2 text-xs text-muted">
         <input type="checkbox" checked={reserveFuturePicks} onChange={(event) => setReserveFuturePicks(event.target.checked)} />
         Reserve later planned picks for this comparison
