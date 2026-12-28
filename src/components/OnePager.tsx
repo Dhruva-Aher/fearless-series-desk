@@ -77,7 +77,7 @@ export function OnePager({
         pools: exercise.c9,
         unavailableChampionIds: spendChampions(state.spentChampions, currentPicks),
         reservedChampionIds: state.games
-          .filter((game) => game.gameIndex > state.activeGameIndex && game.gameIndex < 5)
+          .filter((game) => game.gameIndex > state.activeGameIndex && game.gameIndex <= 5)
           .flatMap((game) => [...game.plannedPicks, ...game.opponentPicks]),
         bannedChampionIds: state.games.find((game) => game.gameIndex === 5)?.priorityBans ?? [],
         opponentChampionIds: Object.values(exercise.opponent).flat(),

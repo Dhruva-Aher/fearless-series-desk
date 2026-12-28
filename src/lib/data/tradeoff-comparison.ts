@@ -64,14 +64,20 @@ function scenarioFor(state: SeriesState, championId: string): ScenarioResult {
 export function compareTradeoffFromState(state: SeriesState): TradeoffComparison {
   const pools = bo5TradeoffRolePools();
   if (isGameLocked(state, 1)) {
+    const activeGame = state.games.find((game) => game.gameIndex === state.activeGameIndex);
+    // Picks in the game being drafted are not spent yet, but they are already
+    // unavailable to the other side and cannot be counted as remaining options.
+    const currentPicks = activeGame && !isGameLocked(state, activeGame.gameIndex)
+      ? [...activeGame.plannedPicks, ...activeGame.opponentPicks]
+      : [];
     const reserved = state.games
-      .filter((game) => game.gameIndex > 1 && game.gameIndex < 5)
+      .filter((game) => game.gameIndex > state.activeGameIndex && game.gameIndex <= 5)
       .flatMap((game) => [...game.plannedPicks, ...game.opponentPicks]);
     const terminalBans = state.games.find((game) => game.gameIndex === 5)?.priorityBans ?? [];
     const resilience = analyzeTerminalResilience({
       gameIndex: 5,
       pools: pools.c9,
-      unavailableChampionIds: state.spentChampions,
+      unavailableChampionIds: [...state.spentChampions, ...currentPicks],
       reservedChampionIds: reserved,
       bannedChampionIds: terminalBans,
       opponentChampionIds: Object.values(pools.opponent).flat(),
