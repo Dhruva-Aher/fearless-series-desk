@@ -135,3 +135,43 @@ describe("predefined recommendation model ablations", () => {
     expect(aatrox?.probabilityComparable).toBe(false);
   });
 });
+describe("model evidence scope labels", () => {
+  it("does not describe all-history model evidence as patch-specific (FlyQuest 16.16, real snapshot)", async () => {
+    const { default: snapshot } = await import("@/lib/data/scout-snapshot.json");
+    const { scoutSnapshotApiPayload } = await import("@/lib/data/scout-snapshot");
+    const { recommendWithModel } = await import("./models");
+    const payload = scoutSnapshotApiPayload(snapshot, "fly");
+    expect(payload).not.toBeNull();
+    const state: SeriesState = { ...createEmptySeries({ format: "Bo3", opponentId: "fly", patch: "16.16" }) };
+    const pick = recommendWithModel(payload!.recommendationEvidence, state, "pick", payload!.recommendationModelConfig, "16.16");
+    const ban = recommendWithModel(payload!.recommendationEvidence, state, "ban", payload!.recommendationModelConfig, "16.16");
+
+    for (const ranking of [pick, ban]) {
+      expect(ranking.scope).toMatchObject({ modelUsesPatch: false, selectedPatchDrafts: 2, modelDrafts: 32 });
+      expect(ranking.scope?.label).toContain("Filter: patch 16.16 (2 games)");
+      expect(ranking.scope?.label).toContain("ignores patch");
+      expect(ranking.shortlist.every((candidate) => !candidate.evidenceScope.includes("16.16"))).toBe(true);
+    }
+
+    const all = recommendWithModel(payload!.recommendationEvidence, state, "pick", payload!.recommendationModelConfig, "all");
+    expect(all.scope).toMatchObject({ modelUsesPatch: false, selectedPatchDrafts: null, modelDrafts: 32 });
+    const patchAware = rankByModel(payload!.recommendationEvidence, state, "pick", "patch-shrunk", { patchFilter: "16.16" });
+    expect(patchAware.scope?.modelUsesPatch).toBe(true);
+    expect(patchAware.scope?.label).toContain("patch 16.16 (2 games) shrunk toward");
+  });
+});
+
+describe("complete opponent pick list", () => {
+  it("explains that all opponent picks are planned instead of claiming nothing is legal", async () => {
+    const { default: snapshot } = await import("@/lib/data/scout-snapshot.json");
+    const { scoutSnapshotApiPayload } = await import("@/lib/data/scout-snapshot");
+    const { updateGamePlan } = await import("@/lib/fearless/engine");
+    const payload = scoutSnapshotApiPayload(snapshot, "fly")!;
+    const state = updateGamePlan(createEmptySeries({ format: "Bo3", opponentId: "fly", patch: "16.16" }), 1, {
+      opponentPicks: ["ornn", "maokai", "ahri", "varus", "rell"],
+    });
+    const ranking = rankByModel(payload.recommendationEvidence, state, "pick", "opponent-raw", { patchFilter: "all" });
+    expect(ranking.status).toBe("abstain");
+    expect(ranking.message).toBe("All 5 opponent picks for Game 1 are already planned; remove one to see a shortlist.");
+  });
+});

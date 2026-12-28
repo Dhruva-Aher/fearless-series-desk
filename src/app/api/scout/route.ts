@@ -3,6 +3,8 @@ import scoutSnapshot from "@/lib/data/scout-snapshot.json";
 import backtestSummary from "@/lib/data/backtest-summary.json";
 import { scoutSnapshotApiPayload } from "@/lib/data/scout-snapshot";
 import { OPPONENTS } from "@/lib/data/opponents";
+import { buildPlayerIntelligence } from "@/lib/insights/players";
+import { loadLocalGridPlayerData } from "@/lib/grid/local-files";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,6 +20,16 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(
       { error: "No aggregate snapshot for this opponent" },
       { status: 404 },
+    );
+  }
+  // Authorized local files only. A production host without that folder never
+  // receives player rows, and the rows are not written into the public snapshot.
+  const localPlayerData = await loadLocalGridPlayerData();
+  if (localPlayerData) {
+    payload.playerIntelligence = buildPlayerIntelligence(
+      localPlayerData.playerGames,
+      localPlayerData.totalGames,
+      opponentId,
     );
   }
   return NextResponse.json(payload);

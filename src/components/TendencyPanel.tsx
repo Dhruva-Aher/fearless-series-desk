@@ -22,7 +22,7 @@ export function TendencyPanel({
 
   return (
     <section className="section-anchor rise-in space-y-5" aria-labelledby="tendencies-heading">
-      <header className="flex flex-col gap-3 border-b border-[var(--line)] pb-3 sm:flex-row sm:items-end sm:justify-between">
+      <header className="flex flex-col gap-3 border-b border-line pb-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent-text">
             Step 1 · Opponent tendencies
@@ -51,7 +51,7 @@ export function TendencyPanel({
       {loading ? (
         <ScoutSkeleton />
       ) : pack.matchCount === 0 ? (
-        <p className="rounded-sm border border-[var(--line)] bg-white/80 px-4 py-3 text-sm text-muted">
+        <p className="rounded-sm border border-line bg-surface-raised px-4 py-3 text-sm text-muted">
           No drafts in this sample. Choose another opponent or patch window.
         </p>
       ) : (
@@ -93,7 +93,7 @@ export function TendencyPanel({
                       return (
                         <li
                           key={`${row.bannedChampionId}-${row.answerChampionId}`}
-                          className="flex flex-col gap-2 border-b border-[var(--line)] py-2 text-sm sm:flex-row sm:items-center sm:justify-between"
+                          className="flex flex-col gap-2 border-b border-line py-2 text-sm sm:flex-row sm:items-center sm:justify-between"
                         >
                           <span>
                             <span className="text-muted">When we ban </span>
@@ -115,7 +115,7 @@ export function TendencyPanel({
             </div>
           </div>
 
-          <div className="rounded-sm border border-[var(--line-strong)] bg-white/80 px-4 py-3">
+          <div className="rounded-sm border border-line-strong bg-surface-raised px-4 py-3">
             <h3 className="mb-2 text-sm font-semibold text-ink">
               Fearless later-game shifts
             </h3>

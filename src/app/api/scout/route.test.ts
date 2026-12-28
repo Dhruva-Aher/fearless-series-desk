@@ -1,9 +1,20 @@
 import { NextRequest } from "next/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { resetLocalGridCache } from "@/lib/grid/local-files";
 import { GET } from "./route";
+
+const previousDataDir = process.env.STL_DATA_DIR;
+
+afterEach(() => {
+  resetLocalGridCache();
+  if (previousDataDir === undefined) delete process.env.STL_DATA_DIR;
+  else process.env.STL_DATA_DIR = previousDataDir;
+});
 
 describe("GET /api/scout", () => {
   it("returns dated aggregate summaries without any draft rows", async () => {
+    process.env.STL_DATA_DIR = "/nonexistent-stl-grid-dir";
+    resetLocalGridCache();
     const response = await GET(
       new NextRequest("https://fearless-series-desk.test/api/scout?opponent=fly"),
     );
@@ -24,6 +35,8 @@ describe("GET /api/scout", () => {
     expect(payload.backtestSummary.nested.method).toBe("nested-rolling-origin-series-v1");
     expect(payload.backtestSummary.result.split.testSeries).toBeGreaterThan(0);
     expect(serialized).not.toMatch(/"(?:matchId|ourPicks|opponentPicks|ourBans|opponentBans|spentEntering|drafts)"/);
+    expect(payload.playerIntelligence).toBeUndefined();
+    expect(serialized).not.toMatch(/"(?:playerId|playerName|seriesId|gameTimestamp)"/);
   });
 
   it("rejects an unknown opponent", async () => {

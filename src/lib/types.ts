@@ -1,11 +1,12 @@
 export type Side = "blue" | "red";
 export type PoolDepth = "main" | "pocket" | "none";
 export type SeriesFormat = "Bo3" | "Bo5";
+export type CompetitiveRole = "top" | "jungle" | "mid" | "bot" | "support";
 
 export interface ChampionRef {
   id: string;
   name: string;
-  roles: Array<"top" | "jungle" | "mid" | "bot" | "support">;
+  roles: CompetitiveRole[];
 }
 
 export interface DraftAction {
@@ -40,7 +41,7 @@ export interface OpponentProfile {
 
 export interface PlayerPoolEntry {
   player: string;
-  role: "top" | "jungle" | "mid" | "bot" | "support";
+  role: CompetitiveRole;
   champions: Record<string, PoolDepth>;
 }
 

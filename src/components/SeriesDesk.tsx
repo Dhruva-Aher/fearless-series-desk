@@ -2,26 +2,30 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { OPPONENTS } from "@/lib/data/opponents";
-import { createFlyQuestDemoPlan } from "@/lib/data/demo-plan";
+import {
+  BO5_TRADEOFF_ALTERNATE_ID,
+  BO5_TRADEOFF_CHAMPION_ID,
+  bo5TradeoffRolePools,
+  createBo5TradeoffPlan,
+  createFlyQuestDemoPlan,
+} from "@/lib/data/demo-plan";
 import { comparePatchesDescending } from "@/lib/data/patches";
 import { registerChampionNames } from "@/lib/data/champions";
 import { emptyScoutSummary, type ScoutSnapshotApiPayload } from "@/lib/data/scout-snapshot";
 import { createEmptySeries, hasPlanContent } from "@/lib/fearless/engine";
 import type { SeriesFormat, SeriesState } from "@/lib/types";
 import { OnePager } from "./OnePager";
+import { PlayerScoutPanel } from "./PlayerScoutPanel";
 import { PoolStress } from "./PoolStress";
 import { RightNowPanel } from "./RightNowPanel";
+import { ScenarioSimulator } from "./ScenarioSimulator";
 import { SelfScoutPanel } from "./SelfScoutPanel";
 import { SeriesTree } from "./SeriesTree";
 import { TendencyPanel } from "./TendencyPanel";
 import { WinImpactPanel } from "./WinImpactPanel";
 
-const SECTIONS = [
-  ["#tendencies", "1. Tendencies"],
-  ["#series-tree", "2. Series plan"],
-  ["#pool-stress", "3. Pool check"],
-  ["#series-one-pager", "4. One-pager"],
-] as const;
+type DeskTab = "read" | "players" | "scenario" | "tendencies";
+type Workspace = "draft" | "analysis";
 
 export function SeriesDesk() {
   const [opponentId, setOpponentId] = useState(OPPONENTS[0].id);
@@ -33,6 +37,9 @@ export function SeriesDesk() {
   // Bumped whenever the series is replaced so planner-local UI state (search
   // boxes, backup draft selections) starts fresh for the new series.
   const [seriesKey, setSeriesKey] = useState(0);
+  const [deskTab, setDeskTab] = useState<DeskTab>("read");
+  const [workspace, setWorkspace] = useState<Workspace>("draft");
+  const [tradeoffDemo, setTradeoffDemo] = useState(false);
   const [state, setState] = useState<SeriesState>(() =>
     createEmptySeries({
       format: "Bo3",
@@ -115,6 +122,7 @@ export function SeriesDesk() {
     setOpponentId(nextOpponent);
     setFormat(nextFormat);
     setPatch("all");
+    setTradeoffDemo(false);
     setState(
       createEmptySeries({
         format: nextFormat,
@@ -131,215 +139,272 @@ export function SeriesDesk() {
     setFormat("Bo3");
     setPatch("all");
     setState(createFlyQuestDemoPlan());
+    setTradeoffDemo(false);
   }
 
+  function seedBo5Tradeoff() {
+    if (!confirmReplacePlan("Loading the Game 5 tradeoff exercise")) return;
+    setSeriesKey((key) => key + 1);
+    setOpponentId("fly");
+    setFormat("Bo5");
+    setPatch("all");
+    setDeskTab("scenario");
+    setWorkspace("analysis");
+    setState(createBo5TradeoffPlan());
+    setTradeoffDemo(true);
+  }
+
+  const tabs: Array<{ id: DeskTab; label: string }> = [
+    { id: "read", label: "Right now" },
+    { id: "players", label: "Players" },
+    { id: "scenario", label: "What-if" },
+    { id: "tendencies", label: "Tendencies" },
+  ];
+  const opponentObservedPickIds = pack.topPicks.map((row) => row.championId);
+  const selectClass =
+    "touch-target w-full rounded-sm border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-medium normal-case tracking-normal text-ink";
+
   return (
-    <div className="mx-auto min-h-screen w-full max-w-[90rem] px-4 pb-20 pt-6 sm:px-6 lg:px-8">
-      <header className="no-print rise-in mb-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-accent-text">
-              Cloud9 · LoL coaching
-            </p>
-            <h1 className="mt-2 font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight text-ink sm:text-5xl">
+    <div className="min-h-screen w-full">
+      <header className="no-print border-b border-line bg-paper/95">
+        <nav className="sticky top-0 z-30 border-b border-line bg-paper/95 px-4 py-2 backdrop-blur sm:px-6" aria-label="Workspace">
+          <div className="mx-auto flex w-full max-w-[110rem] flex-wrap gap-1">
+            {([
+              ["draft", "Draft"],
+              ["read", "Intelligence"],
+              ["players", "Players"],
+              ["scenario", "What-if"],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                data-workspace={id}
+                aria-current={id === "draft" ? workspace === "draft" : workspace === "analysis" && deskTab === id ? "page" : undefined}
+                onClick={() => {
+                  if (id === "draft") setWorkspace("draft");
+                  else {
+                    setWorkspace("analysis");
+                    setDeskTab(id);
+                  }
+                }}
+                className={`touch-target rounded-sm px-3 py-1.5 text-sm font-semibold ${
+                  (id === "draft" ? workspace === "draft" : workspace === "analysis" && deskTab === id)
+                    ? "bg-cyan text-paper"
+                    : "border border-line-strong text-ink"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+            <p className="ml-auto self-center text-xs text-muted">Game {active.gameIndex}</p>
+          </div>
+        </nav>
+        <div className="mx-auto flex w-full max-w-[110rem] flex-col gap-2 px-4 py-2 sm:px-6 lg:flex-row lg:items-end">
+          <div className="min-w-0 lg:mr-auto">
+            <p className="eyebrow text-cyan-ink">Cloud9 · Fearless prep</p>
+            <h1 className="font-display text-lg font-extrabold tracking-tight text-ink sm:text-xl">
               Fearless Series Desk
             </h1>
-            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
-              Plan a Fearless series in four steps: read opponent tendencies, build
-              the G1–G5 draft, check whether C9 can play the picks, then print a
-              one-pager.
-            </p>
           </div>
-          <div className="rounded-sm border border-[var(--line)] bg-white/80 px-3 py-2 text-sm text-muted lg:max-w-sm lg:text-right">
-            <p role="status" aria-live="polite" aria-atomic="true">
-              {loadingScout ? "Loading opponent drafts…" : provenance}
-            </p>
-            <p className="mt-1 text-xs">Category 2</p>
-          </div>
+          <form
+            className="grid w-full grid-cols-2 gap-2 lg:w-auto lg:grid-cols-[minmax(9rem,12rem)_minmax(7rem,9rem)_minmax(7rem,9rem)_auto_auto_auto]"
+            onSubmit={(e) => e.preventDefault()}
+          >
+            <label className="flex flex-col gap-0.5 text-[0.68rem] font-semibold uppercase tracking-wider text-faint" htmlFor="opponent">
+              Opponent
+              <select
+                id="opponent"
+                name="opponent"
+                className={selectClass}
+                value={opponentId}
+                onChange={(e) => reloadSeries(e.target.value, format)}
+              >
+                {OPPONENTS.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-0.5 text-[0.68rem] font-semibold uppercase tracking-wider text-faint" htmlFor="format">
+              Format
+              <select
+                id="format"
+                name="format"
+                className={selectClass}
+                value={format}
+                onChange={(e) => reloadSeries(opponentId, e.target.value as SeriesFormat)}
+              >
+                <option value="Bo3">Bo3 Fearless</option>
+                <option value="Bo5">Bo5 Fearless</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-0.5 text-[0.68rem] font-semibold uppercase tracking-wider text-faint" htmlFor="patch">
+              Scouting patch
+              <select
+                id="patch"
+                name="patch"
+                className={selectClass}
+                value={patch}
+                onChange={(e) => {
+                  const value = e.target.value as string | "all";
+                  setPatch(value);
+                }}
+              >
+                <option value="all">All patches</option>
+                {patches.map((p) => (
+                  <option key={p} value={p}>
+                    Patch {p}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="flex flex-col justify-end">
+              <button
+                type="button"
+                onClick={seedBo5Tradeoff}
+                className="touch-target w-full rounded-sm border border-cyan/60 bg-cyan/10 px-3 py-1.5 text-sm font-semibold text-ink"
+              >
+                Explore Game 5 tradeoffs
+              </button>
+            </div>
+            <div className="flex flex-col justify-end">
+              <button
+                type="button"
+                onClick={seedFlyQuestPlan}
+                className="touch-target w-full rounded-sm border border-cyan/60 bg-cyan/10 px-3 py-1.5 text-sm font-semibold text-ink transition-colors hover:bg-cyan/20 active:bg-cyan/30"
+              >
+                Load sample C9 vs FlyQuest plan
+              </button>
+            </div>
+            <div className="flex flex-col justify-end">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="touch-target w-full rounded-sm bg-cyan px-3 py-1.5 text-sm font-semibold text-paper transition-colors hover:bg-cyan-deep active:bg-cyan-active"
+              >
+                Print report
+              </button>
+            </div>
+          </form>
         </div>
-
-        <details open className="mt-5 rounded-sm border border-[var(--line)] bg-white/80 px-4 py-3">
-          <summary className="touch-target text-sm font-semibold text-ink">
-            How to use this desk
-          </summary>
-          <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm leading-relaxed text-muted">
-            <li>
-              Choose the opponent, series format, and patch window. Tendencies always
-              show count/sample size.
-            </li>
-            <li>
-              Plan bans and picks for each game. Under Fearless, every picked champion
-              is unavailable later. Bans do not spend champions.
-            </li>
-            <li>
-              Check the pool tags (illustrative, not live roster data): Main is a
-              comfort pick, Pocket is situational, No owner is a red flag.
-            </li>
-            <li>Print the one-pager for the series meeting.</li>
-          </ol>
-        </details>
-
-        <form
-          className="mt-5 grid gap-3 border-y border-[var(--line)] py-4 sm:grid-cols-2 lg:grid-cols-4"
-          onSubmit={(e) => e.preventDefault()}
-        >
-          <label className="flex flex-col gap-1 text-xs font-semibold uppercase tracking-wider text-muted" htmlFor="opponent">
-            Opponent
-            <select
-              id="opponent"
-              name="opponent"
-              className="touch-target w-full rounded-sm border border-[var(--line-strong)] bg-white px-3 py-2 text-sm font-medium normal-case tracking-normal text-ink"
-              value={opponentId}
-              onChange={(e) => reloadSeries(e.target.value, format)}
-            >
-              {OPPONENTS.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="flex flex-col gap-1 text-xs font-semibold uppercase tracking-wider text-muted" htmlFor="format">
-            Series format
-            <select
-              id="format"
-              name="format"
-              className="touch-target w-full rounded-sm border border-[var(--line-strong)] bg-white px-3 py-2 text-sm font-medium normal-case tracking-normal text-ink"
-              value={format}
-              onChange={(e) =>
-                reloadSeries(opponentId, e.target.value as SeriesFormat)
-              }
-            >
-              <option value="Bo3">Bo3 Fearless · 3 games</option>
-              <option value="Bo5">Bo5 Fearless · 5 games</option>
-            </select>
-          </label>
-
-          <label className="flex flex-col gap-1 text-xs font-semibold uppercase tracking-wider text-muted" htmlFor="patch">
-            Patch window
-            <select
-              id="patch"
-              name="patch"
-              className="touch-target w-full rounded-sm border border-[var(--line-strong)] bg-white px-3 py-2 text-sm font-medium normal-case tracking-normal text-ink"
-              value={patch}
-              onChange={(e) => {
-                const value = e.target.value as string | "all";
-                setPatch(value);
-              }}
-            >
-              <option value="all">All patches</option>
-              {patches.map((p) => (
-                <option key={p} value={p}>
-                  Patch {p}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div className="flex flex-col justify-end">
-            <button
-              type="button"
-              onClick={seedFlyQuestPlan}
-              className="touch-target w-full rounded-sm bg-ink px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-cyan hover:text-ink active:bg-cyan-active active:text-white"
-            >
-              Load sample C9 vs FlyQuest plan
-            </button>
-          </div>
-        </form>
-
-        <div className="mt-4 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
-          <p className="rounded-sm bg-white/80 px-3 py-2">
-            <span className="block text-xs font-semibold uppercase tracking-wider text-muted">
-              Scouting
-            </span>
-            {opponentName}
+        <div className="mx-auto flex w-full max-w-[110rem] flex-col gap-1 border-t border-line px-4 py-1.5 text-xs text-muted sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:px-6">
+          <p role="status" aria-live="polite" aria-atomic="true" className="min-w-0 sm:flex-1 sm:truncate">
+            {loadingScout ? "Loading opponent drafts…" : provenance}
           </p>
-          <p className="rounded-sm bg-white/80 px-3 py-2">
-            <span className="block text-xs font-semibold uppercase tracking-wider text-muted">
-              Draft sample
-            </span>
-            {loadingScout ? "Loading…" : `${pack.matchCount} games`}
+          <p className="tabular-nums">
+            <span className="text-faint">Sample</span>{" "}
+            <span className="text-ink">{loadingScout ? "…" : `${pack.matchCount} ${opponentName} games`}</span>
           </p>
-          <p className="rounded-sm bg-white/80 px-3 py-2">
-            <span className="block text-xs font-semibold uppercase tracking-wider text-muted">
-              Active game
-            </span>
-            Game {active.gameIndex} of {state.format}
+          <p className="tabular-nums">
+            <span className="text-faint">Drafting</span>{" "}
+            <span className="text-ink">Game {active.gameIndex} / {state.format}</span>
           </p>
-          <p className="rounded-sm bg-white/80 px-3 py-2">
-            <span className="block text-xs font-semibold uppercase tracking-wider text-muted">
-              Spent champions
-            </span>
-            {state.spentChampions.length}
+          <p className="tabular-nums">
+            <span className="text-faint">Spent</span>{" "}
+            <span className="text-ink">{state.spentChampions.length}</span>
           </p>
         </div>
-
-        <nav
-          className="sticky top-0 z-20 -mx-4 mt-4 flex gap-2 overflow-x-auto border-y border-[var(--line)] bg-paper/95 px-4 py-2 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
-          aria-label="Desk sections"
-        >
-          {SECTIONS.map(([href, label]) => (
-            <a
-              key={href}
-              href={href}
-              className="touch-target shrink-0 rounded-sm border border-[var(--line)] bg-white px-3 py-2 text-sm font-medium text-ink transition-colors hover:bg-cyan/10 active:bg-cyan/20"
-            >
-              {label}
-            </a>
-          ))}
-        </nav>
       </header>
 
-      <main id="main-content" className="no-print grid gap-12">
-        <RightNowPanel
-          state={state}
-          evidence={snapshot?.recommendationEvidence}
-          modelConfig={snapshot?.recommendationModelConfig}
-          patchFilter={patch}
-          backtestSummary={snapshot?.backtestSummary}
-          loading={loadingScout || snapshot?.opponentId !== opponentId}
-        />
+      <main
+        id="main-content"
+        className="no-print mx-auto grid w-full max-w-[110rem] items-start gap-4 px-4 py-4 sm:px-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(24rem,1fr)]"
+      >
+        <div className={`min-w-0 space-y-4 ${workspace === "draft" ? "" : "hidden xl:block"}`}>
+          <SeriesTree
+            key={seriesKey}
+            state={state}
+            onChange={setState}
+            onCompareDecision={() => {
+              setWorkspace("analysis");
+              setDeskTab("scenario");
+            }}
+          />
+          {tradeoffDemo ? (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="touch-target rounded-sm border border-line-strong px-3 py-1.5 text-xs font-semibold text-ink" onClick={seedBo5Tradeoff}>
+                Reset Game 5 exercise
+              </button>
+            </div>
+          ) : null}
 
-        <div id="tendencies">
-          <TendencyPanel pack={pack} loading={loadingScout} />
+          <details id="pool-stress" className="section-anchor rounded-md border border-line bg-surface-raised px-3 py-2">
+            <summary className="touch-target cursor-pointer text-sm font-semibold text-ink">
+              Pool tags for Game {active.gameIndex} C9 picks <span className="font-normal text-faint">· illustrative, not roster data</span>
+            </summary>
+            <div className="pt-2">
+              <PoolStress plannedPicks={active.plannedPicks} />
+            </div>
+          </details>
         </div>
 
-        <WinImpactPanel impact={impact} opponentName={opponentName} loading={loadingScout} />
+        <aside className={`min-w-0 xl:sticky xl:top-[7.25rem] xl:max-h-[calc(100vh-8rem)] xl:overflow-y-auto xl:pr-1 [scrollbar-width:thin] ${workspace === "analysis" ? "" : "hidden xl:block"}`} aria-label="Scouting and scenarios">
+          <div role="tablist" aria-label="Analysis views" className="mb-3 grid grid-cols-4 gap-1 rounded-md border border-line bg-surface-sunken p-1">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                id={`desk-tab-${tab.id}`}
+                aria-selected={deskTab === tab.id}
+                aria-controls={`desk-panel-${tab.id}`}
+                onClick={() => setDeskTab(tab.id)}
+                className={`touch-target rounded-sm px-2 py-1.5 text-xs font-semibold transition-colors ${
+                  deskTab === tab.id ? "bg-surface-raised text-ink shadow-[inset_0_-2px_0_var(--cyan)]" : "text-muted hover:bg-surface-raised hover:text-ink"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
 
-        <SelfScoutPanel
-          opponentName={opponentName}
-          scout={scout}
-          loading={loadingScout}
-        />
-
-        <SeriesTree key={seriesKey} state={state} onChange={setState} />
-
-        <section
-          id="pool-stress"
-          className="section-anchor rise-in"
-          aria-labelledby="pool-stress-heading"
-        >
-          <header className="mb-3 border-b border-[var(--line)] pb-3">
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent-text">
-              Step 3 · C9 pool stress
-            </p>
-            <h2
-              id="pool-stress-heading"
-              className="font-[family-name:var(--font-display)] text-2xl font-bold tracking-tight"
-            >
-              Can we actually play this?
-            </h2>
-            <p className="mt-1 text-sm text-muted">
-              Checking Game {active.gameIndex} C9 picks against illustrative role
-              pools. This is a coaching checklist, not a live roster claim.
-            </p>
-          </header>
-          <PoolStress plannedPicks={active.plannedPicks} />
-        </section>
+          <div role="tabpanel" id="desk-panel-read" aria-labelledby="desk-tab-read" hidden={deskTab !== "read"}>
+            <RightNowPanel
+              state={state}
+              evidence={snapshot?.recommendationEvidence}
+              modelConfig={snapshot?.recommendationModelConfig}
+              patchFilter={patch}
+              backtestSummary={snapshot?.backtestSummary}
+              loading={loadingScout || snapshot?.opponentId !== opponentId}
+            />
+          </div>
+          <div role="tabpanel" id="desk-panel-players" aria-labelledby="desk-tab-players" hidden={deskTab !== "players"}>
+            <PlayerScoutPanel
+              intelligence={snapshot?.playerIntelligence}
+              patch={patch}
+              opponentName={opponentName}
+              state={state}
+            />
+          </div>
+          <div role="tabpanel" id="desk-panel-scenario" aria-labelledby="desk-tab-scenario" hidden={deskTab !== "scenario"}>
+            <ScenarioSimulator
+              key={seriesKey}
+              state={state}
+              onApply={setState}
+              intelligence={snapshot?.playerIntelligence}
+              patch={patch}
+              opponentObservedPickIds={opponentObservedPickIds}
+              opponentName={opponentName}
+              reserveFutureByDefault={tradeoffDemo}
+              demoChampionId={tradeoffDemo ? BO5_TRADEOFF_CHAMPION_ID : undefined}
+              demoReplacementId={tradeoffDemo ? BO5_TRADEOFF_CHAMPION_ID : undefined}
+              demoAlternateId={tradeoffDemo ? BO5_TRADEOFF_ALTERNATE_ID : undefined}
+              demoRolePools={tradeoffDemo ? bo5TradeoffRolePools() : undefined}
+              forceIllustrativePools={tradeoffDemo}
+            />
+          </div>
+          <div role="tabpanel" id="desk-panel-tendencies" aria-labelledby="desk-tab-tendencies" hidden={deskTab !== "tendencies"} className="space-y-8">
+            <div id="tendencies">
+              <TendencyPanel pack={pack} loading={loadingScout} />
+            </div>
+            <WinImpactPanel impact={impact} opponentName={opponentName} loading={loadingScout} />
+            <SelfScoutPanel opponentName={opponentName} scout={scout} loading={loadingScout} />
+          </div>
+        </aside>
       </main>
 
-      <div className="mt-12">
+      <div className="mx-auto w-full max-w-[110rem] px-4 pb-16 sm:px-6">
         <OnePager
           state={state}
           pack={pack}
@@ -347,6 +412,8 @@ export function SeriesDesk() {
           scout={scout}
           provenance={provenance}
           scope={snapshot?.scope ?? ""}
+          patchFilter={patch}
+          playerIntelligence={snapshot?.playerIntelligence}
         />
       </div>
     </div>

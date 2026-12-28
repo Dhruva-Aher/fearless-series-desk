@@ -1,24 +1,59 @@
 @import "tailwindcss";
 
 :root {
-  --ink: #0b1220;
-  --ink-soft: #152033;
-  --paper: #f4f7fb;
-  --paper-elevated: #ffffff;
-  --cyan: #00aeef;
-  --cyan-deep: color-mix(in srgb, var(--cyan) 60%, var(--ink));
-  --cyan-active: color-mix(in srgb, var(--cyan) 48%, var(--ink));
-  --cyan-glow: color-mix(in srgb, var(--cyan) 18%, transparent);
-  --danger: #e11d48;
-  --warn: #d97706;
-  --ok: #059669;
-  --muted: #3f4d5c;
-  --accent-text: var(--cyan-active);
-  --line: rgba(11, 18, 32, 0.14);
-  --line-strong: rgba(11, 18, 32, 0.28);
+  /* Screen: graphite coaching workspace. Print overrides below restore paper. */
+  --ink: #e6ecf4;
+  --ink-soft: #c9d3df;
+  --paper: #0a0f16;
+  --paper-elevated: #121a25;
+  --surface: #0f1620;
+  --surface-raised: #131c28;
+  --surface-sunken: #0b1119;
+  --cyan: #2bb8ee;
+  --cyan-deep: color-mix(in srgb, var(--cyan) 72%, white);
+  --cyan-active: color-mix(in srgb, var(--cyan) 82%, black);
+  --cyan-glow: color-mix(in srgb, var(--cyan) 16%, transparent);
+  --cyan-ink: #8fd8f7;
+  --team-c9: #5aaeff;
+  --team-opponent: #ff8a65;
+  --danger: #fb7185;
+  --warn: #fbbf24;
+  --ok: #34d399;
+  --muted: #a7b4c4;
+  --faint: #8494a8;
+  --accent-text: var(--cyan-ink);
+  --line: rgba(214, 226, 240, 0.1);
+  --line-strong: rgba(214, 226, 240, 0.22);
   --header-offset: 7.5rem;
   --font-display: var(--font-syne), "Segoe UI", sans-serif;
   --font-body: var(--font-ibm-plex), "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+
+@media print {
+  :root {
+    --ink: #0b1220;
+    --ink-soft: #152033;
+    --paper: #ffffff;
+    --paper-elevated: #ffffff;
+    --surface: #ffffff;
+    --surface-raised: #ffffff;
+    --surface-sunken: #f4f7fb;
+    --cyan: #00aeef;
+    --cyan-deep: color-mix(in srgb, var(--cyan) 60%, #0b1220);
+    --cyan-active: color-mix(in srgb, var(--cyan) 48%, #0b1220);
+    --cyan-ink: #00587a;
+    --team-c9: #0b4f8a;
+    --team-opponent: #9a3412;
+    --danger: #be123c;
+    --warn: #b45309;
+    --ok: #047857;
+    --muted: #3f4d5c;
+    --faint: #4b5968;
+    --line: rgba(11, 18, 32, 0.16);
+    --line-strong: rgba(11, 18, 32, 0.3);
+    color-scheme: light;
+  }
 }
 
 @theme inline {
@@ -26,6 +61,15 @@
   --color-ink-soft: var(--ink-soft);
   --color-paper: var(--paper);
   --color-paper-elevated: var(--paper-elevated);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-faint: var(--faint);
+  --color-cyan-ink: var(--cyan-ink);
+  --color-team-c9: var(--team-c9);
+  --color-team-opponent: var(--team-opponent);
   --color-cyan: var(--cyan);
   --color-cyan-deep: var(--cyan-deep);
   --color-cyan-active: var(--cyan-active);
@@ -49,7 +93,7 @@ body {
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-body);
-  color-scheme: light;
+  font-feature-settings: "tnum" 1;
 }
 
 html {
@@ -69,7 +113,26 @@ body {
 
 ::selection {
   background: var(--cyan);
-  color: white;
+  color: var(--paper);
+}
+
+.eyebrow {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+select option {
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+
+input,
+select,
+textarea {
+  color-scheme: inherit;
 }
 
 button,
@@ -110,6 +173,19 @@ summary {
 .touch-target {
   min-height: 2.75rem;
   min-width: 2.75rem;
+}
+
+/* Dense champion controls: full touch size on coarse pointers, compact with a mouse. */
+.champ-chip {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+}
+
+@media (pointer: fine) {
+  .champ-chip {
+    min-height: 2rem;
+    min-width: 2rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

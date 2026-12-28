@@ -65,7 +65,7 @@ function RecommendationCard({
   const heading = isPick ? "Opponent pick shortlist" : "Opponent ban shortlist";
   if (ranking.status === "abstain") {
     return (
-      <article className="rounded-sm border border-[var(--line)] bg-white/80 px-4 py-3">
+      <article className="rounded-sm border border-line bg-surface-raised px-4 py-3">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">{heading}</h3>
         <p className="mt-1 text-sm text-muted">{ranking.message}</p>
       </article>
@@ -73,22 +73,25 @@ function RecommendationCard({
   }
 
   return (
-    <article className="rounded-sm border border-[var(--line)] bg-white/80 px-4 py-3">
+    <article className="rounded-sm border border-line bg-surface-raised px-4 py-3">
       <header>
         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
           {`Highest-ranked opponent ${isPick ? "picks" : "bans"}`}
         </h3>
         <p className="mt-1 text-xs text-muted">
-          Ranking model: {ranking.modelName}. Evidence scope: {ranking.patchFilter === "all" ? "all patches" : `patch ${ranking.patchFilter}`}.
+          Ranking model: {ranking.modelName}.
+        </p>
+        <p className="mt-1 text-xs text-muted" data-testid={`${target}-evidence-scope`}>
+          {ranking.scope?.label ?? (ranking.patchFilter === "all" ? "Filter: all patches." : `Filter: patch ${ranking.patchFilter}.`)}
         </p>
       </header>
 
       <ol className="mt-3 space-y-3">
         {ranking.shortlist.map((candidate, index) => (
-          <li key={candidate.championId} className="border-b border-[var(--line)] pb-2 last:border-b-0">
+          <li key={candidate.championId} className="border-b border-line pb-2 last:border-b-0">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <p className="font-semibold text-ink">{index + 1}. {championName(candidate.championId)}</p>
-              <span className="rounded-sm border border-[var(--line)] px-2 py-1 text-xs font-medium text-muted">
+              <span className="rounded-sm border border-line px-2 py-1 text-xs font-medium text-muted">
                 {candidate.quality === "strong" ? "narrow interval" : candidate.quality === "moderate" ? "moderate interval" : candidate.quality === "limited" ? "wide interval" : "insufficient sample"}
               </span>
             </div>
@@ -161,18 +164,18 @@ export function RightNowPanel({
     : null;
 
   return (
-    <section className="section-anchor rise-in space-y-3" aria-labelledby="right-now-heading">
-      <header className="border-b border-[var(--line)] pb-3">
-        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent-text">
+    <section className="section-anchor space-y-3" aria-labelledby="right-now-heading">
+      <header className="border-b border-line pb-3">
+        <p className="eyebrow">
           Current series read · Game {state.activeGameIndex} · {patchFilter === "all" ? "All patches" : `Patch ${patchFilter}`}
         </p>
         <h2
           id="right-now-heading"
-          className="font-[family-name:var(--font-display)] text-2xl font-bold tracking-tight text-ink"
+          className="mt-1 font-display text-xl font-bold tracking-tight text-ink"
         >
           Right now
         </h2>
-        <p className="mt-1 text-sm text-muted">
+        <p className="mt-1 text-xs text-muted">
           Pick and ban rankings are separate full-game historical set signals. They do not predict exact draft order or prove that a ban improves outcomes.
         </p>
       </header>
@@ -180,12 +183,12 @@ export function RightNowPanel({
       {loading ? (
         <ScoutSkeleton />
       ) : pickRanking && banRanking ? (
-        <div className="grid gap-3 lg:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
           <RecommendationCard target="pick" ranking={pickRanking} backtestSummary={backtestSummary} />
           <RecommendationCard target="ban" ranking={banRanking} backtestSummary={backtestSummary} />
         </div>
       ) : (
-        <p className="rounded-sm border border-[var(--line)] bg-white/80 px-4 py-3 text-sm text-muted">
+        <p className="rounded-sm border border-line bg-surface-raised px-4 py-3 text-sm text-muted">
           No validated recommendation evidence is available for this opponent.
         </p>
       )}

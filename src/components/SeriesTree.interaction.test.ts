@@ -46,6 +46,13 @@ function picker(title: string): HTMLElement {
   return el;
 }
 
+function browser(): HTMLElement {
+  const el = Array.from(container.querySelectorAll("p")).find((node) => node.textContent?.startsWith("Champion browser"));
+  const root = el?.parentElement?.parentElement;
+  if (!root) throw new Error("champion browser not found");
+  return root;
+}
+
 function search(title: string): HTMLInputElement {
   return picker(title).querySelector<HTMLInputElement>('input[type="search"]')!;
 }
@@ -57,7 +64,11 @@ function selectedNames(title: string): string[] {
 }
 
 function option(title: string, name: string): HTMLButtonElement | null {
-  return picker(title).querySelector<HTMLButtonElement>(`button[aria-label^="${name}, "]`);
+  const input = search(title);
+  if (document.activeElement !== input) {
+    act(() => input.focus());
+  }
+  return browser().querySelector<HTMLButtonElement>(`button[aria-label^="${name}, "]`);
 }
 
 function removeButton(title: string, name: string): HTMLButtonElement | null {
@@ -107,7 +118,7 @@ describe("persistent selected champions", () => {
     expect(selectedNames(C9(1))).toEqual(["Pantheon"]);
 
     setValue(search(C9(1)), "no champion has this name");
-    expect(picker(C9(1)).textContent).toContain("No champions match this search.");
+    expect(browser().textContent).toContain("No champions match this search.");
     expect(selectedNames(C9(1))).toEqual(["Pantheon"]);
 
     click(removeButton(C9(1), "Pantheon"));
@@ -211,7 +222,7 @@ describe("backup branch availability", () => {
     mount(createElement(Harness, { initial }));
 
     expect(container.textContent).toContain("If Aatrox is gone, play Pantheon");
-    const selects = container.querySelectorAll("select");
+    const selects = Array.from(container.querySelectorAll("select")).filter((select) => select.getAttribute("aria-label") !== "Filter champions by role");
     setValue(selects[0] as HTMLSelectElement, "ksante");
     const backupValues = Array.from((selects[1] as HTMLSelectElement).options).map((option) => option.value);
 
@@ -219,6 +230,27 @@ describe("backup branch availability", () => {
     expect(latest.state?.games[0].branchIfDenied).toEqual([
       { denied: "aatrox", replaceWith: "pantheon" },
     ]);
+  });
+});
+
+describe("stale backup branch selections", () => {
+  it("invalidates a denied pick removed after selection and keeps Add branch disabled", () => {
+    mount(createElement(Harness, { initial: createFlyQuestDemoPlan() }));
+    const branchesBefore = latest.state!.games[0].branchIfDenied;
+    expect(latest.state!.games[0].plannedPicks).toContain("jinx");
+    const [deniedSelect, backupSelect] = Array.from(container.querySelectorAll("select")).filter((select) => select.getAttribute("aria-label") !== "Filter champions by role") as HTMLSelectElement[];
+    setValue(deniedSelect, "jinx");
+    setValue(backupSelect, "renekton");
+    const addBranch = () => Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Add branch") ?? null;
+    expect(addBranch()?.disabled).toBe(false);
+
+    click(removeButton(C9(1), "Jinx"));
+    expect(latest.state!.games[0].plannedPicks).not.toContain("jinx");
+    const deniedAfter = Array.from(container.querySelectorAll("select")).find((select) => select.getAttribute("aria-label") !== "Filter champions by role") as HTMLSelectElement;
+    expect(deniedAfter.value).toBe("");
+    expect(addBranch()?.disabled).toBe(true);
+    click(addBranch());
+    expect(latest.state!.games[0].branchIfDenied).toEqual(branchesBefore);
   });
 });
 
@@ -248,23 +280,15 @@ describe("lock eligibility in the planner", () => {
 });
 
 describe("search lifecycle", () => {
-  it("keeps the three searches independent and resets them on game changes without losing picks", () => {
+  it("uses one search for the active list and resets it on game changes without losing picks", () => {
     mount(createElement(Harness, { initial: emptyBo3() }));
 
-    setValue(search(BANS(1)), "aat");
     setValue(search(C9(1)), "azi");
-    setValue(search(THEIRS(1)), "orn");
-    expect([search(BANS(1)).value, search(C9(1)).value, search(THEIRS(1)).value]).toEqual([
-      "aat",
-      "azi",
-      "orn",
-    ]);
-
     click(option(C9(1), "Azir"));
-    expect(search(C9(1)).value).toBe("azi"); // selecting does not reset search
+    expect(search(C9(1)).value).toBe("azi");
 
     click(tab(2));
-    expect([search(BANS(2)).value, search(C9(2)).value, search(THEIRS(2)).value]).toEqual(["", "", ""]);
+    expect(search(C9(2)).value).toBe("");
 
     setValue(search(C9(2)), "vi");
     click(tab(1));
@@ -279,7 +303,7 @@ describe("search lifecycle", () => {
     click(Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Lock Game 1 picks and advance") ?? null);
 
     expect(latest.state?.activeGameIndex).toBe(2);
-    expect(search(BANS(2)).value).toBe("");
+    expect(search(C9(2)).value).toBe("");
   });
 });
 
@@ -312,7 +336,7 @@ describe("spent champions and locked games", () => {
     expect(latest.state?.games[1].priorityBans).toEqual([]);
     expect(latest.state?.games[1].plannedPicks).toEqual([]);
 
-    const backup = container.querySelectorAll("select")[1] as HTMLSelectElement;
+    const backup = Array.from(container.querySelectorAll("select")).filter((select) => select.getAttribute("aria-label") !== "Filter champions by role")[1] as HTMLSelectElement;
     expect(Array.from(backup.options).map((o) => o.value)).not.toContain("pantheon");
     // A Game 1 ban nobody picked stays selectable.
     setValue(search(BANS(2)), "aatrox");
@@ -338,8 +362,8 @@ describe("spent champions and locked games", () => {
     expect(winCondition.readOnly).toBe(true);
     setValue(winCondition, "Edited after lock");
 
-    const selects = container.querySelectorAll("select");
-    expect(Array.from(selects).every((s) => s.disabled)).toBe(true);
+    const selects = Array.from(container.querySelectorAll("select")).filter((select) => select.getAttribute("aria-label") !== "Filter champions by role");
+    expect(selects.every((s) => s.disabled)).toBe(true);
     const removeBranch = Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Remove branch");
     expect(removeBranch?.disabled).toBe(true);
     click(removeBranch ?? null);

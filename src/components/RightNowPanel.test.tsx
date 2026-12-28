@@ -105,7 +105,7 @@ describe("RightNowPanel", () => {
     expect(markup).toContain("independently observed in 15/20 series");
     expect(markup).toContain("raw full-game count 15/20");
     expect(markup).toContain("not calibrated");
-    expect(markup).toContain("all patches");
+    expect(markup).toContain("Model evidence: all opponent history (20 games, 20 series)");
   });
 
   it("renders nested rolling-origin results and correctly labels the historical benchmark", () => {
@@ -203,7 +203,8 @@ describe("RightNowPanel", () => {
       trainedThrough: "2025-11-01",
     });
     expect(markup).toContain("All patches");
-    expect(markup).toContain("Evidence scope: all patches");
+    expect(markup).toContain("Model evidence: all opponent history (13 games, 13 series)");
+    expect(markup).not.toContain("Model evidence: patch");
     expect(markup).not.toContain("Patch 16.1 · Game 1");
   });
 });

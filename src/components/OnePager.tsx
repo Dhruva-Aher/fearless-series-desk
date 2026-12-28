@@ -9,6 +9,10 @@ import { buildTendencyShifts } from "@/lib/insights/tendencyShifts";
 import type { WinImpact } from "@/lib/insights/winImpact";
 import type { SeriesState, TendencyPack, TendencyStat } from "@/lib/types";
 import { pct } from "@/lib/format";
+import { maxGames, spendChampions } from "@/lib/fearless/engine";
+import type { PlayerIntelligence } from "@/lib/insights/players";
+import { analyzeRoleFeasibility, COMPETITIVE_ROLES } from "@/lib/scenario/feasibility";
+import { illustrativeC9RolePools, observedRolePoolsFromProfiles } from "@/lib/scenario/simulate";
 
 function statLine(rows: TendencyStat[]): string {
   if (rows.length === 0) return "nothing repeated yet";
@@ -30,6 +34,8 @@ export function OnePager({
   scout,
   provenance,
   scope,
+  patchFilter = "all",
+  playerIntelligence,
 }: {
   state: SeriesState;
   pack: TendencyPack;
@@ -37,7 +43,29 @@ export function OnePager({
   scout: SelfScout;
   provenance: string;
   scope: string;
+  patchFilter?: string | "all";
+  playerIntelligence?: PlayerIntelligence;
 }) {
+  const playerScope = playerIntelligence
+    ? playerIntelligence.byPatch[patchFilter] ?? playerIntelligence.byPatch.all
+    : undefined;
+  const observedPools = playerScope ? observedRolePoolsFromProfiles(playerScope.c9Players) : null;
+  const usesObservedPools = Boolean(observedPools && Object.values(observedPools).some((ids) => ids.length > 0));
+  const activeGame = state.games.find((game) => game.gameIndex === state.activeGameIndex);
+  const futureGames = Math.max(0, maxGames(state.format) - state.activeGameIndex);
+  const futurePool = analyzeRoleFeasibility({
+    rolePools: usesObservedPools && observedPools ? observedPools : illustrativeC9RolePools(),
+    gamesRemaining: futureGames,
+    unavailableChampionIds: spendChampions(state.spentChampions, [
+      ...(activeGame?.plannedPicks ?? []),
+      ...(activeGame?.opponentPicks ?? []),
+    ]),
+  });
+  const shortRoles = COMPETITIVE_ROLES.filter((role) => futurePool.perRole[role].shortage > 0);
+  const tightestRoles = [...COMPETITIVE_ROLES]
+    .sort((a, b) => futurePool.perRole[a].liveOptions.length - futurePool.perRole[b].liveOptions.length)
+    .slice(0, 2);
+  const opponentThreats = (playerScope?.opponentPlayers ?? []).filter((profile) => profile.currentRoster === true);
   const opponent = getOpponent(state.opponentId);
   const topBans = pack.topBans
     .filter((row) => confidenceFor(row.count, row.sampleSize) !== "hidden")
@@ -50,13 +78,13 @@ export function OnePager({
   return (
     <section
       id="series-one-pager"
-      className="one-pager section-anchor rise-in rounded-sm border border-[var(--line-strong)] bg-white p-4 shadow-[0_20px_60px_rgba(11,18,32,0.08)] sm:p-6"
+      className="one-pager section-anchor rise-in rounded-sm border border-line-strong bg-surface-raised p-4 shadow-[0_20px_60px_rgba(11,18,32,0.08)] sm:p-6"
       aria-labelledby="one-pager-heading"
     >
-      <div className="flex flex-col gap-4 border-b border-[var(--line)] pb-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex flex-col gap-4 border-b border-line pb-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent-text">
-            Step 4 · Printable series sheet
+            Printable series sheet
           </p>
           <h2
             id="one-pager-heading"
@@ -71,6 +99,9 @@ export function OnePager({
           </p>
           <p className="mt-1 text-xs text-muted">{provenance}</p>
           <p className="mt-1 text-xs text-muted">{scope}</p>
+          <p className="mt-1 text-xs text-muted">
+            Scouting filter: {patchFilter === "all" ? "all patches" : `patch ${patchFilter}`}. Pick/ban shortlists use the deployed opponent-history models; see the desk for their exact evidence scope.
+          </p>
         </div>
         <button
           type="button"
@@ -140,7 +171,7 @@ export function OnePager({
         </div>
       </div>
 
-      <div className="mt-6 border-t border-[var(--line)] pt-3 print:mt-2 print:pt-1">
+      <div className="mt-6 border-t border-line pt-3 print:mt-2 print:pt-1">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
           Draft calls (past counts, not predictions)
         </h3>
@@ -164,7 +195,7 @@ export function OnePager({
         )}
       </div>
 
-      <div className="mt-4 border-t border-[var(--line)] pt-3 print:mt-2 print:pt-1">
+      <div className="mt-4 border-t border-line pt-3 print:mt-2 print:pt-1">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
           C9 self-scout: our patterns against this opponent only ({scout.draftCount} drafts)
         </h3>
@@ -209,7 +240,7 @@ export function OnePager({
           [main], [pocket] and [none] are illustrative pool tags, not live roster data.
         </p>
         {state.games.map((g) => (
-          <div key={g.gameIndex} className="border-t border-[var(--line)] pt-3 print:pt-1">
+          <div key={g.gameIndex} className="border-t border-line pt-3 print:pt-1">
             <h3 className="font-[family-name:var(--font-display)] text-lg font-bold">
               Game {g.gameIndex}
             </h3>
@@ -255,7 +286,7 @@ export function OnePager({
         ))}
       </div>
 
-      <div className="mt-6 border-t border-[var(--line)] pt-3 print:mt-2 print:pt-1">
+      <div className="mt-6 border-t border-line pt-3 print:mt-2 print:pt-1">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
           Spent watchlist
         </h3>
@@ -264,6 +295,50 @@ export function OnePager({
             ? state.spentChampions.map(championName).join(" · ")
             : "None yet"}
         </p>
+      </div>
+
+      <div className="mt-4 grid gap-4 border-t border-line pt-3 md:grid-cols-2 print:mt-2 print:grid-cols-2 print:gap-3 print:pt-1">
+        <div>
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
+            Future pool check (after Game {state.activeGameIndex})
+          </h3>
+          {futureGames === 0 ? (
+            <p className="mt-1 text-sm text-muted">Final game of the series; no later role slots.</p>
+          ) : (
+            <p className="mt-1 text-sm">
+              {futurePool.maxCoveredSlots}/{futurePool.totalSlots} C9 role slots coverable across {futureGames} later game{futureGames === 1 ? "" : "s"}
+              {shortRoles.length > 0
+                ? `; short: ${shortRoles.map((role) => `${role} ${futurePool.perRole[role].covered}/${futurePool.perRole[role].required}`).join(", ")}`
+                : "; no role shortage"}
+              . Tightest: {tightestRoles.map((role) => `${role} (${futurePool.perRole[role].liveOptions.length} live)`).join(", ")}.
+              <span className="block text-xs text-muted">
+                {usesObservedPools ? "Observed local GRID role pools" : "Illustrative pools, not roster data"}; unique-champion matching, picks spent, bans not.
+              </span>
+            </p>
+          )}
+        </div>
+        <div>
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
+            Opponent player threats
+          </h3>
+          {opponentThreats.length === 0 ? (
+            <p className="mt-1 text-sm text-muted">
+              {playerIntelligence ? "No current-roster player rows in this scope." : "Player rows are local-only; not in the public snapshot."}
+            </p>
+          ) : (
+            <ul className="mt-1 space-y-0.5 text-sm">
+              {opponentThreats.map((profile) => (
+                <li key={profile.name}>
+                  <span className="font-medium">{profile.name}</span>
+                  <span className="text-muted">
+                    {profile.primaryRole ? ` (${profile.primaryRole}, inferred)` : " (role unknown)"}:{" "}
+                    {profile.champions.slice(0, 3).map((champion) => `${championName(champion.championId)} ${champion.games}/${profile.games}`).join(", ")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
 
       <div className="mt-4 print:mt-2">

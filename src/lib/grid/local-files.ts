@@ -11,6 +11,11 @@ import {
 import type { HistoricalDraft } from "@/lib/types";
 import { parseCsv } from "./csv";
 import {
+  extractPlayerGames,
+  type GridPlayerGameRecord,
+  type GridRosterEntry,
+} from "./players";
+import {
   isCloud9TeamName,
   mapSeriesStateToDrafts,
   opponentIdFromTeamName,
@@ -20,6 +25,7 @@ import {
 interface LocalGridCache {
   dataDir: string;
   drafts: HistoricalDraft[];
+  playerGames: GridPlayerGameRecord[];
   championNames: Record<string, string>;
 }
 
@@ -177,7 +183,9 @@ function loadChampionCatalog(dataDir: string): void {
   }
 }
 
-async function loadAllC9Drafts(dataDir: string): Promise<HistoricalDraft[]> {
+async function loadAllC9Data(
+  dataDir: string,
+): Promise<{ drafts: HistoricalDraft[]; playerGames: GridPlayerGameRecord[] }> {
   loadChampionCatalog(dataDir);
 
   const seriesRows = parseCsv(
@@ -189,24 +197,51 @@ async function loadAllC9Drafts(dataDir: string): Promise<HistoricalDraft[]> {
     : new Set<string>();
 
   const c9Series = seriesRows.filter((row) => isC9Series(row.teams));
+  const rosterPath = path.join(dataDir, "meta", "rosters.csv");
+  const rosterRows = existsSync(rosterPath)
+    ? (parseCsv(readFileSync(rosterPath, "utf8")) as GridRosterEntry[])
+    : [];
+  const rostersBySeries = new Map<string, GridRosterEntry[]>();
+  for (const roster of rosterRows) {
+    if (!roster.series_id) continue;
+    const current = rostersBySeries.get(roster.series_id) ?? [];
+    current.push(roster);
+    rostersBySeries.set(roster.series_id, current);
+  }
   const mappedBySeries = await mapPool(c9Series, 4, async (row) => {
-    if (invalid.has(row.series_id)) return [];
+    if (invalid.has(row.series_id)) return { drafts: [], playerGames: [] };
     const relative = row.file || `lol/events_${row.series_id}_grid.jsonl.zst`;
     const filePath = safeJoin(dataDir, relative);
-    if (!filePath || !existsSync(filePath)) return [];
+    if (!filePath || !existsSync(filePath)) return { drafts: [], playerGames: [] };
     try {
       const state = await readLastFullSeriesState(filePath);
-      if (!state || state.valid === false) return [];
-      return mapSeriesStateToDrafts(state);
+      if (!state || state.valid === false) return { drafts: [], playerGames: [] };
+      const drafts = mapSeriesStateToDrafts(state);
+      const c9Team = (state.teams ?? []).find((team) => isCloud9TeamName(team.name ?? ""));
+      const opponentTeam = (state.teams ?? []).find((team) => team.id !== c9Team?.id);
+      const c9TeamId = c9Team?.id;
+      const opponentTeamId = opponentTeam?.id;
+      const playerGames = c9TeamId && opponentTeamId
+        ? extractPlayerGames(
+            state,
+            c9TeamId,
+            opponentTeamId,
+            rostersBySeries.get(row.series_id) ?? [],
+          )
+        : [];
+      return { drafts, playerGames };
     } catch {
       // Skip a corrupt or partial feed; other series still load.
-      return [];
+      return { drafts: [], playerGames: [] };
     }
   });
 
-  return mappedBySeries
-    .flat()
-    .sort((a, b) => a.date.localeCompare(b.date) || a.matchId.localeCompare(b.matchId));
+  return {
+    drafts: mappedBySeries
+      .flatMap((series) => series.drafts)
+      .sort((a, b) => a.date.localeCompare(b.date) || a.matchId.localeCompare(b.matchId)),
+    playerGames: mappedBySeries.flatMap((series) => series.playerGames),
+  };
 }
 
 function safeJoin(rootDir: string, relative: string): string | null {
@@ -220,10 +255,11 @@ async function ensureCache(): Promise<LocalGridCache | null> {
   const dataDir = resolveStlDataDir();
   if (!dataDir) return null;
   if (cache && cache.dataDir === dataDir) return cache;
-  const drafts = await loadAllC9Drafts(dataDir);
+  const { drafts, playerGames } = await loadAllC9Data(dataDir);
   cache = {
     dataDir,
     drafts,
+    playerGames,
     championNames: championDisplayNames(),
   };
   return cache;
@@ -232,12 +268,35 @@ async function ensureCache(): Promise<LocalGridCache | null> {
 export async function loadLocalGridDrafts(
   opponentId: string,
 ): Promise<{ drafts: HistoricalDraft[]; championNames: Record<string, string> } | null> {
+  const loaded = await loadLocalGridData(opponentId);
+  if (!loaded) return null;
+  return { drafts: loaded.drafts, championNames: loaded.championNames };
+}
+
+export async function loadLocalGridData(
+  opponentId: string,
+): Promise<{
+  drafts: HistoricalDraft[];
+  playerGames: GridPlayerGameRecord[];
+  championNames: Record<string, string>;
+} | null> {
   const loaded = await ensureCache();
   if (!loaded) return null;
   return {
     drafts: loaded.drafts.filter((draft) => draft.opponentId === opponentId),
+    playerGames: loaded.playerGames.filter((game) => game.opponentId === opponentId),
     championNames: loaded.championNames,
   };
+}
+
+/** Local development only: returns restricted source rows to the server for aggregation. */
+export async function loadLocalGridPlayerData(): Promise<{
+  totalGames: number;
+  playerGames: GridPlayerGameRecord[];
+} | null> {
+  const loaded = await ensureCache();
+  if (!loaded) return null;
+  return { totalGames: loaded.drafts.length, playerGames: loaded.playerGames };
 }
 
 export function opponentIdFromSeriesTeams(teams: string): string | null {
