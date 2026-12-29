@@ -596,27 +596,42 @@ const BACKTEST_COUNT_KEYS = new Set([
   "candidateObservations",
 ]);
 
+function isSmallPositiveCount(value: unknown): boolean {
+  return typeof value === "number" && value > 0 && value < MIN_PUBLIC_GAMES;
+}
+
 function sanitizePublicBacktestNode<T>(value: T): T {
   if (Array.isArray(value)) {
     const filtered = value
       .filter((item) => {
         if (!item || typeof item !== "object" || Array.isArray(item)) return true;
         const rec = item as Record<string, unknown>;
-        return !(typeof rec.count === "number" && rec.count > 0 && rec.count < MIN_PUBLIC_GAMES);
+        return !isSmallPositiveCount(rec.count);
       })
       .map((item) => sanitizePublicBacktestNode(item));
     return filtered as T;
   }
   if (!value || typeof value !== "object") return value;
+  const input = value as Record<string, unknown>;
+  const suppressHeadline = isSmallPositiveCount(input.headlineHits);
+  const top1Rec = input.top1 && typeof input.top1 === "object" ? (input.top1 as Record<string, unknown>) : null;
+  const suppressTop1 = top1Rec ? isSmallPositiveCount(top1Rec.hits) : false;
+
   const out: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-    if (BACKTEST_COUNT_KEYS.has(key) && typeof entry === "number" && entry > 0 && entry < MIN_PUBLIC_GAMES) {
-      out[key] = 0;
-    } else if (entry && typeof entry === "object") {
+  for (const [key, entry] of Object.entries(input)) {
+    // Drop entire metric blocks whose backing hit count is in 1..4 so rates cannot invert it.
+    if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+      const rec = entry as Record<string, unknown>;
+      if (isSmallPositiveCount(rec.hits) || isSmallPositiveCount(rec.decisions) || isSmallPositiveCount(rec.candidateObservations)) {
+        continue;
+      }
       out[key] = sanitizePublicBacktestNode(entry);
-    } else {
-      out[key] = entry;
+      continue;
     }
+    if (suppressHeadline && (key === "headlineHits" || key === "headlinePrecision")) continue;
+    if (suppressTop1 && key === "precisionAt1") continue;
+    if (BACKTEST_COUNT_KEYS.has(key) && isSmallPositiveCount(entry)) continue;
+    out[key] = Array.isArray(entry) ? sanitizePublicBacktestNode(entry) : entry;
   }
   return out as T;
 }

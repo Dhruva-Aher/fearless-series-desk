@@ -287,8 +287,14 @@ describe("aggregate GRID snapshot", () => {
     expect(flyPayload).not.toBeNull();
     expect(flyPayload!.backtestSummary?.nested.deploymentModelConfig.trainedThrough).toBe("2026");
     expect(findFullDates(flyPayload!.backtestSummary)).toEqual([]);
-    // Junie audit regression: no 1..4 counts in backtestSummary OR seriesCount/opponentSeriesCount across API payloads
+    // Junie audit regression: no 1..4 counts in backtestSummary OR seriesCount/opponentSeriesCount across API payloads,
+    // and dependent rates must be withheld alongside suppressed counts (never { hits: 0, rate: 0.0857 }).
     expect(findSmallCounts(flyPayload!.backtestSummary)).toEqual([]);
+    const pickGlobal = flyPayload!.backtestSummary?.result.test.pick.global as unknown as Record<string, unknown>;
+    expect(pickGlobal.top1).toBeUndefined();
+    expect(pickGlobal.headlineHits).toBeUndefined();
+    expect(pickGlobal.headlinePrecision).toBeUndefined();
+    expect(pickGlobal.precisionAt1).toBeUndefined();
     for (const opp of ["fly", "dig", "sen", "t100"]) {
       const oppPayload = scoutSnapshotApiPayload(committedSnapshot, opp, backtestSummary);
       expect(oppPayload).not.toBeNull();
