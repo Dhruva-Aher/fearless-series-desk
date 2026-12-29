@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { HistoricalDraft } from "@/lib/types";
 import committedSnapshot from "./scout-snapshot.json";
+import backtestSummary from "./backtest-summary.json";
 import {
   buildOpponentScoutSummaries,
   buildScoutSnapshot,
@@ -267,8 +268,10 @@ describe("aggregate GRID snapshot", () => {
     expect(findSmallSampleText(digPayload!.summaries)).toEqual([]);
 
     // fly/all g1-priority (5/10) drops thin "C9 won 3/5 ... and 2/5 without it." sentence while keeping 5/10
-    const flyPayload = scoutSnapshotApiPayload(committedSnapshot, "fly");
+    const flyPayload = scoutSnapshotApiPayload(committedSnapshot, "fly", backtestSummary);
     expect(flyPayload).not.toBeNull();
+    expect(flyPayload!.backtestSummary?.nested.deploymentModelConfig.trainedThrough).toBe("2026");
+    expect(findFullDates(flyPayload!.backtestSummary)).toEqual([]);
     const g1Row = flyPayload!.summaries.all.winImpact.rows.find((row) => row.id === "g1-priority");
     expect(g1Row).toBeDefined();
     expect(g1Row!.detail).toContain("Rumble appears in 50% of Game 1 drafts (n=10).");

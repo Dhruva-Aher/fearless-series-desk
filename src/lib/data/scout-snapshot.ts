@@ -577,6 +577,32 @@ export function buildScoutSnapshot(
   };
 }
 
+function toPublicBacktestSummary(summary: BacktestSummaryArtifact): BacktestSummaryArtifact {
+  return {
+    ...summary,
+    result: {
+      ...summary.result,
+      data: {
+        ...summary.result.data,
+        from: coarseYear(summary.result.data.from),
+        to: coarseYear(summary.result.data.to),
+      },
+      test: {
+        ...summary.result.test,
+        period: {
+          ...summary.result.test.period,
+          ...toPublicDateRange(summary.result.test.period),
+        },
+      },
+    },
+    nested: {
+      ...summary.nested,
+      period: toPublicDateRange(summary.nested.period),
+      deploymentModelConfig: toPublicModelConfig(summary.nested.deploymentModelConfig),
+    },
+  };
+}
+
 export function scoutSnapshotApiPayload(
   snapshot: ScoutSnapshot,
   opponentId: string,
@@ -617,7 +643,7 @@ export function scoutSnapshotApiPayload(
     recommendationEvidence: toPublicRecommendationEvidence(rawEvidence),
     recommendationPriorStrength: snapshot.recommendationPriorStrength,
     recommendationModelConfig: toPublicModelConfig(snapshot.recommendationModelConfig),
-    backtestSummary,
+    backtestSummary: backtestSummary ? toPublicBacktestSummary(backtestSummary) : undefined,
   };
 }
 

@@ -197,7 +197,7 @@ const SYNTHETIC_GAMES: readonly SyntheticGame[] = [
     date: "2026-02-21",
     patch: "S1.2",
     gameIndex: 3,
-    home: { teamId: "desk", teamName: "Desk Blue", side: "blue", bans: ["taliyah", "xinzhao", "bard", "gragas", "caitlyn"], picks: ["gnar", "wukong", "ryze", "ezreal", "braum"], won: false },
+    home: { teamId: "desk", teamName: "Desk Blue", side: "blue", bans: ["taliyah", "xinzhao", "bard", "gragas", "karma"], picks: ["gnar", "wukong", "ryze", "ezreal", "milio"], won: false },
     away: { teamId: "northbridge", teamName: "Northbridge Five", side: "red", bans: ["orianna", "rumble", "leblanc", "ziggs", "lulu"], picks: ["aatrox", "viego", "tristana", "caitlyn", "thresh"], won: true },
   },
   // Split A — Redline Athletics (fictional earlier split)
@@ -432,23 +432,46 @@ export function buildSyntheticBoundaryView(
   );
   const spentChampionIds = [...new Set(visibleGames.flatMap((g) => [...g.home.picks, ...g.away.picks]))].sort((a, b) => a.localeCompare(b));
   const spentSet = new Set(spentChampionIds);
-  const topPriorBan = priorHistory.topBans.find((row) => !spentSet.has(row.championId)) ?? priorHistory.topBans[0];
-  const altPick = priorHistory.topPicks.find((row) => !spentSet.has(row.championId) && row.championId !== topPriorBan?.championId)
-    ?? { championId: "orianna", banCount: 0, gamesPlayed: priorHistory.gamesPlayed };
+  const fallbackPool = [
+    "ziggs",
+    "orianna",
+    "rumble",
+    "maokai",
+    "nautilus",
+    "varus",
+    "alistar",
+    "sejuani",
+    "tristana",
+    "viktor",
+    "ezreal",
+    "leblanc",
+  ];
+  const topPriorBan = priorHistory.topBans.find((row) => !spentSet.has(row.championId));
+  const originalChampionId = topPriorBan?.championId
+    ?? fallbackPool.find((id) => !spentSet.has(id))
+    ?? "taliyah";
+  const altPick = priorHistory.topPicks.find(
+    (row) => !spentSet.has(row.championId) && row.championId !== originalChampionId,
+  );
+  const alternativeChampionId = altPick?.championId
+    ?? fallbackPool.find((id) => !spentSet.has(id) && id !== originalChampionId)
+    ?? "poppy";
 
   const decisionOptions: SyntheticDecisionOption[] = [
     {
       id: "plan-original",
       label: topPriorBan
-        ? `Original plan: prepare around opponent's top earlier ban (${topPriorBan.championId})`
-        : "Original plan: standard blind comfort pick",
-      championId: topPriorBan?.championId ?? "ziggs",
-      rationale: "Follows the highest observed pre-boundary ban frequency.",
+        ? `Original plan: prepare around opponent's top earlier ban (${originalChampionId})`
+        : `Original plan: unspent comfort priority (${originalChampionId})`,
+      championId: originalChampionId,
+      rationale: topPriorBan
+        ? "Follows the highest observed pre-boundary ban frequency that remains unspent."
+        : "No unspent pre-boundary ban data is available; defaults to an unspent comfort option.",
     },
     {
       id: "plan-alternative",
-      label: `Alternative plan: shift focus to ${altPick.championId} priority`,
-      championId: altPick.championId,
+      label: `Alternative plan: shift focus to ${alternativeChampionId} priority`,
+      championId: alternativeChampionId,
       rationale: "Diversifies preparation in case the earlier headline ban shifts in the recent patch.",
     },
   ];

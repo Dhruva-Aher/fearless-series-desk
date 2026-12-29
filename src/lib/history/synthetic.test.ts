@@ -56,4 +56,75 @@ describe("synthetic historical exercise", () => {
     expect(reveal.planComparison[0].label).toContain("[Selected]");
     expect(reveal.evidenceCaveat).toMatch(/not real professional/i);
   });
+
+  it("contains only Fearless-legal drafts across every synthetic series and game", () => {
+    for (const opponent of SYNTHETIC_OPPONENTS) {
+      for (const series of listSyntheticSeries(opponent.id)) {
+        const spent = new Set<string>();
+        const maxGame = series.games;
+        for (let stopAfter = 1; stopAfter <= Math.max(1, maxGame - 1); stopAfter += 1) {
+          const boundary = buildSyntheticBoundaryView(opponent.id, series.seriesId, stopAfter);
+          const game = boundary.visibleGames[boundary.visibleGames.length - 1];
+          const allPicks = [...game.home.picks, ...game.away.picks];
+          const allBans = [...game.home.bans, ...game.away.bans];
+
+          expect(game.home.picks).toHaveLength(5);
+          expect(game.away.picks).toHaveLength(5);
+          expect(game.home.bans).toHaveLength(5);
+          expect(game.away.bans).toHaveLength(5);
+          expect(new Set(allPicks).size).toBe(10);
+          expect(new Set(allBans).size).toBe(10);
+          for (const ban of allBans) {
+            expect(allPicks, `${series.seriesId} G${game.gameIndex} ban/pick overlap: ${ban}`).not.toContain(ban);
+          }
+          for (const pick of allPicks) {
+            expect(spent.has(pick), `${series.seriesId} G${game.gameIndex} reused spent pick: ${pick}`).toBe(false);
+          }
+          for (const pick of allPicks) spent.add(pick);
+        }
+
+        // Also validate the final revealed game against prior spent picks
+        const finalBoundary = buildSyntheticBoundaryView(opponent.id, series.seriesId, Math.max(1, maxGame - 1));
+        const revealed = revealSyntheticOutcome(opponent.id, series.seriesId, Math.max(1, maxGame - 1), finalBoundary.decisionOptions[0].id);
+        const spentBeforeReveal = new Set(finalBoundary.spentChampionIds);
+        for (const game of revealed.revealedGames) {
+          const allPicks = [...game.home.picks, ...game.away.picks];
+          const allBans = [...game.home.bans, ...game.away.bans];
+          expect(game.home.picks).toHaveLength(5);
+          expect(game.away.picks).toHaveLength(5);
+          expect(game.home.bans).toHaveLength(5);
+          expect(game.away.bans).toHaveLength(5);
+          expect(new Set(allPicks).size).toBe(10);
+          expect(new Set(allBans).size).toBe(10);
+          for (const ban of allBans) {
+            expect(allPicks, `${series.seriesId} G${game.gameIndex} ban/pick overlap: ${ban}`).not.toContain(ban);
+          }
+          for (const pick of allPicks) {
+            expect(spentBeforeReveal.has(pick), `${series.seriesId} G${game.gameIndex} reused spent pick: ${pick}`).toBe(false);
+          }
+          for (const pick of allPicks) spentBeforeReveal.add(pick);
+        }
+      }
+    }
+  });
+
+  it("never recommends a spent champion across any synthetic decision boundary", () => {
+    for (const opponent of SYNTHETIC_OPPONENTS) {
+      for (const series of listSyntheticSeries(opponent.id)) {
+        const maxStop = Math.max(1, series.games - 1);
+        for (let stopAfter = 1; stopAfter <= maxStop; stopAfter += 1) {
+          const boundary = buildSyntheticBoundaryView(opponent.id, series.seriesId, stopAfter);
+          const spent = new Set(boundary.spentChampionIds);
+          const ids = boundary.decisionOptions.map((option) => option.championId);
+          expect(new Set(ids).size, `${series.seriesId} stopAfter=${stopAfter} duplicate options`).toBe(ids.length);
+          for (const option of boundary.decisionOptions) {
+            expect(
+              spent.has(option.championId),
+              `${series.seriesId} stopAfter=${stopAfter} recommended spent champion ${option.championId}`,
+            ).toBe(false);
+          }
+        }
+      }
+    }
+  });
 });

@@ -12,7 +12,7 @@ Point at the opponent, format, and the primary coaching decision. On the fresh B
 
 ## 0:20–0:40 — Opponent evidence
 
-Show Ziggs 14/32 and Rumble 6/32. On the public host this is the Cloud9 snapshot: 142 Cloud9 games, 32 against FlyQuest. Local league scopes and historical replay stay unavailable without the authorized GRID folder.
+Show Ziggs 14/32 and Rumble 6/32. On the public host this is the hardened Cloud9 aggregate snapshot: 140 published Cloud9 games across 8 tracked opponents (LOUD omitted at `n<5`; scopes below 5 games and exact match dates suppressed), 32 against FlyQuest. Local league scopes and historical replay stay unavailable without the authorized GRID folder.
 
 ## 0:40–1:20 — Load the Game 5 tradeoff and stress the plan
 
