@@ -10,7 +10,8 @@ Sources checked for this release candidate:
 
 | Information | Public production | Reason |
 |---|---|---|
-| Aggregated opponent champion selection counts already in the committed snapshot | Yes | Aggregate results already published by the existing snapshot |
+| Aggregated opponent champion selection counts already in the committed snapshot (`n >= 5` only) | Yes | Aggregate results only; scopes with `< 5` games (`MIN_PUBLIC_GAMES = SOLID_SAMPLE`) are suppressed so single-game or tiny scopes cannot reconstruct a match's picks, bans, and game index |
+| Exact `dateRange` (`YYYY-MM-DD`) on public scopes | No | Match-level dates can identify/reconstruct restricted records; public payloads expose coarse 4-digit year only (or omit dates) |
 | Riot Data Dragon champion square portraits | Yes | Riot developer policy lists Data Dragon static assets as usable by third-party products; the desk caches the 16.24.1 squares locally and shows the required legal boilerplate |
 | Illustrative champion-role tags in `c9-pool.ts` | Yes | Hand-authored, labelled as not roster data |
 | Coach-configured profiles | Yes, only in the local browser | Entered by the coach, not GRID rows |
@@ -20,6 +21,18 @@ Sources checked for this release candidate:
 | Raw match events, roster files, feed identifiers, timestamps | No | Restricted Data |
 
 Removing a name does not make a reconstructable extract redistributable. Aggregate team results already permitted by the starter README remain allowed.
+
+## Public snapshot threshold (`MIN_PUBLIC_GAMES = 5`)
+
+Before this hardening pass, `src/lib/data/scout-snapshot.json` contained 57 opponent+patch scopes of which 41 had fewer than 5 games and 8 had exactly 1 game (for example, `fly/15.8` exposed one game's full bans, picks, game index, and exact date), alongside exact `YYYY-MM-DD` `dateRange` values. Under `LICENSE.md`, derivatives that allow reconstruction of a match are restricted Data.
+
+`src/lib/data/scout-snapshot.ts` now enforces `MIN_PUBLIC_GAMES = SOLID_SAMPLE` (5) in both snapshot generation (`buildOpponentScoutSummaries`, `buildScoutSnapshot`) and runtime payload construction (`scoutSnapshotApiPayload`):
+
+- Any opponent+patch summary or `recommendationDataset` sub-table (`populationByOpponent`, `opponentAll`, `recent`, `byPatch`, `byGameIndex`, `byPatchAndGame`) with fewer than 5 games is omitted, including all-patch opponent scopes (LOUD has 2 games).
+- Public payloads are constructed from explicit field allowlists rather than copying internal objects.
+- Exact `YYYY-MM-DD` match dates are stripped from `dateRange` and `trainedThrough` and reduced to a coarse 4-digit year only (or empty string). `snapshotDate` remains generation metadata, not a match date.
+- When a suppressed opponent or patch scope is requested, the UI displays `"Not enough games to show publicly (n<5)"` rather than falling back to other data.
+- Run `npm run snapshot:generate` with authorized local GRID files to regenerate the committed `scout-snapshot.json` under this threshold.
 
 ## Runtime rule
 

@@ -136,28 +136,33 @@ describe("predefined recommendation model ablations", () => {
   });
 });
 describe("model evidence scope labels", () => {
-  it("does not describe all-history model evidence as patch-specific (FlyQuest 16.16, real snapshot)", async () => {
+  it("does not describe all-history model evidence as patch-specific and suppresses n<5 patch scopes (FlyQuest, real snapshot)", async () => {
     const { default: snapshot } = await import("@/lib/data/scout-snapshot.json");
     const { scoutSnapshotApiPayload } = await import("@/lib/data/scout-snapshot");
     const { recommendWithModel } = await import("./models");
     const payload = scoutSnapshotApiPayload(snapshot, "fly");
     expect(payload).not.toBeNull();
-    const state: SeriesState = { ...createEmptySeries({ format: "Bo3", opponentId: "fly", patch: "16.16" }) };
-    const pick = recommendWithModel(payload!.recommendationEvidence, state, "pick", payload!.recommendationModelConfig, "16.16");
-    const ban = recommendWithModel(payload!.recommendationEvidence, state, "ban", payload!.recommendationModelConfig, "16.16");
+    // 16.16 has only 2 games (< MIN_PUBLIC_GAMES = 5) and must be suppressed in the public payload.
+    expect(payload!.summaries["16.16"]).toBeUndefined();
+    expect(payload!.recommendationEvidence.byPatch["16.16"]).toBeUndefined();
+
+    // Verify scope labeling using an allowed >=5-game patch scope (fly/16.10, n=5).
+    const state: SeriesState = { ...createEmptySeries({ format: "Bo3", opponentId: "fly", patch: "16.10" }) };
+    const pick = recommendWithModel(payload!.recommendationEvidence, state, "pick", payload!.recommendationModelConfig, "16.10");
+    const ban = recommendWithModel(payload!.recommendationEvidence, state, "ban", payload!.recommendationModelConfig, "16.10");
 
     for (const ranking of [pick, ban]) {
-      expect(ranking.scope).toMatchObject({ modelUsesPatch: false, selectedPatchDrafts: 2, modelDrafts: 32 });
-      expect(ranking.scope?.label).toContain("Filter: patch 16.16 (2 games)");
+      expect(ranking.scope).toMatchObject({ modelUsesPatch: false, selectedPatchDrafts: 5, modelDrafts: 32 });
+      expect(ranking.scope?.label).toContain("Filter: patch 16.10 (5 games)");
       expect(ranking.scope?.label).toContain("ignores patch");
-      expect(ranking.shortlist.every((candidate) => !candidate.evidenceScope.includes("16.16"))).toBe(true);
+      expect(ranking.shortlist.every((candidate) => !candidate.evidenceScope.includes("16.10"))).toBe(true);
     }
 
     const all = recommendWithModel(payload!.recommendationEvidence, state, "pick", payload!.recommendationModelConfig, "all");
     expect(all.scope).toMatchObject({ modelUsesPatch: false, selectedPatchDrafts: null, modelDrafts: 32 });
-    const patchAware = rankByModel(payload!.recommendationEvidence, state, "pick", "patch-shrunk", { patchFilter: "16.16" });
+    const patchAware = rankByModel(payload!.recommendationEvidence, state, "pick", "patch-shrunk", { patchFilter: "16.10" });
     expect(patchAware.scope?.modelUsesPatch).toBe(true);
-    expect(patchAware.scope?.label).toContain("patch 16.16 (2 games) shrunk toward");
+    expect(patchAware.scope?.label).toContain("patch 16.10 (5 games) shrunk toward");
   });
 });
 

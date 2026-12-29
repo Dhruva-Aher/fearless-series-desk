@@ -11,9 +11,11 @@ import { ScoutSkeleton } from "./ScoutSkeleton";
 export function TendencyPanel({
   pack,
   loading,
+  suppressedMessage,
 }: {
   pack: TendencyPack;
   loading?: boolean;
+  suppressedMessage?: string;
 }) {
   const shifts = buildTendencyShifts(pack.topPicks);
   const answers = pack.answersAfterBan
@@ -42,14 +44,22 @@ export function TendencyPanel({
         <p className="text-sm leading-relaxed text-muted sm:max-w-xs sm:text-right">
           {loading
             ? "Loading draft sample…"
-            : `${pack.matchCount} drafts · ${pack.dateRange.from || "no dates"} → ${
-                pack.dateRange.to || "no dates"
-              }${pack.patchFilter !== "all" ? ` · patch ${pack.patchFilter}` : " · all patches"}`}
+            : suppressedMessage
+              ? suppressedMessage
+              : `${pack.matchCount} drafts${
+                  pack.dateRange.from
+                    ? ` · ${pack.dateRange.from === pack.dateRange.to || !pack.dateRange.to ? pack.dateRange.from : `${pack.dateRange.from} → ${pack.dateRange.to}`}`
+                    : ""
+                }${pack.patchFilter !== "all" ? ` · patch ${pack.patchFilter}` : " · all patches"}`}
         </p>
       </header>
 
       {loading ? (
         <ScoutSkeleton />
+      ) : suppressedMessage ? (
+        <p className="rounded-sm border border-line bg-surface-raised px-4 py-3 text-sm text-muted">
+          {suppressedMessage}
+        </p>
       ) : pack.matchCount === 0 ? (
         <p className="rounded-sm border border-line bg-surface-raised px-4 py-3 text-sm text-muted">
           No drafts in this sample. Choose another opponent or patch window.

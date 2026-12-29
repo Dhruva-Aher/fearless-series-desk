@@ -8,10 +8,12 @@ export function WinImpactPanel({
   impact,
   opponentName,
   loading,
+  suppressedMessage,
 }: {
   impact: WinImpact;
   opponentName: string;
   loading?: boolean;
+  suppressedMessage?: string;
 }) {
   return (
     <section className="section-anchor space-y-3" aria-labelledby="win-impact-heading">
@@ -32,6 +34,10 @@ export function WinImpactPanel({
 
       {loading ? (
         <ScoutSkeleton />
+      ) : suppressedMessage ? (
+        <p className="rounded-sm border border-line bg-surface-raised px-4 py-3 text-sm text-muted">
+          {suppressedMessage}
+        </p>
       ) : impact.rows.length === 0 ? (
         <p className="rounded-sm border border-line bg-surface-raised px-4 py-3 text-sm text-muted">
           Not enough data yet for a draft call ({impact.draftCount} drafts).

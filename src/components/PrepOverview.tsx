@@ -26,6 +26,7 @@ export function PrepOverview({
   provenance,
   pack,
   loading,
+  suppressedMessage,
   pickRanking,
   banRanking,
   decision,
@@ -47,6 +48,7 @@ export function PrepOverview({
   provenance: string;
   pack: TendencyPack;
   loading: boolean;
+  suppressedMessage?: string;
   pickRanking: ModelRanking | null;
   banRanking: ModelRanking | null;
   decision: CoachingDecision;
@@ -129,7 +131,9 @@ export function PrepOverview({
           <div className="space-y-3">
             <article className="border border-line bg-surface-raised px-4 py-3">
               <p className="eyebrow">What to prepare for</p>
-              {pack.matchCount === 0 ? (
+              {suppressedMessage ? (
+                <p className="mt-2 text-sm text-muted">{suppressedMessage}</p>
+              ) : pack.matchCount === 0 ? (
                 <p className="mt-2 text-sm text-muted">No aggregate games are available for this opponent and patch filter.</p>
               ) : (
                 <>
@@ -161,8 +165,13 @@ export function PrepOverview({
                 </>
               )}
               <p className="mt-3 text-xs text-muted">
-                Sample: {pack.matchCount} games
-                {pack.dateRange.from ? ` · ${pack.dateRange.from} to ${pack.dateRange.to}` : ""}.
+                {suppressedMessage
+                  ? suppressedMessage
+                  : `Sample: ${pack.matchCount} games${
+                      pack.dateRange.from
+                        ? ` · ${pack.dateRange.from === pack.dateRange.to || !pack.dateRange.to ? pack.dateRange.from : `${pack.dateRange.from}–${pack.dateRange.to}`}`
+                        : ""
+                    }.`}
               </p>
             </article>
 
