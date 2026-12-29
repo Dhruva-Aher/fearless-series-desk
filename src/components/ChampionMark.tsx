@@ -53,7 +53,7 @@ export function ChampionMark({
     <img
       key={src}
       src={src}
-      alt=""
+      alt={name}
       width={size === "sm" ? 24 : 32}
       height={size === "sm" ? 24 : 32}
       loading={size === "sm" ? "lazy" : "eager"}

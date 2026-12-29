@@ -127,8 +127,8 @@ export function SeriesTree({
       </header>
 
       <div
-        className="grid gap-1.5"
-        style={{ gridTemplateColumns: `repeat(${state.games.length}, minmax(0, 1fr))` }}
+        className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:[grid-template-columns:repeat(var(--series-games),minmax(0,1fr))]"
+        style={{ ["--series-games" as string]: String(state.games.length) }}
         role="tablist"
         aria-label="Series games"
       >
@@ -154,7 +154,7 @@ export function SeriesTree({
               }`}
             >
               <span className="text-sm font-semibold">Game {g.gameIndex}<span className="sr-only">,</span></span>
-              <span className={`truncate text-[0.68rem] ${gameConflicts > 0 ? "font-semibold text-danger" : gameLocked ? "text-ok" : "text-faint"}`}>
+              <span className={`max-w-full truncate text-[0.68rem] ${gameConflicts > 0 ? "font-semibold text-danger" : gameLocked ? "text-ok" : "text-faint"}`}>
                 {gameLocked
                   ? "Locked"
                   : gameConflicts > 0

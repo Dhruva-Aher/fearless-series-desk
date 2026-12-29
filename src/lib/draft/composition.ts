@@ -31,16 +31,36 @@ function poolsFor(championId: string, pools: RolePools | null): CompetitiveRole[
   return COMPETITIVE_ROLES.filter((role) => (pools[role] ?? []).includes(championId));
 }
 
-/** Maximum matching of distinct champions onto distinct roles. */
-export function assignRoles(championIds: readonly string[], pools: RolePools): RoleAssignment[] {
+export interface LockedRoleAssignment {
+  championId: string;
+  role: CompetitiveRole;
+}
+
+/** Maximum matching of distinct champions onto distinct roles. Locked assignments stay fixed. */
+export function assignRoles(
+  championIds: readonly string[],
+  pools: RolePools,
+  lockedAssignments: readonly LockedRoleAssignment[] = [],
+): RoleAssignment[] {
   const champions = Array.from(new Set(championIds.filter(Boolean)));
   const roleOwner = new Map<CompetitiveRole, string>();
+  const lockedChampion = new Map<string, CompetitiveRole>();
+  for (const lock of lockedAssignments) {
+    if (!champions.includes(lock.championId)) return [];
+    if (lockedChampion.has(lock.championId) || roleOwner.has(lock.role)) return [];
+    if (!poolsFor(lock.championId, pools).includes(lock.role)) return [];
+    lockedChampion.set(lock.championId, lock.role);
+    roleOwner.set(lock.role, lock.championId);
+  }
 
   function place(championId: string, seen: Set<CompetitiveRole>): boolean {
+    if (lockedChampion.has(championId)) return roleOwner.get(lockedChampion.get(championId)!) === championId;
     for (const role of poolsFor(championId, pools)) {
       if (seen.has(role)) continue;
+      if ([...lockedChampion.values()].includes(role)) continue;
       seen.add(role);
       const occupant = roleOwner.get(role);
+      if (occupant && lockedChampion.has(occupant)) continue;
       if (!occupant || place(occupant, seen)) {
         roleOwner.set(role, championId);
         return true;
@@ -49,7 +69,12 @@ export function assignRoles(championIds: readonly string[], pools: RolePools): R
     return false;
   }
 
-  for (const championId of champions) place(championId, new Set());
+  for (const championId of champions) {
+    if (lockedChampion.has(championId)) continue;
+    place(championId, new Set());
+  }
+  const lockedPlaced = [...lockedChampion.entries()].every(([championId, role]) => roleOwner.get(role) === championId);
+  if (!lockedPlaced) return [];
   return COMPETITIVE_ROLES.flatMap((role) => {
     const championId = roleOwner.get(role);
     return championId ? [{ role, championId }] : [];

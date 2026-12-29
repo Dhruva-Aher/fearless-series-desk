@@ -121,45 +121,55 @@ export function selectCoachingDecision(input: DecisionInput): CoachingDecision {
   if (state.format === "Bo5" && input.exercisePools && (state.lockedGames ?? []).includes(4)) {
     const outlook = analyzeGame5Outlook(state);
     if (!outlook.feasible) {
+      const roles = outlook.uncoveredRoles;
+      const role = roles.length === 1 ? roles[0] : null;
+      const roleLabel = roles.length === 0
+        ? "the remaining roles"
+        : roles.length === 1
+          ? roles[0]
+          : roles.join(" and ");
       return {
         category: "future-invalid",
-        headline: "The Game 5 plan cannot cover five roles.",
-        explanation: "The current Game 5 selections and unavailable champions leave no feasible completion.",
+        headline: `The Game 5 plan cannot cover ${roleLabel}.`,
+        explanation: outlook.conflictExplanation
+          ?? "The current Game 5 selections and unavailable champions leave no feasible completion.",
         evidence: outlook.assignedChampionIds.map(championName),
         championIds: outlook.assignedChampionIds,
-        role: "jungle",
+        role,
         gameIndex: 5,
         source: "Game 5 outlook",
         uncertainty: "This uses the labelled hypothetical exercise pools.",
-        actionLabel: "Inspect Game 5 jungle availability",
+        actionLabel: role ? `Inspect Game 5 ${role} availability` : "Inspect the Game 5 role conflict",
         destination: "draft",
       };
     }
     if (outlook.assignedChampionIds.length === 5) {
+      const assigned = outlook.assignedJungleId;
+      const backups = outlook.jungleOptions;
       return {
-        category: outlook.jungleOptions.length === 0 ? "critical-champion" : "flexibility",
-        headline: outlook.assignedJungleId
-          ? `Game 5 jungle is ${championName(outlook.assignedJungleId)}.`
+        category: backups.length === 0 ? "critical-champion" : "flexibility",
+        headline: assigned
+          ? `Game 5 jungle is ${championName(assigned)}.`
           : "Game 5 covers five roles.",
-        explanation: outlook.jungleOptions.length === 0
+        explanation: backups.length === 0
           ? "The composition is complete. No backup jungler remains under these assumptions."
-          : `The composition is complete. Backup jungler${outlook.jungleOptions.length === 1 ? "" : "s"}: ${outlook.jungleOptions.map(championName).join(", ")}.`,
-        evidence: outlook.jungleOptions.map(championName),
-        championIds: outlook.assignedJungleId ? [outlook.assignedJungleId, ...outlook.jungleOptions] : outlook.jungleOptions,
+          : `The composition is complete. ${championName(assigned ?? backups[0])} is assigned. Backup jungler${backups.length === 1 ? "" : "s"}: ${backups.map(championName).join(", ")}.`,
+        evidence: backups.map(championName),
+        championIds: assigned ? [assigned, ...backups] : backups,
         role: "jungle",
         gameIndex: 5,
         source: "Game 5 outlook",
-        uncertainty: "A feasible assignment is not a prediction that the lineup wins.",
+        uncertainty: "A backup is an unused alternative. Losing it does not by itself invalidate a completed assignment.",
         actionLabel: "Review the Game 5 composition",
         destination: "draft",
       };
     }
-    if (outlook.jungleOptions.length === 1) {
+    if (!outlook.assignedJungleId && outlook.jungleOptions.length === 1) {
       const championId = outlook.jungleOptions[0];
       return {
         category: "critical-champion",
-        headline: `Game 5 jungle depends on ${championName(championId)}.`,
-        explanation: "Only one jungle completion remains under the current series constraints.",
+        headline: `Game 5 jungle has one remaining completion: ${championName(championId)}.`,
+        explanation: "Jungle is still unfilled, and only one legal jungler remains under the current series constraints.",
         evidence: [championName(championId)],
         championIds: [championId],
         role: "jungle",

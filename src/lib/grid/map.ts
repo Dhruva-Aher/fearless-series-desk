@@ -27,6 +27,8 @@ export interface GridGameTeam {
   name?: string;
   side?: string;
   won?: boolean;
+  firstKill?: boolean;
+  objectives?: Array<{ type?: string; completedFirst?: boolean }>;
   players?: GridPlayer[];
 }
 

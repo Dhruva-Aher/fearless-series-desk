@@ -92,5 +92,56 @@ describe("coaching decision selector", () => {
     });
     expect(decision.gameIndex).toBe(5);
     expect(decision.headline).toContain("Graves");
+    expect(decision.headline).not.toMatch(/depends on Kindred/i);
+  });
+
+  it("does not treat an assigned jungler as a dependency on its backup", () => {
+    const pools = bo5TradeoffRolePools();
+    const context = { c9Pools: pools.c9, opponentPools: pools.opponent };
+    let state = createBo5TradeoffPlan();
+    for (const gameIndex of [1, 2, 3, 4] as const) state = lockGame(state, gameIndex, context);
+    state = {
+      ...state,
+      games: state.games.map((game) => game.gameIndex === 5 ? { ...game, plannedPicks: ["graves"] } : game),
+    };
+    const decision = selectCoachingDecision({
+      state,
+      opponentName: "FlyQuest",
+      pack,
+      patchLabel: "All patches",
+      exercisePools: pools,
+      rankingsReady: true,
+    });
+    expect(decision.headline).not.toMatch(/depends on Kindred/i);
+  });
+
+  it("names the support shortage after Lulu is banned", () => {
+    const pools = bo5TradeoffRolePools();
+    const context = { c9Pools: pools.c9, opponentPools: pools.opponent };
+    let state = createBo5TradeoffPlan();
+    for (const gameIndex of [1, 2, 3, 4] as const) state = lockGame(state, gameIndex, context);
+    state = {
+      ...state,
+      games: state.games.map((game) => game.gameIndex === 5
+        ? {
+            ...game,
+            priorityBans: ["lulu"],
+            plannedPicks: ["renekton", "graves", "leblanc", "aphelios"],
+            opponentPicks: ["irelia", "kindred", "ryze", "caitlyn", "thresh"],
+          }
+        : game),
+    };
+    const decision = selectCoachingDecision({
+      state,
+      opponentName: "FlyQuest",
+      pack,
+      patchLabel: "All patches",
+      exercisePools: pools,
+      rankingsReady: true,
+    });
+    expect(decision.category).toBe("future-invalid");
+    expect(decision.role).toBe("support");
+    expect(decision.headline).toMatch(/support/i);
+    expect(decision.actionLabel).not.toMatch(/jungle/i);
   });
 });

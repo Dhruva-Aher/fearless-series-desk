@@ -24,3 +24,5 @@ Removing a name does not make a reconstructable extract redistributable. Aggrega
 ## Runtime rule
 
 `/api/scout` attaches player intelligence only when authorized local GRID files are present on that machine. The public snapshot is unchanged. A host without those files serves the Players tab from illustrative tags and coach-entered profiles.
+
+`/api/history` serves local league scopes, separated historical populations, and historical replay only when the authorized folder is present and `.local-cache/` has been built. Those files are gitignored. The public host returns an unavailable response and does not load the reconstruction.

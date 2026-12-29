@@ -1,6 +1,6 @@
 # Historical recommendation backtest
 
-Generated 2026-12-28 from 142 official GRID game records across 53 dated series (2025-01-25 to 2026-10-03). The artifact contains aggregate metrics only; no match-level rows or identifiers are published.
+Generated 2026-12-29 from 142 official GRID game records across 53 dated series (2025-01-25 to 2026-10-03). The artifact contains aggregate metrics only; no match-level rows or identifiers are published.
 
 The original chronological split used 31 warm-up series, 10 validation series, and 12 evaluation series. This is the previously published and inspected benchmark, not an untouched test set. Original evaluation period: 2026-06-13–2026-10-03. Prior strength was selected by validation Brier score: 20.
 

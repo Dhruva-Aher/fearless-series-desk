@@ -16,7 +16,8 @@ import { comparePatchesDescending } from "@/lib/data/patches";
 import { registerChampionNames } from "@/lib/data/champions";
 import { emptyScoutSummary, type ScoutSnapshotApiPayload } from "@/lib/data/scout-snapshot";
 import { recommendWithModel } from "@/lib/analytics/models";
-import { createEmptySeries, hasPlanContent, toggleGameChampion } from "@/lib/fearless/engine";
+import { championRestriction, createEmptySeries, hasPlanContent } from "@/lib/fearless/engine";
+import { applyChampionSelection } from "@/lib/fearless/actions";
 import { applyChampionScenario, championRolePools, illustrativeC9RolePools } from "@/lib/scenario/simulate";
 import { championName } from "@/lib/data/champions";
 import type { SeriesFormat, SeriesState } from "@/lib/types";
@@ -30,6 +31,9 @@ import { RightNowPanel } from "./RightNowPanel";
 import { ScenarioSimulator } from "./ScenarioSimulator";
 import { SelfScoutPanel } from "./SelfScoutPanel";
 import { SeriesTree } from "./SeriesTree";
+import { SeriesStressPanel } from "./SeriesStressPanel";
+import { HistoricalReplayPanel } from "./HistoricalReplayPanel";
+import { LocalScopePanel } from "./LocalScopePanel";
 import { TendencyPanel } from "./TendencyPanel";
 import { WinImpactPanel } from "./WinImpactPanel";
 
@@ -54,6 +58,7 @@ export function SeriesDesk() {
   const [seriesKey, setSeriesKey] = useState(0);
   const [workspace, setWorkspace] = useState<Workspace>("overview");
   const [tradeoffDemo, setTradeoffDemo] = useState(false);
+  const [stressBudget, setStressBudget] = useState<0 | 1 | 2>(1);
   const [undoState, setUndoState] = useState<SeriesState | null>(null);
   const [focusChampionId, setFocusChampionId] = useState<string | undefined>();
   const [controlsOpen, setControlsOpen] = useState(false);
@@ -199,7 +204,7 @@ export function SeriesDesk() {
     setOpponentId("fly");
     setFormat("Bo5");
     setPatch("all");
-    setWorkspace("scenario");
+    setWorkspace("overview");
     setState(createBo5TradeoffPlan());
     setTradeoffDemo(true);
     setUndoState(null);
@@ -219,6 +224,11 @@ export function SeriesDesk() {
 
   const opponentObservedPickIds = pack.topPicks.map((row) => row.championId);
   const demoComparison = tradeoffDemo ? compareTradeoffFromState(state) : null;
+  const exerciseCall = !demoComparison
+    ? undefined
+    : demoComparison.mode === "locked"
+      ? formatGame5Outlook(demoComparison)
+      : `Keep Sejuani or use Kindred. Game 5 jungle if Sejuani stays: ${demoComparison.keep.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}. Game 5 jungle if Kindred is used: ${demoComparison.alternative.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}.`;
   const lockPools = tradeoffDemo
     ? bo5TradeoffRolePools()
     : {
@@ -236,12 +246,14 @@ export function SeriesDesk() {
   const modelConfig = snapshot?.recommendationModelConfig;
   const evidence = snapshot?.recommendationEvidence;
   const rankingsReady = !loadingScout && snapshot?.opponentId === opponentId && evidence && modelConfig;
-  const pickRanking = rankingsReady
-    ? recommendWithModel(evidence, state, "pick", modelConfig, patch)
-    : null;
-  const banRanking = rankingsReady
-    ? recommendWithModel(evidence, state, "ban", modelConfig, patch)
-    : null;
+  const pickRanking = useMemo(
+    () => (rankingsReady ? recommendWithModel(evidence, state, "pick", modelConfig, patch) : null),
+    [rankingsReady, evidence, state, modelConfig, patch],
+  );
+  const banRanking = useMemo(
+    () => (rankingsReady ? recommendWithModel(evidence, state, "ban", modelConfig, patch) : null),
+    [rankingsReady, evidence, state, modelConfig, patch],
+  );
   const decision = selectCoachingDecision({
     state,
     opponentName,
@@ -369,7 +381,7 @@ export function SeriesDesk() {
           </form>
         </div>
         <nav className="border-t border-line px-4 py-1.5 sm:px-6" aria-label="Coaching workflow">
-          <div className="mx-auto flex w-full max-w-[110rem] gap-1 overflow-x-auto">
+          <div className="mx-auto flex w-full min-w-0 max-w-[110rem] flex-wrap gap-1">
             {WORKSPACES.map((item) => (
               <button
                 key={item.id}
@@ -386,6 +398,9 @@ export function SeriesDesk() {
             ))}
           </div>
         </nav>
+        <p className="mx-auto w-full max-w-[110rem] px-4 pt-2 text-xs text-muted sm:px-6">
+          Current call: {tradeoffDemo && exerciseCall ? exerciseCall : decision.headline}
+        </p>
         <div className="mx-auto hidden w-full max-w-[110rem] flex-col gap-1 border-t border-line px-4 py-1.5 text-xs text-muted sm:flex sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:px-6">
           <p role="status" aria-live="polite" aria-atomic="true" className="hidden min-w-0 sm:block sm:flex-1">
             {loadingScout ? "Loading opponent drafts…" : provenance}
@@ -481,14 +496,18 @@ export function SeriesDesk() {
               {state.activeGameIndex === 5 && !state.lockedGames?.includes(5) ? (
                 <button
                   type="button"
-                  className="touch-target border border-line-strong px-3 py-1.5 text-xs font-semibold text-ink"
+                  className="touch-target border border-line-strong px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-40"
+                  disabled={championRestriction(state, 5, "opponentPicks", "graves").kind !== "available"}
+                  title={championRestriction(state, 5, "opponentPicks", "graves").kind === "available"
+                    ? "Record that the opponent selected Graves"
+                    : "Graves cannot be selected by the opponent in the current Game 5 state"}
                   onClick={() => {
-                    const game5 = state.games.find((game) => game.gameIndex === 5);
-                    if (!game5 || game5.opponentPicks.includes("graves") || game5.plannedPicks.includes("graves") || state.spentChampions.includes("graves")) {
-                      setCompletionNote("Graves is already unavailable, so the opponent cannot take it now.");
+                    const result = applyChampionSelection(state, 5, "opponentPicks", "graves");
+                    if (!result.changed) {
+                      setCompletionNote(result.explanation);
                       return;
                     }
-                    commitPlan(toggleGameChampion(state, 5, "opponentPicks", "graves"));
+                    commitPlan(result.state);
                     setCompletionNote("The opponent took Graves. Existing C9 selections were left unchanged.");
                     setWorkspace("draft");
                   }}
@@ -515,7 +534,7 @@ export function SeriesDesk() {
       ) : null}
 
       <main id="main-content" tabIndex={-1} className="no-print mx-auto w-full max-w-[110rem] flex-1 px-4 py-3 sm:px-6">
-        <div hidden={workspace !== "overview"}>
+        <div hidden={workspace !== "overview"} className="space-y-3">
           <PrepOverview
             opponentName={opponentName}
             format={state.format}
@@ -527,12 +546,34 @@ export function SeriesDesk() {
             pickRanking={pickRanking}
             banRanking={banRanking}
             decision={decision}
-            onDecision={runDecision}
+            onDecision={tradeoffDemo ? () => setWorkspace("draft") : runDecision}
             onExploreTradeoff={seedBo5Tradeoff}
+            onOpenStress={() => {
+              setWorkspace("overview");
+              document.getElementById("stress-heading")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
             onOpenDraft={() => setWorkspace("draft")}
             onOpenScouting={() => setWorkspace("scouting")}
             onOpenPlayers={() => setWorkspace("players")}
             onCompareChampion={compareChampion}
+            rolePools={tradeoffDemo ? lockPools.c9 : undefined}
+            exerciseActive={tradeoffDemo}
+            exerciseOutlook={exerciseCall}
+          />
+          <SeriesStressPanel
+            state={state}
+            pools={{ c9: lockPools.c9, opponent: lockPools.opponent }}
+            hypothetical={tradeoffDemo}
+            onApply={commitPlan}
+            canUndo={undoState !== null}
+            budget={stressBudget}
+            onBudgetChange={setStressBudget}
+            onUndo={() => {
+              if (!undoState) return;
+              setState(undoState);
+              setUndoState(null);
+              setCompletionNote(null);
+            }}
           />
         </div>
 
@@ -549,12 +590,13 @@ export function SeriesDesk() {
               Pool tags for Game {active.gameIndex} C9 picks <span className="font-normal text-faint">· {tradeoffDemo ? "exercise pools, not roster data" : "illustrative, not roster data"}</span>
             </summary>
             <div className="pt-2">
-              <PoolStress plannedPicks={active.plannedPicks} />
+              <PoolStress plannedPicks={active.plannedPicks} exercisePools={tradeoffDemo ? lockPools.c9 : undefined} />
             </div>
           </details>
         </div>
 
         <div hidden={workspace !== "scouting"} className="space-y-6">
+          <LocalScopePanel opponentId={opponentId} opponentName={opponentName} />
           <RightNowPanel
             state={state}
             evidence={snapshot?.recommendationEvidence}
@@ -567,6 +609,7 @@ export function SeriesDesk() {
           <TendencyPanel pack={pack} loading={loadingScout} />
           <WinImpactPanel impact={impact} opponentName={opponentName} loading={loadingScout} />
           <SelfScoutPanel opponentName={opponentName} scout={scout} loading={loadingScout} />
+          <HistoricalReplayPanel />
         </div>
 
         <div hidden={workspace !== "players"}>
@@ -615,6 +658,8 @@ export function SeriesDesk() {
             patchFilter={patch}
             playerIntelligence={snapshot?.playerIntelligence}
             exercisePools={tradeoffDemo}
+            stressPools={{ c9: lockPools.c9, opponent: lockPools.opponent }}
+            stressBudget={stressBudget}
           />
         </div>
       </main>
@@ -630,6 +675,8 @@ export function SeriesDesk() {
           patchFilter={patch}
           playerIntelligence={snapshot?.playerIntelligence}
           exercisePools={tradeoffDemo}
+          stressPools={{ c9: lockPools.c9, opponent: lockPools.opponent }}
+          stressBudget={stressBudget}
           sheetId="series-one-pager-print"
         />
       </div>

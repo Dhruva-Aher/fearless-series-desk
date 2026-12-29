@@ -11,10 +11,11 @@ import type { SeriesState, TendencyPack, TendencyStat } from "@/lib/types";
 import { pct } from "@/lib/format";
 import { maxGames, spendChampions } from "@/lib/fearless/engine";
 import type { PlayerIntelligence } from "@/lib/insights/players";
-import { analyzeRoleFeasibility, COMPETITIVE_ROLES } from "@/lib/scenario/feasibility";
+import { analyzeRoleFeasibility, COMPETITIVE_ROLES, type RolePools } from "@/lib/scenario/feasibility";
 import { illustrativeC9RolePools, observedRolePoolsFromProfiles } from "@/lib/scenario/simulate";
 import { bo5TradeoffRolePools } from "@/lib/data/demo-plan";
 import { analyzeGame5Outlook, formatGame5Outlook } from "@/lib/data/tradeoff-comparison";
+import { stressTestPlan } from "@/lib/strategy/stress";
 import { RIOT_LEGAL_BOILERPLATE } from "@/lib/data/ddragon";
 
 function statLine(rows: TendencyStat[]): string {
@@ -40,6 +41,8 @@ export function OnePager({
   patchFilter = "all",
   playerIntelligence,
   exercisePools = false,
+  stressPools,
+  stressBudget = 1,
   sheetId = "series-one-pager",
 }: {
   state: SeriesState;
@@ -51,6 +54,8 @@ export function OnePager({
   patchFilter?: string | "all";
   playerIntelligence?: PlayerIntelligence;
   exercisePools?: boolean;
+  stressPools?: { c9: RolePools; opponent: RolePools | null };
+  stressBudget?: 0 | 1 | 2;
   sheetId?: string;
 }) {
   const playerScope = playerIntelligence
@@ -58,22 +63,30 @@ export function OnePager({
     : undefined;
   const observedPools = playerScope ? observedRolePoolsFromProfiles(playerScope.c9Players) : null;
   const usesObservedPools = Boolean(observedPools && Object.values(observedPools).some((ids) => ids.length > 0));
-  const reportGameIndex = ([...state.games].reverse().find((game) => (state.lockedGames ?? []).includes(game.gameIndex))?.gameIndex
-    ?? state.games.find((game) => game.plannedPicks.length > 0 || game.opponentPicks.length > 0)?.gameIndex
-    ?? 1) as SeriesState["activeGameIndex"];
+  const committedGames = state.games.filter((game) =>
+    (state.lockedGames ?? []).includes(game.gameIndex)
+    || game.plannedPicks.length > 0
+    || game.opponentPicks.length > 0,
+  );
+  const reportGameIndex = (committedGames.at(-1)?.gameIndex ?? 1) as SeriesState["activeGameIndex"];
   const activeGame = state.games.find((game) => game.gameIndex === reportGameIndex);
   const futureGames = Math.max(0, maxGames(state.format) - reportGameIndex);
   const exercise = exercisePools ? bo5TradeoffRolePools() : null;
-  const planningPools = exercise?.c9 ?? (usesObservedPools && observedPools ? observedPools : illustrativeC9RolePools());
+  const planningPools = stressPools?.c9 ?? exercise?.c9 ?? (usesObservedPools && observedPools ? observedPools : illustrativeC9RolePools());
+  const reservedPicks = state.games
+    .filter((game) => !(state.lockedGames ?? []).includes(game.gameIndex))
+    .flatMap((game) => [...game.plannedPicks, ...game.opponentPicks]);
   const futurePool = analyzeRoleFeasibility({
     rolePools: planningPools,
     gamesRemaining: futureGames,
-    unavailableChampionIds: spendChampions(state.spentChampions, [
-      ...(activeGame?.plannedPicks ?? []),
-      ...(activeGame?.opponentPicks ?? []),
-    ]),
+    unavailableChampionIds: spendChampions(state.spentChampions, reservedPicks),
   });
   const game5Outlook = exercise ? analyzeGame5Outlook(state) : null;
+  const stress = stressTestPlan(
+    state,
+    stressPools ?? { c9: planningPools, opponent: exercise?.opponent ?? null },
+    stressBudget,
+  );
   const shortRoles = COMPETITIVE_ROLES.filter((role) => futurePool.perRole[role].shortage > 0);
   const tightestRoles = [...COMPETITIVE_ROLES]
     .sort((a, b) => futurePool.perRole[a].liveOptions.length - futurePool.perRole[b].liveOptions.length)
@@ -95,53 +108,68 @@ export function OnePager({
       aria-labelledby={`${sheetId}-heading`}
     >
       <div className="print-summary hidden print:block">
-        <h2 className="text-base font-semibold">C9 vs {opponent?.name ?? state.opponentId}</h2>
-        <p className="text-[10px]">
+        <h2 className="text-xl font-semibold">C9 vs {opponent?.name ?? state.opponentId}</h2>
+        <p className="mt-1 text-sm">
           {state.format} Fearless · {pack.patchFilter === "all" ? "All patches" : `Patch ${pack.patchFilter}`} · {pack.matchCount} opponent games.
-          {" "}Scouting: {topBans[0] ? `most banned ${championName(topBans[0].championId)} ${topBans[0].count}/${topBans[0].sampleSize}` : "no repeated ban"}
-          {pack.topPicks[0] ? ` · most picked ${championName(pack.topPicks[0].championId)} ${pack.topPicks[0].count}/${pack.topPicks[0].sampleSize}` : ""}.
-          {" "}Priority bans: {topBans.slice(0, 4).map((row) => championName(row.championId)).join(", ") || "none"}.
+          Historical counts are sample frequencies, not a prediction of the next draft.
         </p>
-        <table className="mt-1.5 w-full border-collapse text-[10px]">
-          <thead>
-            <tr>
-              <th className="border border-line px-1 py-0.5 text-left">Game</th>
-              <th className="border border-line px-1 py-0.5 text-left">Bans</th>
-              <th className="border border-line px-1 py-0.5 text-left">C9</th>
-              <th className="border border-line px-1 py-0.5 text-left">Opponent</th>
-              <th className="border border-line px-1 py-0.5 text-left">Note</th>
-            </tr>
-          </thead>
-          <tbody>
-            {state.games.map((game) => {
-              const note = game.winCondition || game.notes || "—";
-              return (
-                <tr key={game.gameIndex}>
-                  <td className="border border-line px-1 py-0.5">{game.gameIndex}</td>
-                  <td className="border border-line px-1 py-0.5">{game.priorityBans.map(championName).join(", ") || "—"}</td>
-                  <td className="border border-line px-1 py-0.5">{game.plannedPicks.map(championName).join(", ") || "—"}</td>
-                  <td className="border border-line px-1 py-0.5">{game.opponentPicks.map(championName).join(", ") || "—"}</td>
-                  <td className="border border-line px-1 py-0.5">{note.length > 72 ? `${note.slice(0, 69)}…` : note}</td>
+        <div className="print-summary-grid mt-3 grid grid-cols-2 gap-4">
+          <div>
+            <h3 className="text-sm font-semibold">Opponent tendencies</h3>
+            <p className="mt-1 text-sm">Most banned: {topBans[0] ? `${championName(topBans[0].championId)} ${topBans[0].count}/${topBans[0].sampleSize}` : "no repeated ban"}.</p>
+            <p className="text-sm">Most picked: {pack.topPicks[0] ? `${championName(pack.topPicks[0].championId)} ${pack.topPicks[0].count}/${pack.topPicks[0].sampleSize}` : "no repeated pick"}.</p>
+            <p className="text-sm">Priority bans: {topBans.slice(0, 4).map((row) => `${championName(row.championId)} ${row.count}/${row.sampleSize}`).join(", ") || "none"}.</p>
+            <p className="text-sm">Pick shortlist: {pack.topPicks.slice(0, 4).map((row) => `${championName(row.championId)} ${row.count}/${row.sampleSize}`).join(", ") || "none"}.</p>
+            <h3 className="mt-3 text-sm font-semibold">Series constraints</h3>
+            <p className="mt-1 text-sm">
+              {game5Outlook
+                ? formatGame5Outlook(game5Outlook)
+                : futureGames === 0
+                  ? "Final game of the series."
+                  : `After locked games and planned picks through Game ${reportGameIndex}: ${futurePool.maxCoveredSlots}/${futurePool.totalSlots} later C9 role slots coverable${shortRoles.length ? `; short ${shortRoles.join(", ")}` : ""}.`}
+            </p>
+            <p className="mt-2 text-sm">Stress test: {stress.explanation}</p>
+            {stress.witness ? <p className="mt-1 text-sm">Witness: {stress.witness.explanation}</p> : null}
+            {stress.repairs[0] ? <p className="mt-1 text-sm">Repair: {stress.repairs[0].explanation}</p> : null}
+            <p className="mt-1 text-sm">{stress.searchCoverage}</p>
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold">Game-by-game plan</h3>
+            <table className="mt-1.5 w-full border-collapse text-sm">
+              <thead>
+                <tr>
+                  <th className="border border-line px-1 py-0.5 text-left">Game</th>
+                  <th className="border border-line px-1 py-0.5 text-left">Bans</th>
+                  <th className="border border-line px-1 py-0.5 text-left">C9</th>
+                  <th className="border border-line px-1 py-0.5 text-left">Opponent</th>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        <p className="mt-1.5 text-[10px]">
-          {game5Outlook
-            ? formatGame5Outlook(game5Outlook)
-            : futureGames === 0
-              ? "Final game of the series."
-              : `After Game ${reportGameIndex}: ${futurePool.maxCoveredSlots}/${futurePool.totalSlots} later C9 role slots coverable${shortRoles.length ? `; short ${shortRoles.join(", ")}` : ""}.`}
-        </p>
-        <p className="mt-1 text-[10px]">
-          Spent: {state.spentChampions.length ? state.spentChampions.map(championName).join(", ") : "none"}.
-          {" "}Role coverage is unique-champion matching, not a win prediction.
-          {exercisePools ? " Game 5 exercise pools are hypothetical." : " Pool tags are illustrative."}
-          {" "}Historical counts are sample frequencies.
-          {playerIntelligence ? " Local player rows are omitted from this public sheet." : " Public report uses no player rows."}
-        </p>
-        <p className="mt-1 text-[8px] leading-snug">{RIOT_LEGAL_BOILERPLATE}</p>
+              </thead>
+              <tbody>
+                {state.games.map((game) => (
+                  <tr key={game.gameIndex}>
+                    <td className="border border-line px-1 py-0.5">{game.gameIndex}</td>
+                    <td className="border border-line px-1 py-0.5">{game.priorityBans.map(championName).join(", ") || "—"}</td>
+                    <td className="border border-line px-1 py-0.5">{game.plannedPicks.map(championName).join(", ") || "—"}</td>
+                    <td className="border border-line px-1 py-0.5">{game.opponentPicks.map(championName).join(", ") || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="mt-2 text-sm">
+              Spent: {state.spentChampions.length === 0 ? "none" : state.spentChampions.length <= 12 ? state.spentChampions.map(championName).join(", ") : `${state.spentChampions.length} champions spent`}.
+            </p>
+            <p className="mt-2 text-sm">
+              Role coverage is unique-champion matching, not a win prediction.
+              {exercisePools ? " Game 5 exercise pools are hypothetical." : " Pool tags are illustrative."}
+              {playerIntelligence ? " Local player rows stay on the desk and are omitted from this sheet." : " Public report uses no player rows."}
+            </p>
+            <h3 className="mt-3 text-sm font-semibold">Coaching notes</h3>
+            {state.games.map((game) => (
+              <p key={game.gameIndex} className="text-sm">Game {game.gameIndex}: {game.winCondition || game.notes || "none"}.</p>
+            ))}
+          </div>
+        </div>
+        <p className="mt-3 text-[9pt] leading-snug">{RIOT_LEGAL_BOILERPLATE}</p>
         {state.games.some((game) => (game.notes?.length ?? 0) > 140 || (game.winCondition?.length ?? 0) > 140) ? (
           <div className="print-continuation mt-4 break-before-page">
             <h3 className="text-sm font-semibold">Continuation · coaching notes</h3>
@@ -383,12 +411,15 @@ export function OnePager({
         {game5Outlook ? (
           <p className="mt-1 text-sm">{formatGame5Outlook(game5Outlook)}</p>
         ) : null}
+        <p className="mt-1 text-sm">Stress test: {stress.explanation}</p>
+        <p className="mt-1 text-sm text-muted">{stress.searchCoverage}</p>
+        {stress.repairs[0] ? <p className="mt-1 text-sm">Repair: {stress.repairs[0].explanation}</p> : null}
       </div>
 
       <div className="mt-4 grid gap-4 border-t border-line pt-3 md:grid-cols-2 print:mt-2 print:grid-cols-2 print:gap-3 print:pt-1">
         <div>
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
-            Future pool check (after Game {reportGameIndex})
+            Future pool check after locked games and every unlocked game that already has picks (through Game {reportGameIndex})
           </h3>
           {futureGames === 0 ? (
             <p className="mt-1 text-sm text-muted">Final game of the series; no later role slots.</p>

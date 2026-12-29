@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { assignRoles } from "./composition";
 import { completeJointComposition, type JointCompletionInput } from "./joint-completion";
-import type { RolePools } from "@/lib/scenario/feasibility";
+import { COMPETITIVE_ROLES, type RolePools } from "@/lib/scenario/feasibility";
+import type { CompetitiveRole } from "@/lib/types";
 
 const small: { c9: RolePools; opponent: RolePools } = {
   c9: {
@@ -20,11 +21,27 @@ const small: { c9: RolePools; opponent: RolePools } = {
   },
 };
 
+/** Exhaustive role search. It does not call production matching. */
+function independentAssignmentExists(picks: readonly string[], pools: RolePools): boolean {
+  const used = new Set<CompetitiveRole>();
+  function place(index: number): boolean {
+    if (index >= picks.length) return true;
+    for (const role of COMPETITIVE_ROLES) {
+      if (used.has(role) || !(pools[role] ?? []).includes(picks[index])) continue;
+      used.add(role);
+      if (place(index + 1)) return true;
+      used.delete(role);
+    }
+    return false;
+  }
+  return place(0);
+}
+
 function legal(picks: string[], pools: RolePools, blocked: Set<string>): boolean {
   return picks.length === 5
     && new Set(picks).size === 5
     && picks.every((id) => !blocked.has(id))
-    && assignRoles(picks, pools).length === 5;
+    && independentAssignmentExists(picks, pools);
 }
 
 function combinations(ids: string[], size: number): string[][] {
@@ -185,12 +202,25 @@ describe("joint constrained completion", () => {
       return seed / 2147483647;
     };
     const c9Ids = Array.from(new Set(Object.values(small.c9).flat()));
-    for (let round = 0; round < 20; round += 1) {
-      const c9Picks = random() > 0.5 ? [c9Ids[Math.floor(random() * c9Ids.length)]] : [];
-      const input = { c9Picks, opponentPicks: [] as string[], c9Pools: small.c9, opponentPools: small.opponent };
+    for (let round = 0; round < 2000; round += 1) {
+      const c9Picks = random() > 0.45 ? [c9Ids[Math.floor(random() * c9Ids.length)]] : [];
+      const opponentPicks = random() > 0.55 ? [Array.from(new Set(Object.values(small.opponent).flat()))[Math.floor(random() * 6)]].filter(Boolean) : [];
+      const banned = random() > 0.8 ? [c9Ids[Math.floor(random() * c9Ids.length)]] : [];
+      const input = {
+        c9Picks: c9Picks.filter((id) => !opponentPicks.includes(id) && !banned.includes(id)),
+        opponentPicks: opponentPicks.filter((id) => !banned.includes(id)),
+        c9Pools: small.c9,
+        opponentPools: small.opponent,
+        bannedChampionIds: banned,
+      };
       const exists = bruteForceExists(input);
       const result = completeJointComposition(input);
       expect(result.status === "conflict").toBe(!exists);
+      if (result.status === "conflict") continue;
+      expect(result.c9Picks.slice(0, input.c9Picks.length)).toEqual(input.c9Picks);
+      expect(result.opponentPicks.slice(0, input.opponentPicks.length)).toEqual(input.opponentPicks);
+      expect(assignRoles(result.c9Picks, small.c9)).toHaveLength(5);
+      expect(assignRoles(result.opponentPicks, small.opponent)).toHaveLength(5);
     }
   });
 
@@ -208,6 +238,104 @@ describe("joint constrained completion", () => {
     expect(result.opponentPicks.slice(0, 4)).toEqual(input.opponentPicks);
     expect(result.c9Picks).toHaveLength(5);
     expect(result.opponentPicks).toHaveLength(5);
+  });
+
+  it("reassigns a flexible existing champion instead of rejecting a legal completion", () => {
+    const input: JointCompletionInput = {
+      c9Picks: ["ksante", "maokai", "azir", "jinx"],
+      opponentPicks: ["ornn", "skarner", "ahri", "varus", "rell"],
+      c9Pools: {
+        top: ["ksante"],
+        jungle: ["maokai", "vi"],
+        mid: ["azir"],
+        bot: ["jinx"],
+        support: ["maokai"],
+      },
+      opponentPools: {
+        top: ["ornn"],
+        jungle: ["skarner"],
+        mid: ["ahri"],
+        bot: ["varus"],
+        support: ["rell"],
+      },
+    };
+    const result = completeJointComposition(input);
+    expect(result.status).toBe("completed");
+    if (result.status === "conflict") return;
+    expect(result.c9Picks.slice(0, 4)).toEqual(input.c9Picks);
+    expect(result.c9Picks).toContain("vi");
+    expect(result.c9Assignments).toEqual([
+      { role: "top", championId: "ksante" },
+      { role: "jungle", championId: "vi" },
+      { role: "mid", championId: "azir" },
+      { role: "bot", championId: "jinx" },
+      { role: "support", championId: "maokai" },
+    ]);
+  });
+
+  it("agrees with brute force across champion-order and role-list permutations", () => {
+    const reversed = {
+      c9: {
+        top: [...small.c9.top].reverse(),
+        jungle: [...small.c9.jungle].reverse(),
+        mid: [...small.c9.mid].reverse(),
+        bot: [...small.c9.bot].reverse(),
+        support: [...small.c9.support].reverse(),
+      },
+      opponent: {
+        top: [...small.opponent.top].reverse(),
+        jungle: [...small.opponent.jungle].reverse(),
+        mid: [...small.opponent.mid].reverse(),
+        bot: [...small.opponent.bot].reverse(),
+        support: [...small.opponent.support].reverse(),
+      },
+    };
+    const input = { c9Picks: ["flex"], opponentPicks: ["oj"], c9Pools: reversed.c9, opponentPools: reversed.opponent };
+    const exists = bruteForceExists(input);
+    const result = completeJointComposition(input);
+    expect(result.status === "conflict").toBe(!exists);
+    if (result.status === "conflict") return;
+    expect(assignRoles(result.c9Picks, reversed.c9)).toHaveLength(5);
+    expect(assignRoles(result.opponentPicks, reversed.opponent)).toHaveLength(5);
+  });
+
+  it("keeps an explicitly locked role assignment", () => {
+    const result = completeJointComposition({
+      c9Picks: ["flex"],
+      opponentPicks: ["oj"],
+      c9Pools: small.c9,
+      opponentPools: small.opponent,
+      c9LockedAssignments: [{ championId: "flex", role: "mid" }],
+    });
+    expect(result.status).not.toBe("conflict");
+    if (result.status === "conflict") return;
+    expect(result.c9Assignments).toContainEqual({ role: "mid", championId: "flex" });
+  });
+
+  it("treats a lock on an unpicked champion as a mandatory selection", () => {
+    const result = completeJointComposition({
+      c9Picks: ["a"],
+      opponentPicks: ["oj"],
+      c9Pools: small.c9,
+      opponentPools: small.opponent,
+      c9LockedAssignments: [{ championId: "flex", role: "mid" }],
+    });
+    expect(result.status).not.toBe("conflict");
+    if (result.status === "conflict") return;
+    expect(result.c9Picks).toContain("flex");
+    expect(result.c9Assignments).toContainEqual({ role: "mid", championId: "flex" });
+  });
+
+  it("rejects a lock whose champion is unavailable", () => {
+    const result = completeJointComposition({
+      c9Picks: ["a"],
+      opponentPicks: ["oj"],
+      c9Pools: small.c9,
+      opponentPools: small.opponent,
+      unavailableChampionIds: ["flex"],
+      c9LockedAssignments: [{ championId: "flex", role: "mid" }],
+    });
+    expect(result.status).toBe("conflict");
   });
 
   it("reports a structured conflict when no completion remains", () => {

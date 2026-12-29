@@ -1,7 +1,7 @@
 import { championName } from "@/lib/data/champions";
 import { COMPETITIVE_ROLES, type RolePools } from "@/lib/scenario/feasibility";
 import type { CompetitiveRole } from "@/lib/types";
-import { assignRoles } from "./composition";
+import { assignRoles, type LockedRoleAssignment } from "./composition";
 
 export type CompletionTeam = "c9" | "opponent";
 
@@ -12,6 +12,8 @@ export interface JointCompletionInput {
   opponentPools: RolePools | null;
   unavailableChampionIds?: readonly string[];
   bannedChampionIds?: readonly string[];
+  c9LockedAssignments?: readonly LockedRoleAssignment[];
+  opponentLockedAssignments?: readonly LockedRoleAssignment[];
 }
 
 export interface CompletionConflict {
@@ -53,13 +55,15 @@ function rolesFor(championId: string, pools: RolePools): CompetitiveRole[] {
   return COMPETITIVE_ROLES.filter((role) => (pools[role] ?? []).includes(championId));
 }
 
-function orderedCandidates(role: CompetitiveRole, pools: RolePools, blocked: ReadonlySet<string>): string[] {
+function poolOrder(pools: RolePools): string[] {
   const seen = new Set<string>();
   const ordered: string[] = [];
-  for (const championId of pools[role] ?? []) {
-    if (!championId || blocked.has(championId) || seen.has(championId)) continue;
-    seen.add(championId);
-    ordered.push(championId);
+  for (const role of COMPETITIVE_ROLES) {
+    for (const championId of pools[role] ?? []) {
+      if (!championId || seen.has(championId)) continue;
+      seen.add(championId);
+      ordered.push(championId);
+    }
   }
   return ordered;
 }
@@ -75,6 +79,7 @@ function existingIssues(
   unavailable: ReadonlySet<string>,
   banned: ReadonlySet<string>,
   otherPicks: readonly string[],
+  locks: readonly LockedRoleAssignment[] = [],
 ): CompletionConflict[] {
   const conflicts: CompletionConflict[] = [];
   const label = teamLabel(team);
@@ -135,7 +140,7 @@ function existingIssues(
     }
   }
   if (pools && picks.length > 0 && picks.every((id) => rolesFor(id, pools).length > 0)) {
-    const assigned = assignRoles(picks, pools);
+    const assigned = assignRoles(picks, pools, locks);
     if (assigned.length < unique(picks).length) {
       conflicts.push({
         team,
@@ -153,52 +158,47 @@ interface SearchTeam {
   team: CompletionTeam;
   picks: string[];
   pools: RolePools;
+  locks: readonly LockedRoleAssignment[];
 }
 
+/**
+ * Fill remaining champion slots, then require a perfect role matching.
+ * Existing champions stay mandatory. Their unlocked roles are reassigned by
+ * maximum matching after every addition, so a flex champion is not frozen into
+ * the first role that accepted it.
+ */
 function searchJoint(teams: SearchTeam[], blocked: Set<string>): { c9: string[]; opponent: string[] } | null {
   const chosen = {
     c9: [...(teams.find((team) => team.team === "c9")?.picks ?? [])],
     opponent: [...(teams.find((team) => team.team === "opponent")?.picks ?? [])],
   };
 
-  function filled(team: SearchTeam): boolean {
-    return chosen[team.team].length === 5 && assignRoles(chosen[team.team], team.pools).length === 5;
+  function matched(team: SearchTeam): boolean {
+    return assignRoles(chosen[team.team], team.pools, team.locks).length === chosen[team.team].length;
   }
 
-  function nextSlot(): { team: SearchTeam; role: CompetitiveRole; candidates: string[] } | null {
-    let best: { team: SearchTeam; role: CompetitiveRole; candidates: string[] } | null = null;
-    for (const team of teams) {
-      if (filled(team)) continue;
-      const assigned = assignRoles(chosen[team.team], team.pools);
-      const covered = new Set(assigned.map((row) => row.role));
-      for (const role of COMPETITIVE_ROLES) {
-        if (covered.has(role)) continue;
-        const candidates = orderedCandidates(role, team.pools, blocked).filter((id) => !chosen[team.team].includes(id));
-        if (!best || candidates.length < best.candidates.length) {
-          best = { team, role, candidates };
-        }
-      }
+  function walk(teamIndex: number): boolean {
+    if (teamIndex >= teams.length) {
+      return teams.every((team) => chosen[team.team].length === 5 && assignRoles(chosen[team.team], team.pools, team.locks).length === 5);
     }
-    return best;
-  }
-
-  function walk(): boolean {
-    if (teams.every(filled)) return true;
-    const slot = nextSlot();
-    if (!slot || slot.candidates.length === 0) return false;
-    if (chosen[slot.team.team].length >= 5) return false;
-    for (const championId of slot.candidates) {
+    const team = teams[teamIndex];
+    if (chosen[team.team].length === 5) {
+      return assignRoles(chosen[team.team], team.pools, team.locks).length === 5 && walk(teamIndex + 1);
+    }
+    for (const championId of poolOrder(team.pools)) {
+      if (blocked.has(championId) || chosen[team.team].includes(championId)) continue;
       blocked.add(championId);
-      chosen[slot.team.team].push(championId);
-      const assigned = assignRoles(chosen[slot.team.team], slot.team.pools);
-      if (assigned.length === chosen[slot.team.team].length && walk()) return true;
-      chosen[slot.team.team].pop();
+      chosen[team.team].push(championId);
+      if (matched(team) && walk(teamIndex)) {
+        return true;
+      }
+      chosen[team.team].pop();
       blocked.delete(championId);
     }
     return false;
   }
 
-  if (!walk()) return null;
+  if (!walk(0)) return null;
   return { c9: chosen.c9, opponent: chosen.opponent };
 }
 
@@ -219,17 +219,19 @@ function failureFrom(
 export function completeJointComposition(input: JointCompletionInput): JointCompletionResult {
   const unavailable = new Set(input.unavailableChampionIds ?? []);
   const banned = new Set(input.bannedChampionIds ?? []);
-  const c9Picks = input.c9Picks.filter(Boolean);
-  const opponentPicks = input.opponentPicks.filter(Boolean);
+  const c9Locks = input.c9LockedAssignments ?? [];
+  const opponentLocks = input.opponentLockedAssignments ?? [];
+  const c9Picks = unique([...input.c9Picks.filter(Boolean), ...c9Locks.map((lock) => lock.championId)]);
+  const opponentPicks = unique([...input.opponentPicks.filter(Boolean), ...opponentLocks.map((lock) => lock.championId)]);
   const conflicts = [
-    ...existingIssues("c9", c9Picks, input.c9Pools, unavailable, banned, opponentPicks),
-    ...existingIssues("opponent", opponentPicks, input.opponentPools, unavailable, banned, c9Picks),
+    ...existingIssues("c9", c9Picks, input.c9Pools, unavailable, banned, opponentPicks, c9Locks),
+    ...existingIssues("opponent", opponentPicks, input.opponentPools, unavailable, banned, c9Picks, opponentLocks),
   ];
   if (conflicts.length > 0) return failureFrom(input, conflicts);
 
-  const c9Ready = c9Picks.length === 5 && assignRoles(c9Picks, input.c9Pools).length === 5;
+  const c9Ready = c9Picks.length === 5 && assignRoles(c9Picks, input.c9Pools, c9Locks).length === 5;
   const opponentReady = input.opponentPools
-    ? opponentPicks.length === 5 && assignRoles(opponentPicks, input.opponentPools).length === 5
+    ? opponentPicks.length === 5 && assignRoles(opponentPicks, input.opponentPools, opponentLocks).length === 5
     : opponentPicks.length === 5;
   if (c9Ready && opponentReady) {
     return {
@@ -238,8 +240,8 @@ export function completeJointComposition(input: JointCompletionInput): JointComp
       opponentPicks: [...opponentPicks],
       addedC9: [],
       addedOpponent: [],
-      c9Assignments: assignRoles(c9Picks, input.c9Pools),
-      opponentAssignments: input.opponentPools ? assignRoles(opponentPicks, input.opponentPools) : [],
+      c9Assignments: assignRoles(c9Picks, input.c9Pools, c9Locks),
+      opponentAssignments: input.opponentPools ? assignRoles(opponentPicks, input.opponentPools, opponentLocks) : [],
       explanation: "Both compositions already cover their required roles. Nothing was changed.",
     };
   }
@@ -255,8 +257,8 @@ export function completeJointComposition(input: JointCompletionInput): JointComp
   }
 
   const blocked = new Set<string>([...unavailable, ...banned, ...c9Picks, ...opponentPicks]);
-  const teams: SearchTeam[] = [{ team: "c9", picks: c9Picks, pools: input.c9Pools }];
-  if (input.opponentPools) teams.push({ team: "opponent", picks: opponentPicks, pools: input.opponentPools });
+  const teams: SearchTeam[] = [{ team: "c9", picks: c9Picks, pools: input.c9Pools, locks: c9Locks }];
+  if (input.opponentPools) teams.push({ team: "opponent", picks: opponentPicks, pools: input.opponentPools, locks: opponentLocks });
 
   const solved = searchJoint(teams, blocked);
   if (!solved) {
@@ -264,7 +266,7 @@ export function completeJointComposition(input: JointCompletionInput): JointComp
     for (const team of teams) {
       if (team.picks.length === 5 && assignRoles(team.picks, team.pools).length === 5) continue;
       const live = poolIds(team.pools).filter((id) => !unavailable.has(id) && !banned.has(id) && !c9Picks.includes(id) && !opponentPicks.includes(id));
-      const assigned = assignRoles(team.picks, team.pools);
+      const assigned = assignRoles(team.picks, team.pools, team.locks);
       const openRoles = COMPETITIVE_ROLES.filter((role) => !assigned.some((row) => row.role === role));
       missing.push({
         team: team.team,
@@ -291,8 +293,8 @@ export function completeJointComposition(input: JointCompletionInput): JointComp
     opponentPicks: solved.opponent,
     addedC9,
     addedOpponent,
-    c9Assignments: assignRoles(solved.c9, input.c9Pools),
-    opponentAssignments: input.opponentPools ? assignRoles(solved.opponent, input.opponentPools) : [],
+    c9Assignments: assignRoles(solved.c9, input.c9Pools, c9Locks),
+    opponentAssignments: input.opponentPools ? assignRoles(solved.opponent, input.opponentPools, opponentLocks) : [],
     explanation: addedC9.length === 0 && addedOpponent.length === 0
       ? "Both compositions already cover their required roles. Nothing was changed."
       : "Filled only the unoccupied roles. Existing selections were kept.",

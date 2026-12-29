@@ -35,6 +35,35 @@ describe("composition matching", () => {
     expect(broken.replacements.some((row) => row.championId === "sejuani")).toBe(true);
   });
 
+  it("rejects a lock whose champion is not in the assignment", () => {
+    expect(assignRoles(["ksante", "sejuani", "azir", "jinx", "rakan"], pools, [{ championId: "maokai", role: "support" }])).toEqual([]);
+  });
+
+  it("matches an independent exhaustive role search on flex boards", () => {
+    const boards = [
+      ["maokai", "ksante", "azir", "jinx", "rakan"],
+      ["ksante", "renekton", "azir", "jinx", "rakan"],
+      ["maokai", "ksante", "azir", "jinx"],
+    ];
+    const independent = (picked: string[]) => {
+      const used = new Set<string>();
+      const place = (index: number): boolean => {
+        if (index >= picked.length) return true;
+        for (const role of ["top", "jungle", "mid", "bot", "support"] as const) {
+          if (used.has(role) || !pools[role].includes(picked[index])) continue;
+          used.add(role);
+          if (place(index + 1)) return true;
+          used.delete(role);
+        }
+        return false;
+      };
+      return place(0);
+    };
+    for (const picked of boards) {
+      expect(assignRoles(picked, pools).length === picked.length).toBe(independent(picked));
+    }
+  });
+
   it("does not let one flex champion fill two roles", () => {
     const assignments = assignRoles(["maokai", "ksante", "azir", "jinx", "rakan"], pools);
     expect(assignments.filter((row) => row.championId === "maokai")).toHaveLength(1);

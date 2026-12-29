@@ -12,3 +12,12 @@
 - Loading authorized local GRID player rows in a production `next start` process exhausted the default Node heap on this machine. The same load completed when the process was started with a 4 GB heap. The public host does not load those rows.
 - Public player identities are hypothetical role labels. They are not Cloud9 or opponent roster records.
 - The Game 5 exercise is a labelled hypothetical plan, not a historical Cloud9 series.
+- The local league corpus contains 1,695 eligible games, but the public host still publishes only the Cloud9 aggregate snapshot.
+- Local scouting scopes can separate opponent-versus-Cloud9, opponent-versus-all-local-teams, Cloud9-versus-all-local-teams, and the league team-game baseline. Those scopes are unavailable on the public host.
+- A local walk-forward ban-set check found recent team frequency covering 26.4% of later bans in a five-name list, against 15.6% for the league baseline. That target is game-level ban-set coverage, not next-action accuracy.
+- Historical time travel requires the authorized local GRID folder and a local corpus build. It is unavailable on the public host.
+- A retrospective stress-utility check abstained on later Cloud9 games because those historical picks are outside the illustrative role tags.
+- `completedFirst` objective flags in the local end state are not exclusive, so they are not shown as first-dragon control.
+- Series stress-test survival counts are scenario counts. A bounded two-action search is labelled as bounded.
+- When the open game lists are full and earlier games are still unlocked, later games are tested as a projection that treats earlier planned picks as spent. A one-change repair can restore the tested disruption while another role remains one ban away from failure.
+- No Junie, JetBrains Air, or WebStorm inspection session was executed during this overhaul.

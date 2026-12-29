@@ -14,7 +14,11 @@
     "typecheck": "tsc --noEmit",
     "test:watch": "vitest",
     "snapshot:generate": "vite-node --config vitest.config.ts scripts/generate-scout-snapshot.ts",
-    "analytics:backtest": "vite-node --config vitest.config.ts scripts/backtest-recommendations.ts"
+    "analytics:backtest": "vite-node --config vitest.config.ts scripts/backtest-recommendations.ts",
+    "corpus:build": "vite-node --config vitest.config.ts scripts/build-league-corpus.ts",
+    "strategy:verify": "vitest run src/lib/draft src/lib/strategy src/lib/fearless/actions.test.ts src/lib/coaching/decision.test.ts src/lib/history src/lib/grid/scopes.test.ts src/lib/grid/corpus.test.ts",
+    "stress:utility": "vite-node --config vitest.config.ts scripts/evaluate-stress-utility.ts",
+    "league:evaluate": "vite-node --config vitest.config.ts scripts/evaluate-league-scopes.ts"
   },
   "dependencies": {
     "next": "^15.5.4",

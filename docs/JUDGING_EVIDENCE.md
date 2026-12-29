@@ -28,6 +28,8 @@ No Junie session log, JetBrains Air transcript, IDE screenshot, or timestamped a
 
 The December 2026 product-quality overhaul of the interface, public sandbox, and demonstration was performed in this Cursor workspace. That work is not attributed to Junie, JetBrains Air, or a JetBrains IDE.
 
+The later competitive overhaul added joint-completion regression tests, Series Stress Test, and a local corpus build. Those commands were run from the terminal. See `docs/JETBRAINS_EVIDENCE.md`. No new Junie transcript was created.
+
 ## Current engineering examples
 
 | Problem | Tool used | Contribution | Test |

@@ -4,6 +4,7 @@ import { championName } from "@/lib/data/champions";
 import { C9_POOL } from "@/lib/data/c9-pool";
 import type { ModelRanking } from "@/lib/analytics/models";
 import { championAvailability } from "@/lib/fearless/availability";
+import { COMPETITIVE_ROLES, type RolePools } from "@/lib/scenario/feasibility";
 import type { TendencyPack, SeriesState } from "@/lib/types";
 import type { CoachingDecision } from "@/lib/coaching/decision";
 import { ChampionMark } from "./ChampionMark";
@@ -34,6 +35,10 @@ export function PrepOverview({
   onOpenScouting,
   onOpenPlayers,
   onCompareChampion,
+  onOpenStress,
+  rolePools,
+  exerciseActive = false,
+  exerciseOutlook,
 }: {
   opponentName: string;
   format: string;
@@ -51,16 +56,29 @@ export function PrepOverview({
   onOpenScouting: () => void;
   onOpenPlayers: () => void;
   onCompareChampion: (championId: string) => void;
+  onOpenStress?: () => void;
+  rolePools?: RolePools;
+  exerciseActive?: boolean;
+  exerciseOutlook?: string;
 }) {
   const topBan = pack.topBans[0];
   const topPick = pack.topPicks[0];
   const rankedBan = banRanking?.status === "ranked" ? banRanking.shortlist[0] : undefined;
   const rankedPick = pickRanking?.status === "ranked" ? pickRanking.shortlist[0] : undefined;
-  const rolePressure = C9_POOL.map((entry) => ({
-    role: entry.role,
-    remaining: Object.keys(entry.champions).filter((id) => championAvailability(state, id).availableNow).length,
-    tagged: Object.keys(entry.champions).length,
-  }));
+  const rolePressure = rolePools
+    ? COMPETITIVE_ROLES.map((role) => {
+        const tagged = Array.from(new Set(rolePools[role]));
+        return {
+          role,
+          remaining: tagged.filter((id) => championAvailability(state, id).availableNow).length,
+          tagged: tagged.length,
+        };
+      })
+    : C9_POOL.map((entry) => ({
+        role: entry.role,
+        remaining: Object.keys(entry.champions).filter((id) => championAvailability(state, id).availableNow).length,
+        tagged: Object.keys(entry.champions).length,
+      }));
   const spentRoles = rolePressure.filter((entry) => entry.remaining < entry.tagged);
   const active = state.games.find((game) => game.gameIndex === state.activeGameIndex);
 
@@ -88,20 +106,24 @@ export function PrepOverview({
           <article className="border border-cyan/40 bg-surface-raised px-4 py-3">
             <p className="eyebrow text-cyan-ink">Primary coaching decision</p>
             <h3 className="mt-2 flex items-center gap-2 text-base font-semibold text-ink">
-              {decision.championIds[0] ? <ChampionMark championId={decision.championIds[0]} /> : null}
-              {decision.headline}
+              {!exerciseActive && decision.championIds[0] ? <ChampionMark championId={decision.championIds[0]} /> : null}
+              {exerciseActive ? "Game 5 exercise: compare the current series plan." : decision.headline}
             </h3>
-            <p className="mt-1 text-sm text-muted">{decision.explanation}</p>
-            {decision.uncertainty ? <p className="mt-1 text-xs text-faint">{decision.uncertainty}</p> : null}
+            <p className="mt-1 text-sm text-muted">{exerciseActive ? (exerciseOutlook ?? "Hypothetical pools. This call is separate from the historical opponent sample.") : decision.explanation}</p>
+            {!exerciseActive && decision.uncertainty ? <p className="mt-1 text-xs text-faint">{decision.uncertainty}</p> : null}
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" className="touch-target bg-cyan px-3 py-1.5 text-sm font-semibold text-paper" onClick={onDecision}>
-                {decision.actionLabel}
+              <button type="button" className="touch-target bg-cyan px-3 py-1.5 text-sm font-semibold text-paper" onClick={exerciseActive ? onOpenStress : onDecision}>
+                {exerciseActive ? "Review series stress test" : decision.actionLabel}
               </button>
-              <button type="button" className="touch-target border border-line-strong px-3 py-1.5 text-sm font-semibold text-ink" onClick={onExploreTradeoff}>
-                Explore Game 5 tradeoffs
+              <button type="button" className="touch-target border border-line-strong px-3 py-1.5 text-sm font-semibold text-ink" onClick={exerciseActive ? onDecision : onExploreTradeoff}>
+                {exerciseActive ? "Open draft board" : "Explore Game 5 tradeoffs"}
               </button>
             </div>
-            <p className="mt-2 text-xs text-faint">Optional Bo5 exercise. Hypothetical pools, separate from this coaching decision.</p>
+            <p className="mt-2 text-xs text-faint">
+              {exerciseActive
+                ? "Hypothetical exercise pools. This call is separate from the historical opponent sample."
+                : "Optional Bo5 exercise. Hypothetical pools, separate from this coaching decision."}
+            </p>
           </article>
         <div className="grid gap-3 xl:grid-cols-[minmax(0,1.55fr)_minmax(18rem,0.75fr)]">
           <div className="space-y-3">
@@ -170,7 +192,7 @@ export function PrepOverview({
             </article>
 
             <article className="border border-line bg-surface px-4 py-3">
-              <p className="eyebrow">Illustrative role availability</p>
+              <p className="eyebrow">{exerciseActive ? "Exercise role availability" : "Illustrative role availability"}</p>
               <ul className="mt-2 space-y-1 text-sm text-ink">
                 {rolePressure.map((entry) => (
                   <li key={entry.role} className="flex justify-between gap-2 tabular-nums">
@@ -183,9 +205,11 @@ export function PrepOverview({
               </ul>
               <p className="mt-2 text-xs text-muted">
                 {spentRoles.length === 0
-                  ? "No illustrative role has lost a tagged champion in this series state."
+                  ? exerciseActive
+                    ? "No exercise role has lost a tagged champion in this series state."
+                    : "No illustrative role has lost a tagged champion in this series state."
                   : `${spentRoles.map((entry) => ROLE_LABEL[entry.role]).join(", ")} reduced.`}
-                {" "}Illustrative tags, not a roster.
+                {" "}{exerciseActive ? "Hypothetical exercise pools, not a roster." : "Illustrative tags, not a roster."}
               </p>
             </article>
 

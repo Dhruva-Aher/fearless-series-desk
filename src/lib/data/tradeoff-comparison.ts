@@ -1,8 +1,9 @@
 import { championName } from "@/lib/data/champions";
+import { diagnoseRoleConflict } from "@/lib/draft/conflict";
 import { analyzeAssignedResilience } from "@/lib/draft/resilience";
 import { isGameLocked } from "@/lib/fearless/locks";
 import { simulateChampionScenario, type ScenarioResult } from "@/lib/scenario/simulate";
-import type { SeriesState } from "@/lib/types";
+import type { CompetitiveRole, SeriesState } from "@/lib/types";
 import {
   BO5_TRADEOFF_ALTERNATE_ID,
   BO5_TRADEOFF_CHAMPION_ID,
@@ -26,6 +27,8 @@ export interface LockedTradeoffComparison {
   assignedChampionIds: string[];
   assignedJungleId: string | null;
   openRoleCount: number;
+  uncoveredRoles: CompetitiveRole[];
+  conflictExplanation: string | null;
 }
 
 export type TradeoffComparison = OpenTradeoffComparison | LockedTradeoffComparison;
@@ -38,6 +41,8 @@ export interface Game5Outlook {
   assignedChampionIds: string[];
   assignedJungleId: string | null;
   openRoleCount: number;
+  uncoveredRoles: CompetitiveRole[];
+  conflictExplanation: string | null;
 }
 
 function planSignature(state: SeriesState): string {
@@ -131,6 +136,13 @@ export function analyzeGame5Outlook(state: SeriesState): Game5Outlook {
       bannedChampionIds: context.bannedChampionIds,
     }).feasible;
   });
+  const diagnosis = diagnoseRoleConflict({
+    pools: pools.c9,
+    assignedChampionIds: context.assignedChampionIds,
+    unavailableChampionIds: context.unavailableChampionIds,
+    bannedChampionIds: context.bannedChampionIds,
+    label: "Game 5",
+  });
   return {
     game1JunglerId: game1JunglerId(state),
     jungleOptions,
@@ -139,6 +151,8 @@ export function analyzeGame5Outlook(state: SeriesState): Game5Outlook {
     assignedChampionIds: assigned.assignedChampionIds,
     assignedJungleId: assigned.assignedJungleId,
     openRoleCount: assigned.assignedChampionIds.length === 0 ? 5 : assigned.openRoleCount,
+    uncoveredRoles: diagnosis.feasible ? [] : diagnosis.uncoveredRoles,
+    conflictExplanation: diagnosis.feasible ? null : diagnosis.explanation,
   };
 }
 

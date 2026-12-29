@@ -1,39 +1,37 @@
 # Demonstration script
 
-Target length: about 2 minutes 40 seconds. Stay under the official three-minute guidance.
-
-This script uses only behavior present in the current desk. Do not claim win probability, roster mastery, or a predictive advantage.
+Target length: under three minutes. Use only behavior present in the desk. Do not claim win probability, roster mastery, or a predictive advantage.
 
 Start from a fresh browser session. The desk opens on **Overview**.
 
 ## 0:00–0:20 — The coaching problem
 
-Say that Fearless prep is a series problem: a champion picked now is gone later, and a full draft can still be illegal for the roles a team can actually field. Point at the persistent series line: opponent, format, game, and patch.
+Fearless prep is a series problem: a champion picked now is gone later, and a full-looking plan can still fail a role assignment. Point at the opponent, format, game, and the primary coaching decision.
 
-## 0:20–0:40 — Opponent preparation
+## 0:20–0:40 — Opponent evidence
 
-On Overview, show FlyQuest's most observed ban and pick with their `count/sample` denominators, then the current ban and pick shortlists. Say these are historical set frequencies. Open **Scouting** if the judge wants the model evidence, sample size, and rolling-origin caveat.
+Show the opponent's most observed ban and pick with `count/sample`. Say these are historical set frequencies. They are not a prediction of the next draft.
 
-## 0:40–1:05 — Draft planning and Fearless restrictions
+## 0:40–1:05 — A plan that looks legal
 
-Open **Draft**, or click **Load sample C9 vs FlyQuest plan**. Show C9 and the opponent side by side, that locking spends both teams' picks, and that bans do not spend. Selected champions stay visible above the champion browser.
+Open **Explore Game 5 tradeoffs**. The pools are labelled hypothetical. After Game 1 lists are full, Overview projects later reserved games as if those planned picks are spent.
 
-## 1:05–1:50 — The signature multi-game decision
+## 1:05–1:40 — Stress test, witness, repair
 
-Click **Explore Game 5 tradeoffs**. The comparison is on the What-if screen. The optional guide can be opened or exited without leaving the exercise.
+On Overview, keep the one-action budget. The desk should show a later-game break, for example a Game 5 ban that leaves one role with no remaining champion, plus a one-change repair that spends that champion earlier. Preview the repair, apply it, and confirm the same disruption no longer breaks the plan. Say survival counts are scenario counts, not win probabilities. Lock Games 1–4 only when the walkthrough needs the Game 5 board.
 
-Read the computed banner: both Game 1 choices cover five roles. Keeping Sejuani leaves Graves and Kindred for Game 5 jungle, both contested by the labelled hypothetical opponent pool. Taking Kindred leaves Graves contested and Sejuani uncontested. Say the pools are hypothetical coaching assumptions, not a Cloud9 roster.
+On Game 5, **Opponent takes Graves** must not report success if Graves is banned, spent, or already selected. Completion keeps champions already selected.
 
-## 1:50–2:15 — Apply, undo, and Game 5
+## 1:40–2:10 — Historical comparison, local only
 
-Click **Apply Kindred and preserve Sejuani**. Show Game 1 now contains Kindred. Click **Undo last plan change**, then apply again if the walkthrough needs the Kindred branch. Keep Sejuani is the other supported branch: lock Games 1–4 without applying Kindred.
+If the authorized GRID folder is present and `npm run corpus:build` has been run, open **Scouting**. Switch from opponent versus Cloud9 to opponent versus all local teams and point at the different sample sizes. Then open **Historical time travel**. Stop after Game 2 of a local Cloud9 series with later games. Show spent champions and earlier ban frequencies. Reveal the later games only after the prediction is on screen. Say the later result is an observed outcome, not proof that a different plan would have won.
 
-On Game 5, optionally click **Opponent takes Graves**, then **Complete remaining roles**, then lock Game 5. Completion keeps any champion already selected. On the Sejuani branch with no extra picks, the filled board uses Graves and the outlook reports no backup jungler. On the Kindred branch, the filled board uses Sejuani and Graves remains a backup. Those lines come from the solver and the current plan. If the opponent already took Graves, completion leaves Graves on the opponent.
+On the public host, this panel stays unavailable. Use the hypothetical Game 5 exercise instead.
 
-## 2:15–2:30 — Coaching report
+## 2:10–2:30 — Coaching report
 
-Open **Report** or click **Print report**. The default printout is a one-page A4 landscape summary: opponent sample, game matrix, Game 5 outlook, spent champions, and assumption labels. Public player rows are absent. A long coaching note adds a continuation page. Print hides the desk chrome.
+Open **Report** or print. The sheet uses the series state, stress-test explanation, witness, and repair. Public player rows are absent.
 
-## 2:30–2:40 — Implementation, JetBrains, and limits
+## 2:30–2:50 — Limits and implementation
 
-Say the feasibility result is unique-champion matching, not a match prediction. Player rows stay local. JetBrains evidence in this repository is the committed IDE configuration, Junie guidelines, and Air notes. Do not invent session logs that are not in the repository.
+Feasibility is unique-champion matching. The inspected historical recommendation sample does not show a reliable gain over simple baselines. JetBrains evidence is the committed IDE configuration and guidelines. Do not invent a Junie session.
