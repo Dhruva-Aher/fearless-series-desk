@@ -365,6 +365,35 @@ describe("stress-test accounting", () => {
     expect(matched.matchedTested).toBe(matched.matchedSurvived + matched.matchedBroken);
   });
 
+  it("exposes deduplicated union candidateRepairs across multiple budget-1 breaking scenarios", () => {
+    const { state, pools } = lockedExercise();
+    const prepared = {
+      ...state,
+      games: state.games.map((game) => game.gameIndex === 5
+        ? { ...game, plannedPicks: ["renekton", "graves", "leblanc", "aphelios", "lulu"] }
+        : game),
+    };
+    const res = stressTestPlan(prepared, pools, 1);
+    expect(res.singleActionBreaks).toBeGreaterThan(1);
+    expect(res.candidateRepairs.length).toBeGreaterThanOrEqual(res.repairs.length);
+    const editKeys = res.candidateRepairs.map(
+      (r) =>
+        `g${r.gameIndex}:${[...r.changes]
+          .map((c) => `${c.outgoingChampionId ?? "none"}->${c.incomingChampionId}`)
+          .sort((a, b) => a.localeCompare(b))
+          .join(",")}`,
+    );
+    expect(new Set(editKeys).size).toBe(editKeys.length);
+    // Every repair in the single-representative list must be present in candidateRepairs.
+    for (const r of res.repairs) {
+      const k = `g${r.gameIndex}:${[...r.changes]
+        .map((c) => `${c.outgoingChampionId ?? "none"}->${c.incomingChampionId}`)
+        .sort((a, b) => a.localeCompare(b))
+        .join(",")}`;
+      expect(editKeys).toContain(k);
+    }
+  });
+
   it("matches an independent brute-force reference on seeded small pools", () => {
     let seed = 20261229;
     const next = () => {

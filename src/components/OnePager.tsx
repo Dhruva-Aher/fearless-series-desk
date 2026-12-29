@@ -203,7 +203,16 @@ export function OnePager({
             </p>
             <p className="mt-2 text-sm">Stress test: {stress.explanation}</p>
             {stress.witness ? <p className="mt-1 text-sm">Witness: {stress.witness.explanation}</p> : null}
-            {stress.repairs[0] ? <p className="mt-1 text-sm">Repair: {stress.repairs[0].explanation}</p> : null}
+            {(() => {
+              const allRepairs = stress.candidateRepairs.length > 0 ? stress.candidateRepairs : stress.repairs;
+              if (!allRepairs[0]) return null;
+              return (
+                <p className="mt-1 text-sm">
+                  Repair: {allRepairs[0].explanation}
+                  {allRepairs.length > 1 ? ` (+${allRepairs.length - 1} more candidate${allRepairs.length - 1 === 1 ? "" : "s"} across tested breaks)` : ""}
+                </p>
+              );
+            })()}
             <p className="mt-1 text-sm">
               Valid evaluated {stress.testedDisruptions} · survived {stress.survivedDisruptions} · broke {stress.breakingDisruptionCount}
               {stress.opponentInfeasibleDisruptions > 0 ? ` · excluded ${stress.opponentInfeasibleDisruptions} opponent-infeasible` : ""}

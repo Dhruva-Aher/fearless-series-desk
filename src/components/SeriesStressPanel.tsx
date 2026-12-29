@@ -195,39 +195,45 @@ export function SeriesStressPanel({
         </p>
       ) : null}
 
-      {result.repairs.length > 0 ? (
-        <div className="mt-3 space-y-2">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted">Smallest verified repair found</p>
-          {result.repairs.map((repair) => (
-            <div key={`${repair.explanation}-${repair.incomingChampionId}`} className="flex flex-wrap items-center gap-2 border border-line px-2 py-2">
-              <p className="text-sm text-ink">
-                {repair.explanation} {repair.changedSelections} change{repair.changedSelections === 1 ? "" : "s"}.
-                {repair.survivesSameDisruption
-                  ? " The same disruption remains valid and no longer breaks the plan."
-                  : repair.disruptionOutcomeAfterRepair === "invalid-disruption"
-                    ? " The same disruption is no longer structurally legal after this repair (for example, the champion is now spent)."
-                    : repair.disruptionOutcomeAfterRepair === "opponent-infeasible"
-                      ? " The same disruption becomes opponent-infeasible after this repair (not counted as an ordinary survival)."
-                      : " This restores the current board; re-run the stress test after applying."}
-              </p>
-              <button type="button" className="touch-target border border-line-strong px-2 py-1 text-xs font-semibold text-ink" onClick={() => setPreview(repair)}>
-                Preview
-              </button>
-              <button
-                type="button"
-                className="touch-target bg-cyan px-2 py-1 text-xs font-semibold text-paper"
-                onClick={() => {
-                  onApply(previewRepair(state, repair));
-                  setAppliedRepair(repair);
-                  setPreview(null);
-                }}
-              >
-                Apply
-              </button>
-            </div>
-          ))}
-        </div>
-      ) : null}
+      {(() => {
+        const shownRepairs = result.candidateRepairs.length > 0 ? result.candidateRepairs : result.repairs;
+        if (shownRepairs.length === 0) return null;
+        return (
+          <div className="mt-3 space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted">
+              Candidate repairs across tested breaks ({shownRepairs.length})
+            </p>
+            {shownRepairs.map((repair) => (
+              <div key={`${repair.gameIndex}-${repair.changes.map((c) => `${c.outgoingChampionId ?? "none"}->${c.incomingChampionId}`).join(",")}`} className="flex flex-wrap items-center gap-2 border border-line px-2 py-2">
+                <p className="text-sm text-ink">
+                  {repair.explanation} {repair.changedSelections} change{repair.changedSelections === 1 ? "" : "s"}.
+                  {repair.survivesSameDisruption
+                    ? " The same disruption remains valid and no longer breaks the plan."
+                    : repair.disruptionOutcomeAfterRepair === "invalid-disruption"
+                      ? " The same disruption is no longer structurally legal after this repair (for example, the champion is now spent)."
+                      : repair.disruptionOutcomeAfterRepair === "opponent-infeasible"
+                        ? " The same disruption becomes opponent-infeasible after this repair (not counted as an ordinary survival)."
+                        : " This restores the current board; re-run the stress test after applying."}
+                </p>
+                <button type="button" className="touch-target border border-line-strong px-2 py-1 text-xs font-semibold text-ink" onClick={() => setPreview(repair)}>
+                  Preview
+                </button>
+                <button
+                  type="button"
+                  className="touch-target bg-cyan px-2 py-1 text-xs font-semibold text-paper"
+                  onClick={() => {
+                    onApply(previewRepair(state, repair));
+                    setAppliedRepair(repair);
+                    setPreview(null);
+                  }}
+                >
+                  Apply
+                </button>
+              </div>
+            ))}
+          </div>
+        );
+      })()}
 
       {preview && previewResult ? (
         <div className="mt-3 border border-cyan/30 px-3 py-2">
