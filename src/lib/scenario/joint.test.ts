@@ -520,6 +520,30 @@ describe("joint two-team feasibility", () => {
     expect(compared).toBe(fixtures.length);
   });
 
+  it("rejects a series that looks feasible one game at a time", () => {
+    const c9 = pools({
+      top: ["c9-top"],
+      jungle: ["shared-jungle"],
+      mid: ["c9-mid"],
+      bot: ["c9-bot"],
+      support: ["c9-support"],
+    });
+    const opponent = pools({
+      top: ["opp-top"],
+      jungle: ["opp-jungle"],
+      mid: ["opp-mid"],
+      bot: ["opp-bot"],
+      support: ["opp-support"],
+    });
+    const gameFour = expectLegal({ c9Pools: c9, opponentPools: opponent, futureGameIndexes: [4] });
+    const gameFive = expectLegal({ c9Pools: c9, opponentPools: opponent, futureGameIndexes: [5] });
+    const series = expectLegal({ c9Pools: c9, opponentPools: opponent, futureGameIndexes: [4, 5] });
+    expect(gameFour.feasible).toBe(true);
+    expect(gameFive.feasible).toBe(true);
+    expect(series.feasible).toBe(false);
+    expect(series.maxCoveredSlots).toBeLessThan(series.totalSlots);
+  });
+
   it("finishes a realistic four-game joint problem quickly", () => {
     const c9 = disjointRolePools("c9", 8);
     const opponent = disjointRolePools("opp", 8);

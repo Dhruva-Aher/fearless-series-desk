@@ -18,6 +18,64 @@ import { analyzeGame5Outlook, formatGame5Outlook } from "@/lib/data/tradeoff-com
 import { stressTestPlan } from "@/lib/strategy/stress";
 import { RIOT_LEGAL_BOILERPLATE } from "@/lib/data/ddragon";
 
+const DEMO_OPEN_GAME5_NOTE = "Game 5 is left open so the tradeoff stays visible.";
+
+function punctuate(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return "none.";
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
+function gameIsLocked(state: SeriesState, gameIndex: number): boolean {
+  return (state.lockedGames ?? []).includes(gameIndex as SeriesState["activeGameIndex"]);
+}
+
+function reportWinCondition(state: SeriesState, game: SeriesState["games"][number]): string {
+  const complete = game.plannedPicks.length === 5 && game.opponentPicks.length === 5;
+  if (game.winCondition === DEMO_OPEN_GAME5_NOTE && (gameIsLocked(state, game.gameIndex) || complete)) {
+    return gameIsLocked(state, game.gameIndex)
+      ? "Game 5 is locked."
+      : "Game 5 is complete and ready to lock.";
+  }
+  return game.winCondition;
+}
+
+function coachNoteText(game: SeriesState["games"][number]): string {
+  return (game.notes ?? "").trim();
+}
+
+function continuationLines(state: SeriesState, game: SeriesState["games"][number]): string[] {
+  const lines: string[] = [];
+  const win = reportWinCondition(state, game).trim();
+  const notes = coachNoteText(game);
+  if (win.length > 140) lines.push(win);
+  if (notes.length > 140) lines.push(notes);
+  return lines;
+}
+
+function noteNeedsContinuation(state: SeriesState, game: SeriesState["games"][number]): boolean {
+  return continuationLines(state, game).length > 0;
+}
+
+function shortNote(text: string): string {
+  if (text.length <= 140) return text;
+  return `${text.slice(0, 137).trim()}… Continued on the next page.`;
+}
+
+function printCoachSummary(state: SeriesState, game: SeriesState["games"][number]): string {
+  const win = reportWinCondition(state, game).trim();
+  const notes = coachNoteText(game);
+  if (win && notes) return `${shortNote(win)} Notes: ${shortNote(notes)}`;
+  return shortNote(win || notes || "none");
+}
+
+function seriesStatusLabel(state: SeriesState): string {
+  const locked = state.lockedGames ?? [];
+  if (locked.length === 0) return "No games locked";
+  if (locked.length === state.games.length) return "Series locked";
+  return `${locked.length} game${locked.length === 1 ? "" : "s"} locked`;
+}
+
 function statLine(rows: TendencyStat[]): string {
   if (rows.length === 0) return "nothing repeated yet";
   return rows
@@ -43,6 +101,9 @@ export function OnePager({
   exercisePools = false,
   stressPools,
   stressBudget = 1,
+  stressResult,
+  recommendation,
+  recommendationDetail,
   sheetId = "series-one-pager",
 }: {
   state: SeriesState;
@@ -56,6 +117,9 @@ export function OnePager({
   exercisePools?: boolean;
   stressPools?: { c9: RolePools; opponent: RolePools | null };
   stressBudget?: 0 | 1 | 2;
+  stressResult?: ReturnType<typeof stressTestPlan>;
+  recommendation?: string;
+  recommendationDetail?: string;
   sheetId?: string;
 }) {
   const playerScope = playerIntelligence
@@ -82,7 +146,7 @@ export function OnePager({
     unavailableChampionIds: spendChampions(state.spentChampions, reservedPicks),
   });
   const game5Outlook = exercise ? analyzeGame5Outlook(state) : null;
-  const stress = stressTestPlan(
+  const stress = stressResult ?? stressTestPlan(
     state,
     stressPools ?? { c9: planningPools, opponent: exercise?.opponent ?? null },
     stressBudget,
@@ -110,9 +174,15 @@ export function OnePager({
       <div className="print-summary hidden print:block">
         <h2 className="text-xl font-semibold">C9 vs {opponent?.name ?? state.opponentId}</h2>
         <p className="mt-1 text-sm">
-          {state.format} Fearless · {pack.patchFilter === "all" ? "All patches" : `Patch ${pack.patchFilter}`} · {pack.matchCount} opponent games.
+          {state.format} Fearless · {pack.patchFilter === "all" ? "All patches" : `Patch ${pack.patchFilter}`} · {pack.matchCount} opponent games · {seriesStatusLabel(state)}.
           Historical counts are sample frequencies, not a prediction of the next draft.
         </p>
+        {recommendation ? (
+          <p className="mt-2 text-sm">
+            Primary coaching recommendation: {punctuate(recommendation)}
+            {recommendationDetail ? ` ${punctuate(recommendationDetail)}` : ""}
+          </p>
+        ) : null}
         <div className="print-summary-grid mt-3 grid grid-cols-2 gap-4">
           <div>
             <h3 className="text-sm font-semibold">Opponent tendencies</h3>
@@ -131,7 +201,12 @@ export function OnePager({
             <p className="mt-2 text-sm">Stress test: {stress.explanation}</p>
             {stress.witness ? <p className="mt-1 text-sm">Witness: {stress.witness.explanation}</p> : null}
             {stress.repairs[0] ? <p className="mt-1 text-sm">Repair: {stress.repairs[0].explanation}</p> : null}
-            <p className="mt-1 text-sm">{stress.searchCoverage}</p>
+            <p className="mt-1 text-sm">
+              Valid evaluated {stress.testedDisruptions} · survived {stress.survivedDisruptions} · broke {stress.breakingDisruptionCount}
+              {stress.opponentInfeasibleDisruptions > 0 ? ` · excluded ${stress.opponentInfeasibleDisruptions} opponent-infeasible` : ""}
+              {stress.opponentFeasibilityScope === "unavailable" ? " · opponent pools unavailable" : ""}
+              {stress.bounded ? " · bounded search, not exhaustive" : ""}. Scenario count, not a win probability.
+            </p>
           </div>
           <div>
             <h3 className="text-sm font-semibold">Game-by-game plan</h3>
@@ -165,17 +240,19 @@ export function OnePager({
             </p>
             <h3 className="mt-3 text-sm font-semibold">Coaching notes</h3>
             {state.games.map((game) => (
-              <p key={game.gameIndex} className="text-sm">Game {game.gameIndex}: {game.winCondition || game.notes || "none"}.</p>
+              <p key={game.gameIndex} className="text-sm">
+                Game {game.gameIndex} ({gameIsLocked(state, game.gameIndex) ? "locked" : game.plannedPicks.length === 5 && game.opponentPicks.length === 5 ? "complete" : "open"}): {punctuate(printCoachSummary(state, game))}
+              </p>
             ))}
           </div>
         </div>
-        <p className="mt-3 text-[9pt] leading-snug">{RIOT_LEGAL_BOILERPLATE}</p>
-        {state.games.some((game) => (game.notes?.length ?? 0) > 140 || (game.winCondition?.length ?? 0) > 140) ? (
+        <p className="print-legal mt-3 text-[9pt] leading-snug">{RIOT_LEGAL_BOILERPLATE}</p>
+        {state.games.some((game) => noteNeedsContinuation(state, game)) ? (
           <div className="print-continuation mt-4 break-before-page">
             <h3 className="text-sm font-semibold">Continuation · coaching notes</h3>
-            {state.games.map((game) => (
-              <p key={game.gameIndex} className="mt-1 text-[10px]">
-                Game {game.gameIndex}: {game.winCondition || "no win condition"}. {game.notes || "no note"}.
+            {state.games.filter((game) => noteNeedsContinuation(state, game)).map((game) => (
+              <p key={game.gameIndex} className="mt-1 text-[11pt]">
+                Game {game.gameIndex}: {continuationLines(state, game).map((line) => punctuate(line)).join(" ")}
               </p>
             ))}
           </div>
@@ -372,7 +449,7 @@ export function OnePager({
             </p>
             <p className="text-sm">
               <span className="text-muted">Win condition: </span>
-              {g.winCondition || "—"}
+              {reportWinCondition(state, g) || "—"}
             </p>
             {g.branchIfDenied.length > 0 ? (
               <p className="text-sm">
@@ -406,7 +483,7 @@ export function OnePager({
           Role coverage uses unique-champion matching. A champion fills one role and one game. Historical pick and ban counts are separate from this feasibility check and are not win probabilities.
         </p>
         <p className="mt-1 text-sm text-muted">
-          Game {reportGameIndex} notes: {activeGame?.notes || "none"}. Win condition: {activeGame?.winCondition || "none"}.
+          Game {reportGameIndex} notes: {activeGame?.notes || "none"}. Win condition: {activeGame ? reportWinCondition(state, activeGame) || "none" : "none"}.
         </p>
         {game5Outlook ? (
           <p className="mt-1 text-sm">{formatGame5Outlook(game5Outlook)}</p>

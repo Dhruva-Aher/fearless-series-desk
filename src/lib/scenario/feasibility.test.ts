@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analyzeRoleFeasibility, type RolePools } from "./feasibility";
+import { analyzeRoleFeasibility, rolePoolsCoverAllRoles, type RolePools } from "./feasibility";
 
 const roles = ["top", "jungle", "mid", "bot", "support"] as const;
 
@@ -90,6 +90,23 @@ describe("role pool feasibility", () => {
     expect(result.perRole.support).toMatchObject({ required: 2, covered: 1, shortage: 1 });
     expect(result.liveOptionsByRole.support).toEqual(["live"]);
     expect(analyzeRoleFeasibility({ rolePools: emptyPools(), gamesRemaining: 3 }).maxCoveredSlots).toBe(0);
+  });
+
+  it("does not treat a pool missing a role as complete evidence", () => {
+    expect(rolePoolsCoverAllRoles({
+      top: ["rumble"],
+      jungle: [],
+      mid: ["viktor"],
+      bot: ["jhin"],
+      support: [],
+    })).toBe(false);
+    expect(rolePoolsCoverAllRoles({
+      top: ["ornn"],
+      jungle: ["skarner"],
+      mid: ["ahri"],
+      bot: ["varus"],
+      support: ["rell"],
+    })).toBe(true);
   });
 
   it("supports Bo3/Bo5 future demand and rejects invalid game counts", () => {

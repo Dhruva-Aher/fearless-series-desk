@@ -2,9 +2,9 @@
 
 Sources checked for this release candidate:
 
-- GRID starter `LICENSE.md`: Data includes derivatives that still contain or allow reconstruction of the feed. Redistribution to a website is prohibited. Section 4(b) allows showing results, statistics, charts and other outputs to judges, and loading the Data from the starter rather than bundling it.
-- GRID starter `README.md`: code, charts, screenshots and aggregate results may be committed. Raw files and derived extracts must stay out of the repository.
-- Existing public snapshot already publishes team-level champion aggregates used by the recommendation model.
+- GRID starter `LICENSE.md`: Data includes derivatives that still contain or allow reconstruction of the feed. Section 3(a) prohibits redistributing the Data, or any part or derivative of it, to a public repository or website. Section 4(b) allows showing results, statistics, charts and other outputs to judges, and instructs projects to load the Data from the starter rather than bundle it. Section 9 states that `LICENSE.md` controls over other summaries if they conflict.
+- GRID starter `README.md`: states that code, charts, screenshots and aggregate results may be committed, while raw files and derived extracts must stay out of the repository.
+- Conservative public policy: because `LICENSE.md` controls, this release does **not** add any new GRID-derived league extracts, match rows, timestamps, or player-level aggregates to the repository or public Vercel bundle. The public host keeps only the already-committed 142-game Cloud9 aggregate snapshot, adds a baseline comparison computed strictly within that committed snapshot, and provides an independently authored **Synthetic historical exercise** (fictional teams, fictional series, zero GRID records) for interactive time-travel and period comparison in public mode.
 
 ## What production may show
 

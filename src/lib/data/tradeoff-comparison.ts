@@ -1,5 +1,6 @@
 import { championName } from "@/lib/data/champions";
 import { diagnoseRoleConflict } from "@/lib/draft/conflict";
+import { evaluateJointFeasibility } from "@/lib/draft/joint-feasibility";
 import { analyzeAssignedResilience } from "@/lib/draft/resilience";
 import { isGameLocked } from "@/lib/fearless/locks";
 import { simulateChampionScenario, type ScenarioResult } from "@/lib/scenario/simulate";
@@ -143,16 +144,27 @@ export function analyzeGame5Outlook(state: SeriesState): Game5Outlook {
     bannedChampionIds: context.bannedChampionIds,
     label: "Game 5",
   });
+  const game5 = state.games.find((game) => game.gameIndex === 5);
+  const joint = evaluateJointFeasibility({
+    c9Picks: context.assignedChampionIds,
+    opponentPicks: game5?.opponentPicks ?? [],
+    c9Pools: pools.c9,
+    opponentPools: pools.opponent,
+    unavailableChampionIds: context.unavailableChampionIds.filter((id) => !(game5?.opponentPicks ?? []).includes(id)),
+    bannedChampionIds: context.bannedChampionIds,
+    label: "Game 5",
+  });
+  const feasible = assigned.feasible && joint.feasible;
   return {
     game1JunglerId: game1JunglerId(state),
     jungleOptions,
     uniqueAssignments: assigned.uniqueAssignments,
-    feasible: assigned.feasible,
+    feasible,
     assignedChampionIds: assigned.assignedChampionIds,
     assignedJungleId: assigned.assignedJungleId,
     openRoleCount: assigned.assignedChampionIds.length === 0 ? 5 : assigned.openRoleCount,
-    uncoveredRoles: diagnosis.feasible ? [] : diagnosis.uncoveredRoles,
-    conflictExplanation: diagnosis.feasible ? null : diagnosis.explanation,
+    uncoveredRoles: feasible ? [] : (diagnosis.feasible ? joint.roles : diagnosis.uncoveredRoles),
+    conflictExplanation: feasible ? null : (diagnosis.feasible ? joint.explanation : diagnosis.explanation),
   };
 }
 

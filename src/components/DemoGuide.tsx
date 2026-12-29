@@ -3,12 +3,12 @@
 import type { SeriesState } from "@/lib/types";
 
 const STEPS = [
-  "Read the opponent sample.",
-  "Compare Sejuani and Kindred.",
-  "Apply, undo, or keep the Game 1 choice.",
-  "Lock Games 1–4.",
-  "Let the opponent take Graves, then complete remaining roles.",
-  "Print the report.",
+  "Load the Game 5 tradeoff and read the original Game 1 decision.",
+  "Inspect the Game 5 vulnerability and run the stress test.",
+  "Preview a verified repair, or apply Kindred and compare the new Game 5 options.",
+  "Change an opponent action if you want a different interference.",
+  "Complete Game 5 and lock the series.",
+  "Print the coaching report.",
 ] as const;
 
 export function DemoGuide({

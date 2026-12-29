@@ -10,6 +10,11 @@ export const COMPETITIVE_ROLES: readonly CompetitiveRole[] = [
 
 export type RolePools = Record<CompetitiveRole, readonly string[]>;
 
+/** Incomplete observed pools are missing evidence, not proof that a role cannot be filled. */
+export function rolePoolsCoverAllRoles(pools: RolePools | null | undefined): pools is RolePools {
+  return Boolean(pools && COMPETITIVE_ROLES.every((role) => (pools[role] ?? []).length > 0));
+}
+
 export interface RoleFeasibilityInput {
   rolePools: RolePools;
   /** Number of future games to cover, with one distinct champion per role per game. */
