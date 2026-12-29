@@ -51,23 +51,38 @@ function findFullDates(value: unknown, path = ""): Array<{ path: string; value: 
   return found;
 }
 
-function findSmallCounts(value: unknown, path = ""): string[] {
+const GAME_COUNT_KEYS = new Set(["count", "sampleSize", "draftCount", "matchCount"]);
+
+const SMALL_COUNT_KEYS = new Set([
+  "count",
+  "sampleSize",
+  "draftCount",
+  "matchCount",
+  "seriesCount",
+  "opponentSeriesCount",
+  "hits",
+  "headlineHits",
+  "decisions",
+  "candidateObservations",
+]);
+
+function findSmallCounts(value: unknown, path = "", keys: ReadonlySet<string> = SMALL_COUNT_KEYS): string[] {
   const hits: string[] = [];
   if (!value || typeof value !== "object") return hits;
   if (Array.isArray(value)) {
-    value.forEach((item, index) => hits.push(...findSmallCounts(item, `${path}[${index}]`)));
+    value.forEach((item, index) => hits.push(...findSmallCounts(item, `${path}[${index}]`, keys)));
     return hits;
   }
   for (const [key, entry] of Object.entries(value)) {
     if (
-      (key === "count" || key === "sampleSize" || key === "draftCount" || key === "matchCount")
+      keys.has(key)
       && typeof entry === "number"
       && entry > 0
       && entry < MIN_PUBLIC_GAMES
     ) {
       hits.push(`${path}.${key}=${entry}`);
     } else if (entry && typeof entry === "object") {
-      hits.push(...findSmallCounts(entry, path ? `${path}.${key}` : key));
+      hits.push(...findSmallCounts(entry, path ? `${path}.${key}` : key, keys));
     }
   }
   return hits;
@@ -272,6 +287,14 @@ describe("aggregate GRID snapshot", () => {
     expect(flyPayload).not.toBeNull();
     expect(flyPayload!.backtestSummary?.nested.deploymentModelConfig.trainedThrough).toBe("2026");
     expect(findFullDates(flyPayload!.backtestSummary)).toEqual([]);
+    // Junie audit regression: no 1..4 counts in backtestSummary OR seriesCount/opponentSeriesCount across API payloads
+    expect(findSmallCounts(flyPayload!.backtestSummary)).toEqual([]);
+    for (const opp of ["fly", "dig", "sen", "t100"]) {
+      const oppPayload = scoutSnapshotApiPayload(committedSnapshot, opp, backtestSummary);
+      expect(oppPayload).not.toBeNull();
+      expect(findSmallCounts(oppPayload!.recommendationEvidence)).toEqual([]);
+      expect(findSmallCounts(oppPayload!.backtestSummary)).toEqual([]);
+    }
     const g1Row = flyPayload!.summaries.all.winImpact.rows.find((row) => row.id === "g1-priority");
     expect(g1Row).toBeDefined();
     expect(g1Row!.detail).toContain("Rumble appears in 50% of Game 1 drafts (n=10).");
@@ -285,9 +308,10 @@ describe("aggregate GRID snapshot", () => {
   });
 
   it("committed scout-snapshot.json has no 1..4 counts, no differencing leaks, and no full match dates", () => {
-    // (a) No count/sampleSize/draftCount/matchCount in 1..4 anywhere in match-derived JSON
-    expect(findSmallCounts(committedSnapshot.opponents)).toEqual([]);
-    expect(findSmallCounts(committedSnapshot.recommendationDataset)).toEqual([]);
+    // (a) No count/sampleSize/draftCount/matchCount in 1..4 in committed JSON;
+    // API payload additionally strips seriesCount/opponentSeriesCount/backtest small counts (tested above).
+    expect(findSmallCounts(committedSnapshot.opponents, "", GAME_COUNT_KEYS)).toEqual([]);
+    expect(findSmallCounts(committedSnapshot.recommendationDataset, "", GAME_COUNT_KEYS)).toEqual([]);
 
     // (b) No parent/child residual in 1..4 anywhere
     const residualLeaks: string[] = [];

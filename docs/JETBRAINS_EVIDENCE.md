@@ -9,13 +9,29 @@ This file records only what exists.
 - `.junie/guidelines.md`
 - `.air/README.md`
 
-## Not verified in this assignment
+## Authentic Junie independent audit (2026-12-29)
 
-No Junie session, JetBrains Air transcript, WebStorm inspection report, or IDE screenshot was produced during the competitive overhaul, the previous correctness pass, or this opponent-feasibility and release pass.
+Executed inside **WebStorm** using **Junie** (read-only audit; no files edited by Junie):
+
+- **Verified passing by Junie:**
+  - `league-ban-eval.ts:190-232` only admits training series when `endDate < evaluated startDate`.
+  - `stress-utility-eval.ts:489-551` enforces the same boundary and never reads `target.ourPicks`; `survivesFullObservedSet` (`:345-375`) evaluates the complete order-independent observed ban+pick set.
+  - `stress.ts:301-318` checks opponent feasibility without reserving unlocked C9 picks; `repairOutcome` (`:413-431`) treats `invalid-disruption` and `opponent-infeasible` as non-survival.
+  - Repairs retain their own `forDisruptions` (`stress.ts:471-487`), and `SeriesStressPanel.tsx:66-75` evaluates that exact set; independent reference matches (`stress-reference.test-helper.ts:239-257`).
+  - `npm run strategy:verify`: passed (`12` files / `95` tests). `npm test`: passed (`54` files / `359` tests).
+- **Real privacy defect discovered by Junie:**
+  - `toPublicBacktestSummary` (`src/lib/data/scout-snapshot.ts:580-603`) only coarse-grained dates and leaked small numeric counts (`result.test.pick.global.top1.hits = 3` and calibration counts `1` and `2`).
+  - `toPublicCompactTable` (`:265-275`) and recommendation evidence (`:425-429`) preserved `seriesCount` / `opponentSeriesCount` values `< 5` (`dig: 4`, `sen: 3`, `t100: 3`).
+  - Existing tests missed both because `findSmallCounts` did not cover `backtestSummary` or `seriesCount`/`opponentSeriesCount`.
+- **Human-reviewed fix applied after Junie's report:**
+  - Added `sanitizePublicBacktestNode` and `< MIN_PUBLIC_GAMES` suppression for `seriesCount`/`opponentSeriesCount` in `src/lib/data/scout-snapshot.ts`.
+  - Extended `findSmallCounts` and API-payload assertions in `src/lib/data/scout-snapshot.test.ts` across `backtestSummary`, `fly`, `dig`, `sen`, and `t100`.
+
+## Earlier passes (not attributed to Junie)
 
 - Earlier terminal passes used Cursor and Grok Build.
-- This pass (opponent-infeasible disruption exclusion, independent brute-force stress verifier, strict calendar/midnight-crossing league evaluation, synthetic public history fallback, and release verification) was executed by Antigravity (Gemini), not Junie, JetBrains Air, or WebStorm.
-- None of this work is attributed to Junie or JetBrains Air. No session transcripts, timestamps, or screenshots were fabricated.
+- The opponent-infeasible disruption exclusion, independent brute-force stress verifier, strict calendar/midnight-crossing league evaluation, synthetic public history fallback, and `v3` stress-utility evaluation were executed by Antigravity (Gemini), not Junie, JetBrains Air, or WebStorm.
+- None of that earlier work is attributed to Junie or JetBrains Air. No session transcripts, timestamps, or screenshots were fabricated.
 
 ## Complete independent Junie audit task (ready for authentic capture)
 

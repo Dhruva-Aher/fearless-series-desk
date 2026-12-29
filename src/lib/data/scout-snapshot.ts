@@ -263,13 +263,16 @@ function emptyCompactTable(): CompactEvidenceTable {
 }
 
 function toPublicCompactTable(table: CompactEvidenceTable): CompactEvidenceTable {
+  const suppressSeries = table.seriesCount > 0 && table.seriesCount < MIN_PUBLIC_GAMES;
   const byChampion: CompactEvidenceTable["byChampion"] = {};
   for (const [championId, tuple] of Object.entries(table.byChampion ?? {})) {
-    byChampion[championId] = [...tuple];
+    byChampion[championId] = suppressSeries
+      ? [tuple[0], tuple[1], tuple[2], tuple[3], tuple[4], 0, 0, 0, 0]
+      : [...tuple];
   }
   return {
     draftCount: table.draftCount,
-    seriesCount: table.seriesCount,
+    seriesCount: suppressSeries ? 0 : table.seriesCount,
     dateRange: toPublicDateRange(table.dateRange),
     byChampion,
   };
@@ -425,7 +428,10 @@ function toPublicRecommendationEvidence(evidence: RecommendationEvidence): Recom
   return {
     method: evidence.method,
     opponentId: evidence.opponentId,
-    opponentSeriesCount: evidence.opponentSeriesCount,
+    opponentSeriesCount:
+      evidence.opponentSeriesCount > 0 && evidence.opponentSeriesCount < MIN_PUBLIC_GAMES
+        ? 0
+        : evidence.opponentSeriesCount,
     population: toPublicCompactTable(evidence.population),
     recent: evidence.recent && isAllowedChildWeight(parentCount, evidence.recent.draftCount)
       ? toPublicCompactTable(evidence.recent)
@@ -577,8 +583,46 @@ export function buildScoutSnapshot(
   };
 }
 
+const BACKTEST_COUNT_KEYS = new Set([
+  "count",
+  "sampleSize",
+  "draftCount",
+  "matchCount",
+  "seriesCount",
+  "opponentSeriesCount",
+  "hits",
+  "headlineHits",
+  "decisions",
+  "candidateObservations",
+]);
+
+function sanitizePublicBacktestNode<T>(value: T): T {
+  if (Array.isArray(value)) {
+    const filtered = value
+      .filter((item) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)) return true;
+        const rec = item as Record<string, unknown>;
+        return !(typeof rec.count === "number" && rec.count > 0 && rec.count < MIN_PUBLIC_GAMES);
+      })
+      .map((item) => sanitizePublicBacktestNode(item));
+    return filtered as T;
+  }
+  if (!value || typeof value !== "object") return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (BACKTEST_COUNT_KEYS.has(key) && typeof entry === "number" && entry > 0 && entry < MIN_PUBLIC_GAMES) {
+      out[key] = 0;
+    } else if (entry && typeof entry === "object") {
+      out[key] = sanitizePublicBacktestNode(entry);
+    } else {
+      out[key] = entry;
+    }
+  }
+  return out as T;
+}
+
 function toPublicBacktestSummary(summary: BacktestSummaryArtifact): BacktestSummaryArtifact {
-  return {
+  return sanitizePublicBacktestNode({
     ...summary,
     result: {
       ...summary.result,
@@ -600,7 +644,7 @@ function toPublicBacktestSummary(summary: BacktestSummaryArtifact): BacktestSumm
       period: toPublicDateRange(summary.nested.period),
       deploymentModelConfig: toPublicModelConfig(summary.nested.deploymentModelConfig),
     },
-  };
+  });
 }
 
 export function scoutSnapshotApiPayload(
@@ -614,18 +658,17 @@ export function scoutSnapshotApiPayload(
   const summaries = suppressOpponentPatches(rawSummaries);
   if (!summaries.all) return null;
 
-  const rawDataset = snapshot.recommendationDataset
-    ? toPublicRecommendationDataset(snapshot.recommendationDataset)
-    : null;
-  const rawEvidence = rawDataset
-    ? recommendationEvidenceFromDataset(rawDataset, opponentId)
+  const rawEvidence = snapshot.recommendationDataset
+    ? recommendationEvidenceFromDataset(snapshot.recommendationDataset, opponentId)
     : null;
   if (!rawEvidence || rawEvidence.opponentAll.draftCount < MIN_PUBLIC_GAMES) return null;
 
-  const publishedTotalGames = Object.keys(rawDataset?.populationByOpponent ?? {}).length > 0
-    ? Object.values(rawDataset!.populationByOpponent).reduce((sum, table) => sum + table.draftCount, 0)
+  const publishedOpponents = Object.entries(snapshot.recommendationDataset?.populationByOpponent ?? {})
+    .filter(([, table]) => table.draftCount >= MIN_PUBLIC_GAMES);
+  const publishedTotalGames = publishedOpponents.length > 0
+    ? publishedOpponents.reduce((sum, [, table]) => sum + table.draftCount, 0)
     : snapshot.totalGames;
-  const publishedOpponentCount = Object.keys(rawDataset?.populationByOpponent ?? {}).length || snapshot.opponentCount;
+  const publishedOpponentCount = publishedOpponents.length || snapshot.opponentCount;
 
   const publicChampionNames: Record<string, string> = {};
   for (const [id, name] of Object.entries(snapshot.championNames ?? {})) {
