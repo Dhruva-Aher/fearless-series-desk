@@ -43,6 +43,8 @@ export interface StressRepair {
   survivesSameDisruption: boolean;
   disruptionOutcomeAfterRepair: DisruptionOutcomeKind;
   preventsSameDisruption: boolean;
+  /** The exact disruption set this repair was generated and evaluated for. */
+  forDisruptions: Disruption[];
 }
 
 export interface ClassifiedDisruption {
@@ -476,6 +478,7 @@ function repairsForGame(
       survivesSameDisruption: false,
       disruptionOutcomeAfterRepair: "valid-breaks-c9",
       preventsSameDisruption: false,
+      forDisruptions: [...disruptions],
     };
     const evaluated = repairOutcome(original, repair, disruptions, pools);
     repair.survivesSameDisruption = evaluated.survivesSameDisruption;

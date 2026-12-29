@@ -58,9 +58,11 @@ export function SeriesStressPanel({
     [previewState, pools, budget],
   );
   const previewDisruptionOutcome = useMemo(() => {
-    if (!previewState || result.breakingDisruptions.length === 0) return null;
-    return classifyDisruption(previewState, result.breakingDisruptions, pools).outcome;
-  }, [previewState, result.breakingDisruptions, pools]);
+    if (!previewState || !preview) return null;
+    const targetDisruptions = preview.forDisruptions.length > 0 ? preview.forDisruptions : result.breakingDisruptions;
+    if (targetDisruptions.length === 0) return null;
+    return classifyDisruption(previewState, targetDisruptions, pools).outcome;
+  }, [previewState, preview, result.breakingDisruptions, pools]);
   const matched = useMemo(
     () => (previewState && previewResult
       ? compareMatchedDisruptions(previewState, result.evaluatedSets, pools, previewResult)

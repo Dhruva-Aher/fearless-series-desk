@@ -502,7 +502,16 @@ export function OnePager({
         ) : null}
         <p className="mt-1 text-sm">Stress test: {stress.explanation}</p>
         <p className="mt-1 text-sm text-muted">{stress.searchCoverage}</p>
-        {stress.repairs[0] ? <p className="mt-1 text-sm">Repair: {stress.repairs[0].explanation}</p> : null}
+        {(() => {
+          const allRepairs = stress.candidateRepairs.length > 0 ? stress.candidateRepairs : stress.repairs;
+          if (!allRepairs[0]) return null;
+          return (
+            <p className="mt-1 text-sm">
+              Repair: {allRepairs[0].explanation}
+              {allRepairs.length > 1 ? ` (+${allRepairs.length - 1} more candidate${allRepairs.length - 1 === 1 ? "" : "s"} across tested breaks)` : ""}
+            </p>
+          );
+        })()}
       </div>
 
       <div className="mt-4 grid gap-4 border-t border-line pt-3 md:grid-cols-2 print:mt-2 print:grid-cols-2 print:gap-3 print:pt-1">

@@ -375,7 +375,7 @@ describe("stress-test accounting", () => {
     };
     const res = stressTestPlan(prepared, pools, 1);
     expect(res.singleActionBreaks).toBeGreaterThan(1);
-    expect(res.candidateRepairs.length).toBeGreaterThanOrEqual(res.repairs.length);
+    expect(res.candidateRepairs.length).toBeGreaterThan(res.repairs.length);
     const editKeys = res.candidateRepairs.map(
       (r) =>
         `g${r.gameIndex}:${[...r.changes]
@@ -384,13 +384,19 @@ describe("stress-test accounting", () => {
           .join(",")}`,
     );
     expect(new Set(editKeys).size).toBe(editKeys.length);
-    // Every repair in the single-representative list must be present in candidateRepairs.
+    // Every repair in the single-representative list must be present in candidateRepairs,
+    // and re-evaluating each repair against its own forDisruptions must match disruptionOutcomeAfterRepair.
     for (const r of res.repairs) {
       const k = `g${r.gameIndex}:${[...r.changes]
         .map((c) => `${c.outgoingChampionId ?? "none"}->${c.incomingChampionId}`)
         .sort((a, b) => a.localeCompare(b))
         .join(",")}`;
       expect(editKeys).toContain(k);
+    }
+    for (const r of res.candidateRepairs) {
+      expect(r.forDisruptions.length).toBeGreaterThan(0);
+      const outcome = classifyDisruption(previewRepair(prepared, r), r.forDisruptions, pools).outcome;
+      expect(outcome).toBe(r.disruptionOutcomeAfterRepair);
     }
   });
 
