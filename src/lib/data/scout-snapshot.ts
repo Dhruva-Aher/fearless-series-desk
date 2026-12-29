@@ -616,6 +616,10 @@ function sanitizePublicBacktestNode<T>(value: T): T {
   const suppressHeadline = isSmallPositiveCount(input.headlineHits);
   const top1Rec = input.top1 && typeof input.top1 === "object" ? (input.top1 as Record<string, unknown>) : null;
   const suppressTop1 = top1Rec ? isSmallPositiveCount(top1Rec.hits) : false;
+  const top3Rec = input.top3 && typeof input.top3 === "object" ? (input.top3 as Record<string, unknown>) : null;
+  const suppressTop3 = top3Rec ? isSmallPositiveCount(top3Rec.hits) : false;
+  const top5Rec = input.top5 && typeof input.top5 === "object" ? (input.top5 as Record<string, unknown>) : null;
+  const suppressTop5 = top5Rec ? isSmallPositiveCount(top5Rec.hits) : false;
 
   const out: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(input)) {
@@ -630,6 +634,8 @@ function sanitizePublicBacktestNode<T>(value: T): T {
     }
     if (suppressHeadline && (key === "headlineHits" || key === "headlinePrecision")) continue;
     if (suppressTop1 && key === "precisionAt1") continue;
+    if (suppressTop3 && key === "precisionAt3") continue;
+    if (suppressTop5 && key === "precisionAt5") continue;
     if (BACKTEST_COUNT_KEYS.has(key) && isSmallPositiveCount(entry)) continue;
     out[key] = Array.isArray(entry) ? sanitizePublicBacktestNode(entry) : entry;
   }
