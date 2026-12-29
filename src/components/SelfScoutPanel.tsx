@@ -11,10 +11,12 @@ export function SelfScoutPanel({
   opponentName,
   scout,
   loading,
+  suppressedMessage,
 }: {
   opponentName: string;
   scout: SelfScout;
   loading?: boolean;
+  suppressedMessage?: string;
 }) {
   return (
     <section
@@ -39,6 +41,10 @@ export function SelfScoutPanel({
 
       {loading ? (
         <ScoutSkeleton />
+      ) : suppressedMessage ? (
+        <p className="rounded-sm border border-line bg-surface-raised px-4 py-3 text-sm text-muted">
+          {suppressedMessage}
+        </p>
       ) : scout.bans.length + scout.picks.length === 0 ? (
         <p className="rounded-sm border border-line bg-surface-raised px-4 py-3 text-sm text-muted">
           Not enough data yet to show a C9 pattern ({scout.draftCount} drafts).

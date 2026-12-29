@@ -14,7 +14,7 @@ import { RIOT_LEGAL_BOILERPLATE } from "@/lib/data/ddragon";
 import { compareTradeoffFromState, formatGame5Outlook } from "@/lib/data/tradeoff-comparison";
 import { comparePatchesDescending } from "@/lib/data/patches";
 import { registerChampionNames } from "@/lib/data/champions";
-import { emptyScoutSummary, type ScoutSnapshotApiPayload } from "@/lib/data/scout-snapshot";
+import { emptyScoutSummary, PUBLIC_SUPPRESSED_MESSAGE, type ScoutSnapshotApiPayload } from "@/lib/data/scout-snapshot";
 import { recommendWithModel } from "@/lib/analytics/models";
 import { championRestriction, createEmptySeries, hasPlanContent } from "@/lib/fearless/engine";
 import { applyChampionSelection } from "@/lib/fearless/actions";
@@ -58,6 +58,7 @@ export function SeriesDesk() {
   const [snapshot, setSnapshot] = useState<ScoutSnapshotApiPayload | null>(null);
   const [provenance, setProvenance] = useState("Loading official GRID aggregate snapshot…");
   const [loadingScout, setLoadingScout] = useState(true);
+  const [opponentSuppressed, setOpponentSuppressed] = useState(false);
   const [seriesKey, setSeriesKey] = useState(0);
   const [workspace, setWorkspace] = useState<Workspace>("overview");
   const [tradeoffDemo, setTradeoffDemo] = useState(false);
@@ -87,18 +88,32 @@ export function SeriesDesk() {
   useEffect(() => {
     let cancelled = false;
     setSnapshot(null);
+    setOpponentSuppressed(false);
     setLoadingScout(true);
     setProvenance("Loading official GRID aggregate snapshot…");
     fetch(`/api/scout?opponent=${encodeURIComponent(opponentId)}`)
       .then(async (res) => {
+        if (res.status === 404) {
+          return { suppressed: true as const };
+        }
         if (!res.ok) throw new Error(`Scout request failed (${res.status})`);
-        return res.json() as Promise<ScoutSnapshotApiPayload>;
+        return { suppressed: false as const, payload: await res.json() as ScoutSnapshotApiPayload };
       })
-      .then((payload) => {
+      .then((result) => {
         if (cancelled) return;
+        if (result.suppressed) {
+          setSnapshot(null);
+          setOpponentSuppressed(true);
+          setProvenance(PUBLIC_SUPPRESSED_MESSAGE);
+          setPatch("all");
+          setState((s) => ({ ...s, opponentId }));
+          return;
+        }
+        const { payload } = result;
         if (payload.opponentId !== opponentId || !payload.summaries.all) {
           throw new Error("Aggregate snapshot response does not match the selected opponent.");
         }
+        setOpponentSuppressed(false);
         registerChampionNames(payload.championNames);
         setSnapshot(payload);
         setProvenance(payload.provenance);
@@ -150,10 +165,17 @@ export function SeriesDesk() {
         .sort(comparePatchesDescending),
     [snapshot],
   );
+  const selectedPatchSuppressed =
+    !loadingScout && snapshot !== null && patch !== "all" && !snapshot.summaries[patch];
+  const scopeSuppressedMessage = opponentSuppressed || selectedPatchSuppressed
+    ? PUBLIC_SUPPRESSED_MESSAGE
+    : undefined;
   const summary =
-    snapshot?.summaries[patch] ??
-    snapshot?.summaries.all ??
-    emptyScoutSummary(opponentId, patch);
+    opponentSuppressed || selectedPatchSuppressed
+      ? emptyScoutSummary(opponentId, patch)
+      : (snapshot?.summaries[patch] ??
+        snapshot?.summaries.all ??
+        emptyScoutSummary(opponentId, patch));
   const { pack, winImpact: impact, selfScout: scout } = summary;
 
   const active = state.games.find((g) => g.gameIndex === state.activeGameIndex)!;
@@ -355,17 +377,25 @@ export function SeriesDesk() {
                 name="patch"
                 className={selectClass}
                 value={patch}
+                disabled={opponentSuppressed}
                 onChange={(e) => {
                   const value = e.target.value as string | "all";
                   setPatch(value);
                 }}
               >
-                <option value="all">All patches</option>
+                <option value="all">
+                  {opponentSuppressed ? PUBLIC_SUPPRESSED_MESSAGE : "All patches"}
+                </option>
                 {patches.map((p) => (
                   <option key={p} value={p}>
                     Patch {p}
                   </option>
                 ))}
+                {!opponentSuppressed && patches.length === 0 ? (
+                  <option value="__suppressed__" disabled>
+                    {PUBLIC_SUPPRESSED_MESSAGE} (individual patches)
+                  </option>
+                ) : null}
               </select>
             </label>
             <div className="flex flex-col justify-end">
@@ -562,7 +592,8 @@ export function SeriesDesk() {
             patchLabel={patchLabel}
             provenance={provenance}
             pack={pack}
-            loading={loadingScout || snapshot?.opponentId !== opponentId}
+            loading={loadingScout || (!opponentSuppressed && snapshot?.opponentId !== opponentId)}
+            suppressedMessage={scopeSuppressedMessage}
             pickRanking={pickRanking}
             banRanking={banRanking}
             decision={decision}
@@ -625,19 +656,24 @@ export function SeriesDesk() {
 
         <div hidden={workspace !== "scouting"} className="space-y-6">
           <LocalScopePanel opponentId={opponentId} opponentName={opponentName} />
-          <PublicBaselinePanel opponentName={opponentName} evidence={snapshot?.opponentId === opponentId ? snapshot.recommendationEvidence : null} />
+          <PublicBaselinePanel
+            opponentName={opponentName}
+            evidence={snapshot?.opponentId === opponentId ? snapshot.recommendationEvidence : null}
+            suppressedMessage={scopeSuppressedMessage}
+          />
           <RightNowPanel
             state={state}
             evidence={snapshot?.recommendationEvidence}
             modelConfig={snapshot?.recommendationModelConfig}
             patchFilter={patch}
             backtestSummary={snapshot?.backtestSummary}
-            loading={loadingScout || snapshot?.opponentId !== opponentId}
+            loading={loadingScout || (!opponentSuppressed && snapshot?.opponentId !== opponentId)}
+            suppressedMessage={scopeSuppressedMessage}
             onCompareChampion={compareChampion}
           />
-          <TendencyPanel pack={pack} loading={loadingScout} />
-          <WinImpactPanel impact={impact} opponentName={opponentName} loading={loadingScout} />
-          <SelfScoutPanel opponentName={opponentName} scout={scout} loading={loadingScout} />
+          <TendencyPanel pack={pack} loading={loadingScout} suppressedMessage={scopeSuppressedMessage} />
+          <WinImpactPanel impact={impact} opponentName={opponentName} loading={loadingScout} suppressedMessage={scopeSuppressedMessage} />
+          <SelfScoutPanel opponentName={opponentName} scout={scout} loading={loadingScout} suppressedMessage={scopeSuppressedMessage} />
           <HistoricalReplayPanel />
         </div>
 
@@ -685,6 +721,7 @@ export function SeriesDesk() {
             provenance={provenance}
             scope={snapshot?.scope ?? ""}
             patchFilter={patch}
+            suppressedMessage={scopeSuppressedMessage}
             playerIntelligence={snapshot?.playerIntelligence}
             exercisePools={tradeoffDemo}
             stressPools={stressPools}
@@ -705,6 +742,7 @@ export function SeriesDesk() {
           provenance={provenance}
           scope={snapshot?.scope ?? ""}
           patchFilter={patch}
+          suppressedMessage={scopeSuppressedMessage}
           playerIntelligence={snapshot?.playerIntelligence}
           exercisePools={tradeoffDemo}
           stressPools={stressPools}

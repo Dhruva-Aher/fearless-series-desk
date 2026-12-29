@@ -159,6 +159,7 @@ export function RightNowPanel({
   patchFilter = state.patch,
   backtestSummary,
   loading,
+  suppressedMessage,
   onCompareChampion,
 }: {
   state: SeriesState;
@@ -167,6 +168,7 @@ export function RightNowPanel({
   patchFilter?: PatchFilter;
   backtestSummary?: BacktestSummaryArtifact;
   loading?: boolean;
+  suppressedMessage?: string;
   onCompareChampion?: (championId: string) => void;
 }) {
   const pickRanking = !loading && evidence
@@ -195,6 +197,10 @@ export function RightNowPanel({
 
       {loading ? (
         <ScoutSkeleton />
+      ) : suppressedMessage ? (
+        <p className="rounded-sm border border-line bg-surface-raised px-4 py-3 text-sm text-muted">
+          {suppressedMessage}
+        </p>
       ) : pickRanking && banRanking ? (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
           <RecommendationCard target="pick" ranking={pickRanking} backtestSummary={backtestSummary} onCompareChampion={onCompareChampion} />

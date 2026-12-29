@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { championName } from "@/lib/data/champions";
 import { estimateRate } from "@/lib/analytics/estimate";
 import { materializeRecommendationEvidence, type RecommendationEvidence } from "@/lib/analytics/evidence";
+import { MIN_PUBLIC_GAMES, PUBLIC_SUPPRESSED_MESSAGE } from "@/lib/data/scout-snapshot";
 import { pct } from "@/lib/format";
 import { ChampionMark } from "./ChampionMark";
 
@@ -14,9 +15,11 @@ import { ChampionMark } from "./ChampionMark";
 export function PublicBaselinePanel({
   opponentName,
   evidence,
+  suppressedMessage,
 }: {
   opponentName: string;
   evidence?: RecommendationEvidence | null;
+  suppressedMessage?: string;
 }) {
   const prepared = useMemo(
     () => (evidence && evidence.population && evidence.opponentAll
@@ -25,6 +28,17 @@ export function PublicBaselinePanel({
     [evidence],
   );
 
+  if (suppressedMessage) {
+    return (
+      <section className="border border-line bg-surface px-4 py-3" aria-labelledby="public-baseline-heading">
+        <p className="eyebrow">Public snapshot baseline comparison</p>
+        <h2 id="public-baseline-heading" className="mt-1 text-base font-semibold text-ink">
+          {opponentName} vs tracked Cloud9-opponent baseline
+        </h2>
+        <p className="mt-2 text-xs text-muted">{suppressedMessage}</p>
+      </section>
+    );
+  }
   if (!prepared) return null;
 
   const oppGames = prepared.opponentAll.draftCount;
@@ -77,9 +91,11 @@ export function PublicBaselinePanel({
         Comparison baseline (other tracked opponents in the committed C9 snapshot): {popGames} games / {popSeries} series.
         Separate denominators are preserved; differences are descriptive sample gaps, not predictive probabilities.
       </p>
-      {oppGames < 6 || popGames < 6 || rows.length === 0 ? (
+      {oppGames < MIN_PUBLIC_GAMES || popGames < MIN_PUBLIC_GAMES || rows.length === 0 ? (
         <p className="mt-2 text-xs text-faint">
-          Insufficient evidence: at least 6 games in both opponent and baseline populations and repeated bans are required before showing baseline gaps.
+          {oppGames < MIN_PUBLIC_GAMES
+            ? PUBLIC_SUPPRESSED_MESSAGE
+            : `Insufficient evidence: at least ${MIN_PUBLIC_GAMES} games in both opponent and baseline populations and repeated bans are required before showing baseline gaps.`}
         </p>
       ) : (
         <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">

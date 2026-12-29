@@ -97,6 +97,7 @@ export function OnePager({
   provenance,
   scope,
   patchFilter = "all",
+  suppressedMessage,
   playerIntelligence,
   exercisePools = false,
   stressPools,
@@ -113,6 +114,7 @@ export function OnePager({
   provenance: string;
   scope: string;
   patchFilter?: string | "all";
+  suppressedMessage?: string;
   playerIntelligence?: PlayerIntelligence;
   exercisePools?: boolean;
   stressPools?: { c9: RolePools; opponent: RolePools | null };
@@ -174,7 +176,8 @@ export function OnePager({
       <div className="print-summary hidden print:block">
         <h2 className="text-xl font-semibold">C9 vs {opponent?.name ?? state.opponentId}</h2>
         <p className="mt-1 text-sm">
-          {state.format} Fearless · {pack.patchFilter === "all" ? "All patches" : `Patch ${pack.patchFilter}`} · {pack.matchCount} opponent games · {seriesStatusLabel(state)}.
+          {state.format} Fearless · {pack.patchFilter === "all" ? "All patches" : `Patch ${pack.patchFilter}`} ·{" "}
+          {suppressedMessage ? suppressedMessage : `${pack.matchCount} opponent games`} · {seriesStatusLabel(state)}.
           Historical counts are sample frequencies, not a prediction of the next draft.
         </p>
         {recommendation ? (
@@ -273,7 +276,7 @@ export function OnePager({
           <p className="mt-1 text-sm text-muted">
             {state.format} Fearless ·{" "}
             {pack.patchFilter === "all" ? "All patches" : `Patch ${pack.patchFilter}`} ·{" "}
-            {pack.matchCount} draft sample. Print or save this page for Discord or paper.
+            {suppressedMessage ? suppressedMessage : `${pack.matchCount} draft sample`}. Print or save this page for Discord or paper.
           </p>
           <p className="mt-1 text-xs text-muted">{provenance}</p>
           <p className="mt-1 text-xs text-muted">{scope}</p>
