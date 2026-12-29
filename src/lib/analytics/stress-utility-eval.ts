@@ -2,7 +2,7 @@ import { isValidCalendarDate } from "@/lib/analytics/league-ban-eval";
 import { assignRoles } from "@/lib/draft/composition";
 import { createEmptySeries } from "@/lib/fearless/engine";
 import type { GridPlayerGameRecord } from "@/lib/grid/players";
-import { COMPETITIVE_ROLES, rolePoolsCoverAllRoles, type RolePools } from "@/lib/scenario/feasibility";
+import { analyzeRoleFeasibility, COMPETITIVE_ROLES, rolePoolsCoverAllRoles, type RolePools } from "@/lib/scenario/feasibility";
 import {
   evaluatePlanFeasibility,
   previewRepair,
@@ -44,7 +44,7 @@ export interface BaselineSummary {
   survivedObservedAfterAction: number;
 }
 
-export interface OracleUpperBoundSummary {
+export interface HindsightReferenceSummary {
   decisionsEvaluated: number;
   survivedWithHindsight: number;
 }
@@ -95,27 +95,27 @@ export interface ProtocolSummary {
   repairsWithRemainingVulnerability: number;
   runtimeMs: number;
   roleBreakdownOfBreaks: Record<CompetitiveRole, number>;
-  /** Fair pre-observation baselines evaluated strictly on initially feasible decisions. */
+  /** Non-degenerate pre-observation baselines evaluated strictly on initially feasible decisions. */
   baselines: {
     noIntervention: BaselineSummary;
     availabilityCountOnly: BaselineSummary;
     independentRoleDepth: BaselineSummary;
-    greedyPreObservation: BaselineSummary;
-    frequencyPreObservation: BaselineSummary;
-    exactMatchNoAdversarial: BaselineSummary;
     fullAdversarialWithRepairs: BaselineSummary;
   };
-  /** Post-observation upper bounds that see full observed Game g bans/picks (NOT fair pre-observation baselines). */
-  oracleUpperBounds: {
-    hindsightGreedyOracle: OracleUpperBoundSummary;
-    hindsightFrequencyOracle: OracleUpperBoundSummary;
+  /** Explains why degenerate baselines were excluded instead of padded as distinct strategies. */
+  degenerateBaselinesNote: string;
+  /** Post-observation references (heuristics clearly separated from the exact bipartite feasibility upper bound). */
+  hindsightReferences: {
+    hindsightGreedyHeuristic: HindsightReferenceSummary;
+    hindsightFrequencyHeuristic: HindsightReferenceSummary;
+    /** Genuine mathematical upper bound: does ANY legal 5-role composition exist in pools.c9 \ observedBlocked? */
+    exactHindsightFeasibilityBound: HindsightReferenceSummary;
   };
   pairedBootstrap95: {
     samples: number;
     seed: number;
     seriesCount: number;
     adversarialVsNoInterventionBreakReduction: { low: number; high: number } | null;
-    adversarialVsGreedyBreakReduction: { low: number; high: number } | null;
   } | null;
   strongestCase: CaseStudyCandidate | null;
 }
@@ -358,7 +358,7 @@ function survivesFullObservedSet(
   return evaluatePlanFeasibility(mergedState, { c9: pools.c9, opponent: null }).feasible;
 }
 
-function emptyOracle(): OracleUpperBoundSummary {
+function emptyHindsight(): HindsightReferenceSummary {
   return { decisionsEvaluated: 0, survivedWithHindsight: 0 };
 }
 
@@ -398,14 +398,12 @@ function runProtocol(
     noIntervention: emptyBaseline(),
     availabilityCountOnly: emptyBaseline(),
     independentRoleDepth: emptyBaseline(),
-    greedyPreObservation: emptyBaseline(),
-    frequencyPreObservation: emptyBaseline(),
-    exactMatchNoAdversarial: emptyBaseline(),
     fullAdversarialWithRepairs: emptyBaseline(),
   };
-  const oracleUpperBounds = {
-    hindsightGreedyOracle: emptyOracle(),
-    hindsightFrequencyOracle: emptyOracle(),
+  const hindsightReferences = {
+    hindsightGreedyHeuristic: emptyHindsight(),
+    hindsightFrequencyHeuristic: emptyHindsight(),
+    exactHindsightFeasibilityBound: emptyHindsight(),
   };
 
   let eligibleSeries = 0;
@@ -425,7 +423,6 @@ function runProtocol(
   let strongestCase: CaseStudyCandidate | null = null;
 
   const seriesVsNone = new Map<string, { a: number; b: number; total: number }>();
-  const seriesVsGreedy = new Map<string, { a: number; b: number; total: number }>();
 
   for (const bucket of seriesBuckets) {
     const ordered = [...bucket.drafts].sort((a, b) => a.seriesGameIndex - b.seriesGameIndex);
@@ -572,41 +569,28 @@ function runProtocol(
       if (depthFlag && !observedBroke) baselines.independentRoleDepth.falsePositives += 1;
       if (!observedBroke) baselines.independentRoleDepth.survivedObservedAfterAction += 1;
 
-      // Baseline 4: Greedy first-available substitution (PRE-OBSERVATION: sees only spent, NOT Game g opponent actions)
-      const greedyPrePlan = greedySubstitute(candidatePlan, pools.c9, spent);
-      const greedyPreOk = assignRoles(greedyPrePlan, pools.c9).length === 5 && greedyPrePlan.every((id) => !observedBlocked.has(id));
-      baselines.greedyPreObservation.decisionsEvaluated += 1;
-      if (observedBroke) baselines.greedyPreObservation.observedBreaks += 1;
-      if (greedyPreOk) baselines.greedyPreObservation.survivedObservedAfterAction += 1;
+      // Post-observation hindsight references:
+      // 1) Hindsight heuristics (NOT mathematical upper bounds; can miss valid flex reassignments).
+      const greedyHindsightPlan = greedySubstitute(candidatePlan, pools.c9, observedBlocked);
+      const greedyHindsightOk = assignRoles(greedyHindsightPlan, pools.c9).length === 5 && greedyHindsightPlan.every((id) => !observedBlocked.has(id));
+      hindsightReferences.hindsightGreedyHeuristic.decisionsEvaluated += 1;
+      if (greedyHindsightOk) hindsightReferences.hindsightGreedyHeuristic.survivedWithHindsight += 1;
 
-      // Baseline 5: Frequency-based substitution (PRE-OBSERVATION: sees only spent, NOT Game g opponent actions)
-      const freqPrePlan = frequencySubstitute(candidatePlan, c9PoolInfo, spent);
-      const freqPreOk = assignRoles(freqPrePlan, pools.c9).length === 5 && freqPrePlan.every((id) => !observedBlocked.has(id));
-      baselines.frequencyPreObservation.decisionsEvaluated += 1;
-      if (observedBroke) baselines.frequencyPreObservation.observedBreaks += 1;
-      if (freqPreOk) baselines.frequencyPreObservation.survivedObservedAfterAction += 1;
+      const freqHindsightPlan = frequencySubstitute(candidatePlan, c9PoolInfo, observedBlocked);
+      const freqHindsightOk = assignRoles(freqHindsightPlan, pools.c9).length === 5 && freqHindsightPlan.every((id) => !observedBlocked.has(id));
+      hindsightReferences.hindsightFrequencyHeuristic.decisionsEvaluated += 1;
+      if (freqHindsightOk) hindsightReferences.hindsightFrequencyHeuristic.survivedWithHindsight += 1;
 
-      // Separate oracle/hindsight upper bounds (allowed to see full Game g opponent bans & picks before substituting)
-      const greedyOraclePlan = greedySubstitute(candidatePlan, pools.c9, observedBlocked);
-      const greedyOracleOk = assignRoles(greedyOraclePlan, pools.c9).length === 5 && greedyOraclePlan.every((id) => !observedBlocked.has(id));
-      oracleUpperBounds.hindsightGreedyOracle.decisionsEvaluated += 1;
-      if (greedyOracleOk) oracleUpperBounds.hindsightGreedyOracle.survivedWithHindsight += 1;
+      // 2) Genuine mathematical upper bound: exact bipartite matching over pools.c9 \ observedBlocked.
+      const exactBoundOk = analyzeRoleFeasibility({
+        gamesRemaining: 1,
+        rolePools: pools.c9,
+        unavailableChampionIds: [...observedBlocked],
+      }).feasible;
+      hindsightReferences.exactHindsightFeasibilityBound.decisionsEvaluated += 1;
+      if (exactBoundOk) hindsightReferences.exactHindsightFeasibilityBound.survivedWithHindsight += 1;
 
-      const freqOraclePlan = frequencySubstitute(candidatePlan, c9PoolInfo, observedBlocked);
-      const freqOracleOk = assignRoles(freqOraclePlan, pools.c9).length === 5 && freqOraclePlan.every((id) => !observedBlocked.has(id));
-      oracleUpperBounds.hindsightFrequencyOracle.decisionsEvaluated += 1;
-      if (freqOracleOk) oracleUpperBounds.hindsightFrequencyOracle.survivedWithHindsight += 1;
-
-      // Baseline 6: Exact matching without adversarial search (all plans in this cohort are initially feasible)
-      const exactFlag = !initialCheck.feasible;
-      baselines.exactMatchNoAdversarial.decisionsEvaluated += 1;
-      if (exactFlag) baselines.exactMatchNoAdversarial.flaggedVulnerable += 1;
-      if (observedBroke) baselines.exactMatchNoAdversarial.observedBreaks += 1;
-      if (exactFlag && observedBroke) baselines.exactMatchNoAdversarial.truePositives += 1;
-      if (exactFlag && !observedBroke) baselines.exactMatchNoAdversarial.falsePositives += 1;
-      if (!observedBroke) baselines.exactMatchNoAdversarial.survivedObservedAfterAction += 1;
-
-      // Baseline 7: Full adversarial verification with matched pre-observation repairs
+      // Baseline 4: Full adversarial verification with matched pre-observation repairs
       baselines.fullAdversarialWithRepairs.decisionsEvaluated += 1;
       if (flagged) baselines.fullAdversarialWithRepairs.flaggedVulnerable += 1;
       if (observedBroke) baselines.fullAdversarialWithRepairs.observedBreaks += 1;
@@ -637,14 +621,11 @@ function runProtocol(
         baselines.fullAdversarialWithRepairs.survivedObservedAfterAction += 1;
       }
 
-      // Track paired bootstrap survival rates (full adversarial vs no-intervention & vs pre-observation greedy)
+      // Track paired bootstrap survival rates (full adversarial vs no-intervention)
       const advSurvived = (repairFound ? repairSurvivedObserved : !observedBroke) ? 1 : 0;
       const noneSurvived = observedBroke ? 0 : 1;
-      const greedySurvived = greedyPreOk ? 1 : 0;
       const prevNone = seriesVsNone.get(bucket.seriesId) ?? { a: 0, b: 0, total: 0 };
       seriesVsNone.set(bucket.seriesId, { a: prevNone.a + advSurvived, b: prevNone.b + noneSurvived, total: prevNone.total + 1 });
-      const prevGreedy = seriesVsGreedy.get(bucket.seriesId) ?? { a: 0, b: 0, total: 0 };
-      seriesVsGreedy.set(bucket.seriesId, { a: prevGreedy.a + advSurvived, b: prevGreedy.b + greedySurvived, total: prevGreedy.total + 1 });
 
       // Select strongest legitimate case using explicit non-identifying criteria:
       // prefer flagged + observed break + repair survives FULL observed intervention set + lowest changedSelections.
@@ -709,14 +690,15 @@ function runProtocol(
     runtimeMs: Date.now() - startMs,
     roleBreakdownOfBreaks,
     baselines,
-    oracleUpperBounds,
+    degenerateBaselinesNote:
+      "Excluded degenerate baselines: exactMatchNoAdversarial is identically false on an initially feasible cohort, and pre-observation reactive greedy/frequency substitutions are no-ops when the starting plan is already disjoint from spent champions.",
+    hindsightReferences,
     pairedBootstrap95: seriesVsNone.size >= 8
       ? {
           samples: 800,
           seed: 20261229,
           seriesCount: seriesVsNone.size,
           adversarialVsNoInterventionBreakReduction: seriesBootstrapDiff(seriesVsNone),
-          adversarialVsGreedyBreakReduction: seriesBootstrapDiff(seriesVsGreedy),
         }
       : null,
     strongestCase,
@@ -772,7 +754,7 @@ export function evaluateRetrospectiveStressUtility(
 
   return {
     method: "retrospective-stress-utility-v3-full-set-feasible-only",
-    note: "Uses strictly pre-series observed role pools (endDate(T) < startDate(S)), excludes initially infeasible plans from the disruption cohort, verifies repairs against the COMPLETE order-independent observed Game g intervention set, and evaluates all baselines strictly pre-observation. Hindsight substitutions are separated as oracleUpperBounds.",
+    note: "Uses strictly pre-series observed role pools (endDate(T) < startDate(S)), excludes initially infeasible plans from the disruption cohort, verifies repairs against the COMPLETE order-independent observed Game g intervention set, and reports only non-degenerate pre-observation baselines. Post-observation hindsight heuristics are separated from the exact bipartite feasibility upper bound.",
     roleEvidenceSummary,
     totalSeries: seriesBuckets.length,
     seriesReachingGame3Plus,

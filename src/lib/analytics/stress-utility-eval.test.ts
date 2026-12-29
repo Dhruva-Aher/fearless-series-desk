@@ -219,8 +219,9 @@ describe("retrospective stress-utility evaluation", () => {
     for (const [name, b] of Object.entries(result.baselines)) {
       expect(b.survivedObservedAfterAction, `baseline ${name} should record survival`).toBe(1);
     }
-    expect(result.oracleUpperBounds.hindsightGreedyOracle.survivedWithHindsight).toBe(1);
-    expect(result.oracleUpperBounds.hindsightFrequencyOracle.survivedWithHindsight).toBe(1);
+    expect(result.hindsightReferences.hindsightGreedyHeuristic.survivedWithHindsight).toBe(1);
+    expect(result.hindsightReferences.hindsightFrequencyHeuristic.survivedWithHindsight).toBe(1);
+    expect(result.hindsightReferences.exactHindsightFeasibilityBound.survivedWithHindsight).toBe(1);
   });
 
   it("Bug 3: excludes already-infeasible starting plans instead of inflating observed breaks", () => {

@@ -36,21 +36,21 @@ An independent review of `v2` identified three critical defects in `src/lib/anal
 | Repairs with remaining vulnerabilities | 0 | 3 / 3 |
 | Runtime | 13 ms | 1.03 s |
 
-### Fair pre-observation baselines (Between-Game Coaching, `n = 3` initially feasible decisions)
+### Non-degenerate pre-observation baselines (Between-Game Coaching, `n = 3` initially feasible decisions)
 
 | Pre-observation strategy | Flagged vulnerable | Survived full observed Game `g` |
 |---|---:|---:|
 | No intervention | 0/3 | 0/3 |
 | Availability count only (`>=5`) | 0/3 | 0/3 |
 | Independent role-depth | 0/3 | 0/3 |
-| Greedy substitution (pre-observation) | 0/3 | 0/3 |
-| Frequency substitution (pre-observation) | 0/3 | 0/3 |
-| Exact matching (no adversarial search) | 0/3 | 0/3 |
 | Full adversarial + matched repairs | 3/3 (3 TP, 0 FP) | 0/3 |
 
-**Separate post-observation hindsight upper bounds (NOT fair pre-observation baselines):**
-- Hindsight greedy oracle: `0/3` survived
-- Hindsight frequency oracle: `1/3` survived
+*Excluded degenerate baselines:* `exactMatchNoAdversarial` is identically `false` on an initially feasible cohort, and reactive pre-observation greedy/frequency substitution is a no-op when the starting plan is already disjoint from `spent`.
+
+**Separate post-observation hindsight references (NOT pre-observation baselines):**
+- Hindsight greedy heuristic (not an upper bound): `0/3` survived
+- Hindsight frequency heuristic (not an upper bound): `1/3` survived
+- **Exact hindsight feasibility upper bound** (`analyzeRoleFeasibility` bipartite matching on `pools.c9 \ observedBlocked`): **`3/3` feasible** (directly showing why the two heuristics are not mathematical upper bounds)
 
 **Paired bootstrap 95% CIs:** `null` (insufficient sample size: `n = 3 < 8` series).
 
