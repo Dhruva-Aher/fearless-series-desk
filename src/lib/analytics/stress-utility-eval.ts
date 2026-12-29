@@ -60,7 +60,8 @@ export type RepairRankingStrategyKey =
   | "minimumEdits"
   | "maximumRemainingFlexibility"
   | "maximumValidDisruptionSurvival"
-  | "minimumWorstCaseVulnerability"
+  | "minimumBreakingScenarioCount"
+  | "minimumWorstCaseUncoveredRoles"
   | "opponentWeightedResilience";
 
 export interface CaseStudyCandidate {
@@ -116,6 +117,8 @@ export interface ProtocolSummary {
   };
   /** Pre-observation comparison of multiple repair-ranking rules (none see Game g actions). */
   repairRankingComparison: Record<RepairRankingStrategyKey, RepairRankingStrategySummary>;
+  /** Documents that stress.repairs comes from the single representative breaking intervention. */
+  repairRankingNote: string;
   /** Explains why degenerate baselines were excluded instead of padded as distinct strategies. */
   degenerateBaselinesNote: string;
   /** Post-observation references (heuristics clearly separated from the exact bipartite feasibility upper bound). */
@@ -420,7 +423,8 @@ function runProtocol(
     minimumEdits: emptyRepairRanking(),
     maximumRemainingFlexibility: emptyRepairRanking(),
     maximumValidDisruptionSurvival: emptyRepairRanking(),
-    minimumWorstCaseVulnerability: emptyRepairRanking(),
+    minimumBreakingScenarioCount: emptyRepairRanking(),
+    minimumWorstCaseUncoveredRoles: emptyRepairRanking(),
     opponentWeightedResilience: emptyRepairRanking(),
   };
   const hindsightReferences = {
@@ -458,6 +462,18 @@ function runProtocol(
       if (meta.endDate < bucket.startDate) basePriorRows.push(...meta.rows);
     }
 
+    // Separate historical opponent BAN counts from completed prior series drafts (never future/target games).
+    const basePriorOppBanCounts = new Map<string, number>();
+    for (const other of seriesBuckets) {
+      if (other.seriesId === bucket.seriesId || other.opponentId !== bucket.opponentId) continue;
+      if (other.endDate >= bucket.startDate) continue;
+      for (const d of other.drafts) {
+        for (const banId of d.opponentBans) {
+          basePriorOppBanCounts.set(banId, (basePriorOppBanCounts.get(banId) ?? 0) + 1);
+        }
+      }
+    }
+
     for (let idx = 2; idx < ordered.length; idx += 1) {
       const target = ordered[idx];
       eligibleDecisions += 1;
@@ -479,6 +495,15 @@ function runProtocol(
             ),
           ]
         : basePriorRows;
+      const oppBanCounts = new Map(basePriorOppBanCounts);
+      if (protocol === "between-game-coaching") {
+        for (const prevDraft of priorGamesOfSeries) {
+          for (const banId of prevDraft.opponentBans) {
+            oppBanCounts.set(banId, (oppBanCounts.get(banId) ?? 0) + 1);
+          }
+        }
+      }
+
       const c9PoolInfo = buildPreSeriesRolePools(trainingRows, "c9", bucket.opponentId);
       const oppPoolInfo = buildPreSeriesRolePools(trainingRows, "opponent", bucket.opponentId);
 
@@ -618,8 +643,20 @@ function runProtocol(
             (sum, role) => sum + pools.c9[role].filter((id) => !repairedBlocked.has(id)).length,
             0,
           );
-          const oppWeightedBreakRisk = reStress.breakingDisruptions.reduce(
-            (sum, d) => sum + (oppPoolInfo.countsByChampion.get(d.championId) ?? 0) + 1,
+          // Sum across ALL breaking action sets (not just the single representative breakingDisruptions),
+          // weighting bans by historical opponent BAN frequency and picks by historical opponent PICK frequency.
+          const oppWeightedBreakRisk = reStress.breakingSets.reduce((setSum, entry) => {
+            const setWeight = entry.disruptions.reduce((dSum, d) => {
+              const freq = d.kind === "ban"
+                ? (oppBanCounts.get(d.championId) ?? 0)
+                : (oppPoolInfo.countsByChampion.get(d.championId) ?? 0);
+              return dSum + freq + 1;
+            }, 0);
+            return setSum + setWeight;
+          }, 0);
+          // Genuine worst-case severity: maximum uncovered roles across all breaking scenarios.
+          const worstCaseUncoveredRoles = reStress.breakingSets.reduce(
+            (maxRoles, entry) => Math.max(maxRoles, entry.witness?.roles.length ?? 0),
             0,
           );
           return {
@@ -629,6 +666,7 @@ function runProtocol(
             reStress,
             remainingFlexibility,
             oppWeightedBreakRisk,
+            worstCaseUncoveredRoles,
             survivedObserved: survivesFullObservedSet(repairedState, target.seriesGameIndex, target, spent, pools),
           };
         });
@@ -643,8 +681,11 @@ function runProtocol(
           maximumValidDisruptionSurvival: [...evaluatedRepairs].sort(
             (a, b) => b.reStress.survivedDisruptions - a.reStress.survivedDisruptions || a.repair.changedSelections - b.repair.changedSelections || a.idx - b.idx,
           )[0],
-          minimumWorstCaseVulnerability: [...evaluatedRepairs].sort(
+          minimumBreakingScenarioCount: [...evaluatedRepairs].sort(
             (a, b) => a.reStress.breakingDisruptionCount - b.reStress.breakingDisruptionCount || a.repair.changedSelections - b.repair.changedSelections || a.idx - b.idx,
+          )[0],
+          minimumWorstCaseUncoveredRoles: [...evaluatedRepairs].sort(
+            (a, b) => a.worstCaseUncoveredRoles - b.worstCaseUncoveredRoles || a.reStress.breakingDisruptionCount - b.reStress.breakingDisruptionCount || a.repair.changedSelections - b.repair.changedSelections || a.idx - b.idx,
           )[0],
           opponentWeightedResilience: [...evaluatedRepairs].sort(
             (a, b) => a.oppWeightedBreakRisk - b.oppWeightedBreakRisk || a.repair.changedSelections - b.repair.changedSelections || a.idx - b.idx,
@@ -742,6 +783,8 @@ function runProtocol(
     roleBreakdownOfBreaks,
     baselines,
     repairRankingComparison,
+    repairRankingNote:
+      "Candidate repairs are restricted to those returned by stressTestPlan for its single representative breaking intervention; other repairs targeting different breaking scenarios are not yet enumerated.",
     degenerateBaselinesNote:
       "Excluded 5 degenerate baselines: availabilityCountOnly, independentRoleDepth, and exactMatchNoAdversarial are identically false on an initially feasible cohort (and reuse noIntervention survival); reactive pre-observation greedy/frequency substitutions are no-ops when the starting plan is already disjoint from spent champions.",
     hindsightReferences,

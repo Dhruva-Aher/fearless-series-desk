@@ -73,6 +73,8 @@ export interface StressResult {
   twoActionBreaks: number;
   minimumBreakingBudget: number | null;
   breakingDisruptions: Disruption[];
+  /** Every breaking action set found (with witness), unlike breakingDisruptions which is one representative set. */
+  breakingSets: Array<{ disruptions: Disruption[]; witness: StressWitness | null }>;
   breakingDisruptionCount: number;
   storedWitnessCount: number;
   storedWitnesses: StressWitness[];
@@ -591,6 +593,7 @@ export function stressTestPlan(
       twoActionBreaks: 0,
       minimumBreakingBudget: 0,
       breakingDisruptions: [],
+      breakingSets: [],
       breakingDisruptionCount: 0,
       storedWitnessCount: baseline.witness ? 1 : 0,
       storedWitnesses: baseline.witness ? [baseline.witness] : [],
@@ -623,6 +626,7 @@ export function stressTestPlan(
   const budgetOneBreaks: Array<{ disruptions: Disruption[]; witness: StressWitness | null; broken: SeriesState }> = [];
   const storedWitnesses: StressWitness[] = [];
   const evaluatedSets: Disruption[][] = [];
+  const breakingSets: Array<{ disruptions: Disruption[]; witness: StressWitness | null }> = [];
   const opponentInfeasibleSets: Disruption[][] = [];
 
   const recordClassified = (classified: ClassifiedDisruption) => {
@@ -650,6 +654,7 @@ export function stressTestPlan(
       return;
     }
     brokenCount += 1;
+    breakingSets.push({ disruptions: classified.disruptions, witness: classified.witness });
     if (classified.disruptions.length === 1) {
       singleActionBreaks += 1;
       if (classified.state) {
@@ -766,6 +771,7 @@ export function stressTestPlan(
       twoActionBreaks: 0,
       minimumBreakingBudget: null,
       breakingDisruptions: [],
+      breakingSets: [],
       breakingDisruptionCount: 0,
       storedWitnessCount: 0,
       storedWitnesses: [],
@@ -845,6 +851,7 @@ export function stressTestPlan(
     twoActionBreaks,
     minimumBreakingBudget: breaking.length,
     breakingDisruptions: breaking,
+    breakingSets,
     breakingDisruptionCount: brokenCount,
     storedWitnessCount: storedWitnesses.length,
     storedWitnesses,
