@@ -660,11 +660,12 @@ function runProtocol(
       let repairSurvivedObserved = false;
       let repairRemainingBreaks: number | null = null;
       let repairChangedSelections: number | null = null;
-      if (stress.repairs.length > 0) {
+      const repairPool = stress.candidateRepairs.length > 0 ? stress.candidateRepairs : stress.repairs;
+      if (repairPool.length > 0) {
         repairFound = true;
         repairsGenerated += 1;
-        // Pre-observation scoring of ALL candidate repairs (no Game g opponent actions seen).
-        const evaluatedRepairs = stress.repairs.map((repair, idx) => {
+        // Pre-observation scoring of the deduplicated union of repairs across ALL budget-1 breaking scenarios.
+        const evaluatedRepairs = repairPool.map((repair, idx) => {
           const repairedState = previewRepair(state, repair);
           const reStress = stressTestPlan(repairedState, pools, 1);
           const targetGame = repairedState.games.find((g) => g.gameIndex === target.seriesGameIndex);
@@ -819,7 +820,7 @@ function runProtocol(
     baselines,
     repairRankingComparison,
     repairRankingNote:
-      "Candidate repairs are restricted to those returned by stressTestPlan for its single representative breaking intervention; other repairs targeting different breaking scenarios are not yet enumerated.",
+      "Candidate repairs are the deduplicated union (stress.candidateRepairs) across all budget-1 breaking scenarios found by stressTestPlan, not just ranked[0].repairs. Multi-action (budget >= 2) repairs are not yet enumerated.",
     degenerateBaselinesNote:
       "Excluded 5 degenerate baselines: availabilityCountOnly, independentRoleDepth, and exactMatchNoAdversarial are identically false on an initially feasible cohort (and reuse noIntervention survival); reactive pre-observation greedy/frequency substitutions are no-ops when the starting plan is already disjoint from spent champions.",
     hindsightReferences,

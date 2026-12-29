@@ -82,6 +82,8 @@ export interface StressResult {
   projected: boolean;
   witness: StressWitness | null;
   repairs: StressRepair[];
+  /** Deduplicated union of repairs across all budget-1 breaking scenarios (not just ranked[0]). */
+  candidateRepairs: StressRepair[];
   searchCoverage: string;
   bounded: boolean;
   explanation: string;
@@ -574,6 +576,7 @@ export function stressTestPlan(
   const opponentFeasibilityScope: "checked" | "unavailable" = pools.opponent ? "checked" : "unavailable";
   const baseline = evaluatePlanFeasibility(state, pools);
   if (!baseline.feasible) {
+    const alreadyRepairs = repairsFor(state, state, pools, []);
     return {
       feasible: false,
       status: "already-impossible",
@@ -600,7 +603,8 @@ export function stressTestPlan(
       evaluatedSets: [],
       projected,
       witness: baseline.witness,
-      repairs: repairsFor(state, state, pools, []),
+      repairs: alreadyRepairs,
+      candidateRepairs: alreadyRepairs,
       searchCoverage: "No opponent action was required. The current plan is already infeasible.",
       bounded: false,
       explanation: baseline.witness?.explanation ?? "The current plan cannot cover the required roles.",
@@ -779,6 +783,7 @@ export function stressTestPlan(
       projected,
       witness: null,
       repairs: [],
+      candidateRepairs: [],
       searchCoverage: bounded
         ? `Search stopped after ${tested} valid opponent action sets. ${unevaluated} pair candidates were not evaluated.${excludedNote}${opponentScopeNote} This bounded result is not a proven global survival claim. Survival remains a scenario count, not a win probability.`
         : `Tested ${tested} valid legal opponent action set${tested === 1 ? "" : "s"} within budget ${budget}.${excludedNote}${opponentScopeNote} Survival is a scenario count, not a win probability.`,
@@ -798,6 +803,7 @@ export function stressTestPlan(
   }
 
   let repairs = brokenState ? repairsFor(state, brokenState, pools, breaking) : [];
+  let candidateRepairs: StressRepair[] = repairs;
   if (budgetOneBreaks.length > 0) {
     const ranked = budgetOneBreaks
       .map((item) => ({
@@ -822,6 +828,20 @@ export function stressTestPlan(
     witness = chosen.witness;
     brokenState = chosen.broken;
     repairs = chosen.repairs;
+    const seenEdits = new Set<string>();
+    const unionRepairs: StressRepair[] = [];
+    for (const entry of ranked) {
+      for (const r of entry.repairs) {
+        const key = `g${r.gameIndex}:${[...r.changes]
+          .map((c) => `${c.outgoingChampionId ?? "none"}->${c.incomingChampionId}`)
+          .sort((a, b) => a.localeCompare(b))
+          .join(",")}`;
+        if (seenEdits.has(key)) continue;
+        seenEdits.add(key);
+        unionRepairs.push(r);
+      }
+    }
+    candidateRepairs = unionRepairs;
   }
 
   const names = breaking.map((item) => `${item.kind} ${championName(item.championId)} in Game ${item.gameIndex}`).join(" and ");
@@ -859,6 +879,7 @@ export function stressTestPlan(
     projected,
     witness: breakingWitness,
     repairs,
+    candidateRepairs,
     searchCoverage: `Searched ${tested} valid legal opponent bans and picks against the configured pools, budget ${budget}. ${survived} survived. ${brokenCount} valid action set${brokenCount === 1 ? "" : "s"} broke the plan (${singleActionBreaks} single-action, ${twoActionBreaks} two-action).${excludedNote}${opponentScopeNote} ${storedWitnesses.length} representative witness${storedWitnesses.length === 1 ? "" : "es"} stored. This is a scenario count, not a win probability.${projectionNote}${bounded ? " The pair search stopped at its bound, so this is not a proven smallest global break." : ""}`,
     bounded,
     explanation: `The plan is feasible now. If the opponent uses ${names}, ${witnessText}`,

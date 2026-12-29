@@ -56,7 +56,7 @@ An independent review of `v2` identified three critical defects in `src/lib/anal
 | Minimum worst-case uncovered roles | 0/3 | 24 | 8.00 |
 | Opponent-weighted resilience (all breaking sets; separate ban/pick counts) | 0/3 | 24 | 8.00 |
 
-*Candidate-set limitation:* `stressTestPlan` currently returns repairs only for its single representative breaking intervention; repairs targeting other breaking scenarios are not yet enumerated.
+*Candidate-set scope:* ranking evaluates the deduplicated union (`stress.candidateRepairs`) across **all** budget-1 breaking scenarios returned by `stressTestPlan`, not only `ranked[0].repairs`. Multi-action (`budget >= 2`) repairs are not yet enumerated.
 
 **Separate post-observation hindsight references (NOT pre-observation baselines):**
 - Hindsight greedy heuristic (not an upper bound): `0/3` survived
