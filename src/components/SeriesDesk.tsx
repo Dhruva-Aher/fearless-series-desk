@@ -628,6 +628,7 @@ export function SeriesDesk() {
             pools={stressPools}
             result={stressResult}
             hypothetical={tradeoffDemo}
+            opponentTendencies={pack ? { topBans: pack.topBans, topPicks: pack.topPicks } : undefined}
             onApply={commitPlan}
             canUndo={undoState !== null}
             canRestore={scenarioOrigin !== null}

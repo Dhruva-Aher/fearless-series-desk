@@ -9,11 +9,15 @@ import {
   applyDisruptionsForPreview,
   classifyDisruption,
   compareMatchedDisruptions,
+  disruptionSetKey,
   previewRepair,
   stressTestPlan,
+  type Disruption,
   type StressRepair,
   type StressResult,
 } from "@/lib/strategy/stress";
+
+type TendencyRow = { championId: string; count: number; sampleSize: number };
 
 export function SeriesStressPanel({
   state,
@@ -27,6 +31,7 @@ export function SeriesStressPanel({
   budget,
   onBudgetChange,
   result: providedResult,
+  opponentTendencies,
 }: {
   state: SeriesState;
   pools: { c9: RolePools; opponent: RolePools | null };
@@ -39,6 +44,7 @@ export function SeriesStressPanel({
   canRestore?: boolean;
   budget: 0 | 1 | 2;
   onBudgetChange: (budget: 0 | 1 | 2) => void;
+  opponentTendencies?: { topBans: TendencyRow[]; topPicks: TendencyRow[] };
 }) {
   const [preview, setPreview] = useState<StressRepair | null>(null);
   const [previewIntervention, setPreviewIntervention] = useState(false);
@@ -69,6 +75,33 @@ export function SeriesStressPanel({
       : null),
     [previewState, previewResult, result.evaluatedSets, pools],
   );
+  const threatTradeoff = useMemo(() => {
+    if (!previewResult) return null;
+    const beforeMap = new Map<string, Disruption[]>();
+    for (const s of result.breakingSets) beforeMap.set(disruptionSetKey(s.disruptions), s.disruptions);
+    const afterMap = new Map<string, Disruption[]>();
+    for (const s of previewResult.breakingSets) afterMap.set(disruptionSetKey(s.disruptions), s.disruptions);
+    const removed: Disruption[][] = [];
+    const persisting: Disruption[][] = [];
+    const added: Disruption[][] = [];
+    for (const [k, d] of beforeMap) {
+      if (afterMap.has(k)) persisting.push(d);
+      else removed.push(d);
+    }
+    for (const [k, d] of afterMap) {
+      if (!beforeMap.has(k)) added.push(d);
+    }
+    return { removed, persisting, added };
+  }, [previewResult, result.breakingSets]);
+  const formatDisruptionWithTendency = (disruptions: Disruption[]) =>
+    disruptions
+      .map((item) => {
+        const rows = item.kind === "ban" ? opponentTendencies?.topBans : opponentTendencies?.topPicks;
+        const hit = rows?.find((r) => r.championId === item.championId);
+        const tag = hit ? ` (opp ${item.kind} ${hit.count}/${hit.sampleSize})` : "";
+        return `${item.kind} ${championName(item.championId)} G${item.gameIndex}${tag}`;
+      })
+      .join(" + ");
   const broken = result.breakingDisruptions.length > 0
     ? applyDisruptionsForPreview(state, result.breakingDisruptions)
     : null;
@@ -250,6 +283,39 @@ export function SeriesStressPanel({
                   : "After this repair, the same disruption still breaks the plan."}
           </p>
           <p className="mt-1 text-sm text-ink">Re-run: {previewResult.explanation}</p>
+          {threatTradeoff && (threatTradeoff.removed.length > 0 || threatTradeoff.added.length > 0) ? (
+            <div className="mt-2 grid gap-1 border-t border-line pt-2 text-xs">
+              <p className="font-semibold text-ink">
+                Threat trade-off ({result.breakingDisruptionCount} → {previewResult.breakingDisruptionCount} breaking scenarios)
+              </p>
+              {threatTradeoff.removed.length > 0 ? (
+                <p className="text-ink">
+                  <span className="font-semibold">Removed ({threatTradeoff.removed.length}):</span>{" "}
+                  {threatTradeoff.removed.slice(0, 4).map(formatDisruptionWithTendency).join(", ")}
+                  {threatTradeoff.removed.length > 4 ? ` +${threatTradeoff.removed.length - 4} more` : ""}
+                </p>
+              ) : null}
+              {threatTradeoff.added.length > 0 ? (
+                <p className="text-ink">
+                  <span className="font-semibold">Newly exposed ({threatTradeoff.added.length}):</span>{" "}
+                  {threatTradeoff.added.slice(0, 4).map(formatDisruptionWithTendency).join(", ")}
+                  {threatTradeoff.added.length > 4 ? ` +${threatTradeoff.added.length - 4} more` : ""}
+                </p>
+              ) : null}
+              {threatTradeoff.persisting.length > 0 ? (
+                <p className="text-muted">
+                  Persisting ({threatTradeoff.persisting.length}):{" "}
+                  {threatTradeoff.persisting.slice(0, 4).map(formatDisruptionWithTendency).join(", ")}
+                  {threatTradeoff.persisting.length > 4 ? ` +${threatTradeoff.persisting.length - 4} more` : ""}
+                </p>
+              ) : null}
+              <p className="text-muted">
+                {opponentTendencies
+                  ? "Historical opponent rates shown where available in the active snapshot (observed counts, not win probabilities). Missing rates mean no repeated entry in the snapshot."
+                  : "No historical opponent tendency table loaded for this scope; compare trade-offs using your coaching prep."}
+              </p>
+            </div>
+          ) : null}
           <p className="mt-1 text-xs text-muted">{previewResult.searchCoverage}</p>
           <p className="mt-1 text-xs text-muted">
             Matched comparison reuses the original valid scenario identities under the same pools and budget.
