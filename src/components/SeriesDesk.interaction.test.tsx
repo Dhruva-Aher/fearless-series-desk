@@ -73,4 +73,61 @@ describe("SeriesDesk scouting filter state", () => {
     expect(container.textContent).toContain("Current series read · Game 1 · All patches");
     expect(container.querySelector<HTMLElement>('[data-testid="draft-target-patch"]')?.textContent).toBe(targetPatch);
   });
+
+  it("preserves synthetic history selection when switching away from Scouting and back", async () => {
+    const payload = scoutSnapshotApiPayload(scoutSnapshot, "fly", backtestSummary);
+    expect(payload).not.toBeNull();
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/history")) {
+        return {
+          ok: true,
+          json: async () => ({ available: false, reason: "Public mode." }),
+        } as Response;
+      }
+      return {
+        ok: true,
+        json: async () => payload,
+      } as Response;
+    }));
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(createElement(SeriesDesk));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const tab = (id: string) =>
+      container?.querySelector<HTMLButtonElement>(`button[data-workspace="${id}"]`);
+
+    await act(async () => {
+      tab("scouting")?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const selectOpponent = () =>
+      Array.from(container?.querySelectorAll("select") ?? []).find((el) =>
+        Array.from(el.options).some((opt) => opt.value === "redline"),
+      );
+
+    expect(selectOpponent()?.value).toBe("northbridge");
+    await act(async () => {
+      const select = selectOpponent();
+      expect(select).toBeTruthy();
+      if (!select) return;
+      select.value = "redline";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(selectOpponent()?.value).toBe("redline");
+
+    await act(async () => {
+      tab("overview")?.click();
+    });
+    await act(async () => {
+      tab("scouting")?.click();
+    });
+    expect(selectOpponent()?.value).toBe("redline");
+  });
 });
