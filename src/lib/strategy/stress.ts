@@ -1045,16 +1045,19 @@ export function discoverEarlierGameCounterfactuals(
   const target = openGame(state);
   const maxGame = target ? target.gameIndex - 1 : state.games.length;
   const allC9 = poolIds(pools.c9);
-  const usedAnywhere = new Set(
-    state.games.flatMap((g) => [...g.plannedPicks, ...g.opponentPicks, ...g.priorityBans]),
+  const pickedAnywhere = new Set(
+    state.games.flatMap((g) => [...g.plannedPicks, ...g.opponentPicks]),
   );
 
   const found: CounterfactualSwap[] = [];
   for (const game of state.games) {
     if (game.gameIndex > maxGame || game.plannedPicks.length === 0) continue;
+    // Under Fearless rules, only THAT game's bans block picks in that game;
+    // previous-game bans never permanently spend champions.
+    const sameGameBans = new Set(game.priorityBans);
     for (const outgoing of game.plannedPicks) {
       for (const incoming of allC9) {
-        if (incoming === outgoing || usedAnywhere.has(incoming)) continue;
+        if (incoming === outgoing || pickedAnywhere.has(incoming) || sameGameBans.has(incoming)) continue;
         const candidateState: SeriesState = {
           ...state,
           games: state.games.map((g) =>

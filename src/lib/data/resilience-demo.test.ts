@@ -99,4 +99,40 @@ describe("Team Liquid resilience-improving coaching exercise", () => {
     expect(tradeoff.format).toBe("Bo5");
     expect(tradeoff.games[0].plannedPicks).toContain("sejuani");
   });
+
+  it("does not treat previous-game bans as spent champions during counterfactual search", () => {
+    const pools = reserveResilienceRolePools();
+    const base = createReserveResiliencePlan(RESERVE_RESILIENCE_ORIGINAL_ID, "tl");
+    // Swap Karma into G2 and Rakan into G1, and ban BOTH bard and milio in G1.
+    // Under Fearless rules, G1 bans must NOT prevent swapping Karma -> Milio/Bard in G2.
+    const stateWithG1Bans = {
+      ...base,
+      games: base.games.map((g) => {
+        if (g.gameIndex === 1) {
+          return {
+            ...g,
+            priorityBans: ["bard", "milio"],
+            plannedPicks: g.plannedPicks.map((id) => (id === "karma" ? "rakan" : id)),
+          };
+        }
+        if (g.gameIndex === 2) {
+          return {
+            ...g,
+            plannedPicks: g.plannedPicks.map((id) => (id === "rakan" ? "karma" : id)),
+          };
+        }
+        return g;
+      }),
+    };
+    const discovered = discoverEarlierGameCounterfactuals(stateWithG1Bans, pools, 1, 5);
+    expect(
+      discovered.some(
+        (d) =>
+          d.gameIndex === 2
+          && d.outgoingChampionId === "karma"
+          && d.incomingChampionId === "milio"
+          && d.afterBroken === 0,
+      ),
+    ).toBe(true);
+  });
 });

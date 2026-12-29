@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { championName } from "@/lib/data/champions";
 import {
   applyReserveResilienceSwap,
@@ -13,6 +13,7 @@ import {
   discoverEarlierGameCounterfactuals,
   disruptionSetKey,
   stressTestPlan,
+  type CounterfactualSwap,
 } from "@/lib/strategy/stress";
 import type { SeriesState } from "@/lib/types";
 import { ChampionMark } from "./ChampionMark";
@@ -42,19 +43,24 @@ export function ResilienceComparisonCard({
     : RESERVE_RESILIENCE_ORIGINAL_ID;
   const isRepaired = currentG1Support === RESERVE_RESILIENCE_REPAIR_ID;
 
+  const [discoveredCache, setDiscoveredCache] = useState<{ key: string; swaps: CounterfactualSwap[] } | null>(null);
+  const searchKey = `${state.games.map((g) => `${g.gameIndex}:${g.plannedPicks.join(",")}`).join("|")}:b${budget}`;
+  const discovered = discoveredCache?.key === searchKey ? discoveredCache.swaps : null;
+
   const analysis = useMemo(() => {
     const beforeState = applyReserveResilienceSwap(state, RESERVE_RESILIENCE_ORIGINAL_ID);
     const afterState = applyReserveResilienceSwap(state, RESERVE_RESILIENCE_REPAIR_ID);
     const before = stressTestPlan(beforeState, pools, budget);
     const after = stressTestPlan(afterState, pools, budget);
     const matched = compareMatchedDisruptions(afterState, before.evaluatedSets, pools, after);
-    const discovered = discoverEarlierGameCounterfactuals(beforeState, pools, 1, 5);
     const afterKeys = new Set(after.breakingSets.map((s) => disruptionSetKey(s.disruptions)));
     const beforeKeys = new Set(before.breakingSets.map((s) => disruptionSetKey(s.disruptions)));
     const removed = before.breakingSets.filter((s) => !afterKeys.has(disruptionSetKey(s.disruptions)));
     const added = after.breakingSets.filter((s) => !beforeKeys.has(disruptionSetKey(s.disruptions)));
-    return { beforeState, afterState, before, after, matched, discovered, removed, added };
+    return { beforeState, afterState, before, after, matched, removed, added };
   }, [state, pools, budget]);
+
+  const topDiscovered = discovered?.[0] ?? null;
 
   const beforeThreatSets = analysis.before.breakingSets.map((s) => {
     const key = disruptionSetKey(s.disruptions);
@@ -92,19 +98,35 @@ export function ResilienceComparisonCard({
           </h2>
           <p className="mt-0.5 text-xs text-muted">
             Verified against identical role pools, opponent pool, locked opponent picks, and budget ({budget}).
-            {analysis.discovered.length > 0
-              ? ` Counterfactual search independently discovered ${analysis.discovered.length} beneficial earlier-game swap${analysis.discovered.length === 1 ? "" : "s"} (budget-1; top: G${analysis.discovered[0].gameIndex} ${championName(analysis.discovered[0].outgoingChampionId)} → ${championName(analysis.discovered[0].incomingChampionId)}, ${analysis.discovered[0].beforeBroken} → ${analysis.discovered[0].afterBroken}).`
-              : " No automatic swap found under current pools."}
+            {discovered === null
+              ? " Click “Run counterfactual search” to discover earlier-game swaps on demand without blocking render."
+              : topDiscovered
+                ? ` Discovered ${discovered.length} beneficial earlier-game swap${discovered.length === 1 ? "" : "s"} (budget-${budget}; top: G${topDiscovered.gameIndex} ${championName(topDiscovered.outgoingChampionId)} → ${championName(topDiscovered.incomingChampionId)}, ${topDiscovered.beforeBroken} → ${topDiscovered.afterBroken}).`
+                : ` No automatic single-pick swap reduced vulnerabilities under budget-${budget}.`}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            className="touch-target bg-cyan px-3 py-1.5 text-xs font-semibold text-paper disabled:opacity-40"
-            disabled={isRepaired}
-            onClick={() => onApply(analysis.afterState)}
+            className="touch-target border border-line-strong px-3 py-1.5 text-xs font-semibold text-ink"
+            onClick={() => {
+              const swaps = discoverEarlierGameCounterfactuals(analysis.beforeState, pools, budget, 5);
+              setDiscoveredCache({ key: searchKey, swaps });
+            }}
           >
-            {isRepaired ? "Repair applied (G1 Milio)" : "Apply G1 Karma → Milio"}
+            Run counterfactual search (b={budget})
+          </button>
+          <button
+            type="button"
+            className="touch-target bg-cyan px-3 py-1.5 text-xs font-semibold text-paper disabled:opacity-40"
+            disabled={!topDiscovered && isRepaired}
+            onClick={() => onApply(topDiscovered ? topDiscovered.state : analysis.afterState)}
+          >
+            {topDiscovered
+              ? `Apply G${topDiscovered.gameIndex} ${championName(topDiscovered.outgoingChampionId)} → ${championName(topDiscovered.incomingChampionId)}`
+              : isRepaired
+                ? "Repair applied (G1 Milio)"
+                : "Apply G1 Karma → Milio"}
           </button>
           <button
             type="button"
