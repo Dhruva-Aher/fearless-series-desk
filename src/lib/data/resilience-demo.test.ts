@@ -9,7 +9,7 @@ import {
   RESERVE_RESILIENCE_REPAIR_ID,
   reserveResilienceRolePools,
 } from "./demo-plan";
-import { evaluatePlanFeasibility, stressTestPlan } from "@/lib/strategy/stress";
+import { discoverEarlierGameCounterfactuals, evaluatePlanFeasibility, stressTestPlan } from "@/lib/strategy/stress";
 import { referenceStressEvaluate } from "@/lib/strategy/stress-reference.test-helper";
 
 describe("Team Liquid resilience-improving coaching exercise", () => {
@@ -54,6 +54,25 @@ describe("Team Liquid resilience-improving coaching exercise", () => {
     expect(before.breakingDisruptionCount).toBe(refBefore.broken);
     expect(after.testedDisruptions).toBe(refAfter.tested);
     expect(after.breakingDisruptionCount).toBe(refAfter.broken);
+
+    // Automatic earlier-game counterfactual search independently discovers G1 Karma -> Milio (and Karma -> Bard),
+    // both dropping breaking scenarios from 3 -> 0 without mutating the original locked draft.
+    const originalG1Snapshot = [...beforeState.games[0].plannedPicks];
+    const discovered = discoverEarlierGameCounterfactuals(beforeState, pools, 1, 5);
+    expect(discovered.length).toBeGreaterThanOrEqual(2);
+    expect(discovered[0].afterBroken).toBe(0);
+    expect(discovered[0].reduction).toBe(3);
+    expect(
+      discovered.some(
+        (d) =>
+          d.gameIndex === 1
+          && d.outgoingChampionId === RESERVE_RESILIENCE_ORIGINAL_ID
+          && d.incomingChampionId === RESERVE_RESILIENCE_REPAIR_ID
+          && d.beforeBroken === 3
+          && d.afterBroken === 0,
+      ),
+    ).toBe(true);
+    expect(beforeState.games[0].plannedPicks).toEqual(originalG1Snapshot);
   });
 
   it("matches verified published Team Liquid bans (Sylas/Gnar/Varus 5/24) without treating missing entries as zero", () => {

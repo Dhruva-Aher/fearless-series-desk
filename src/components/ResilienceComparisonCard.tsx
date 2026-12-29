@@ -8,7 +8,12 @@ import {
   RESERVE_RESILIENCE_REPAIR_ID,
 } from "@/lib/data/demo-plan";
 import type { RolePools } from "@/lib/scenario/feasibility";
-import { compareMatchedDisruptions, disruptionSetKey, stressTestPlan } from "@/lib/strategy/stress";
+import {
+  compareMatchedDisruptions,
+  discoverEarlierGameCounterfactuals,
+  disruptionSetKey,
+  stressTestPlan,
+} from "@/lib/strategy/stress";
 import type { SeriesState } from "@/lib/types";
 import { ChampionMark } from "./ChampionMark";
 
@@ -43,11 +48,12 @@ export function ResilienceComparisonCard({
     const before = stressTestPlan(beforeState, pools, budget);
     const after = stressTestPlan(afterState, pools, budget);
     const matched = compareMatchedDisruptions(afterState, before.evaluatedSets, pools, after);
+    const discovered = discoverEarlierGameCounterfactuals(beforeState, pools, 1, 5);
     const afterKeys = new Set(after.breakingSets.map((s) => disruptionSetKey(s.disruptions)));
     const beforeKeys = new Set(before.breakingSets.map((s) => disruptionSetKey(s.disruptions)));
     const removed = before.breakingSets.filter((s) => !afterKeys.has(disruptionSetKey(s.disruptions)));
     const added = after.breakingSets.filter((s) => !beforeKeys.has(disruptionSetKey(s.disruptions)));
-    return { beforeState, afterState, before, after, matched, removed, added };
+    return { beforeState, afterState, before, after, matched, discovered, removed, added };
   }, [state, pools, budget]);
 
   const beforeThreatSets = analysis.before.breakingSets.map((s) => {
@@ -82,10 +88,13 @@ export function ResilienceComparisonCard({
             Coach-configured flex exercise · Hypothetical pools · Not historical GRID rosters
           </p>
           <h2 className="mt-0.5 text-base font-semibold text-ink">
-            Coach-proposed alternative: reserve {championName(RESERVE_RESILIENCE_ORIGINAL_ID)} in Game 1 (verified by solver)
+            Earlier-game counterfactual: reserve {championName(RESERVE_RESILIENCE_ORIGINAL_ID)} in Game 1 (original locked plan stays immutable)
           </h2>
           <p className="mt-0.5 text-xs text-muted">
-            Predefined earlier-game swap (G1 Karma → Milio) verified against identical role pools, opponent pool, locked opponent picks, and budget ({budget}) — not auto-discovered by the locked-game repair search. Not adding a champion to the player pool.
+            Verified against identical role pools, opponent pool, locked opponent picks, and budget ({budget}).
+            {analysis.discovered.length > 0
+              ? ` Counterfactual search independently discovered ${analysis.discovered.length} beneficial earlier-game swap${analysis.discovered.length === 1 ? "" : "s"} (budget-1; top: G${analysis.discovered[0].gameIndex} ${championName(analysis.discovered[0].outgoingChampionId)} → ${championName(analysis.discovered[0].incomingChampionId)}, ${analysis.discovered[0].beforeBroken} → ${analysis.discovered[0].afterBroken}).`
+              : " No automatic swap found under current pools."}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

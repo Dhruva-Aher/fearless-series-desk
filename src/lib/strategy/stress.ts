@@ -1013,3 +1013,81 @@ export function applyDisruptionForPreview(state: SeriesState, disruption: Disrup
 export function applyDisruptionsForPreview(state: SeriesState, disruptions: readonly Disruption[]): SeriesState | null {
   return withDisruption(state, disruptions);
 }
+
+export interface CounterfactualSwap {
+  gameIndex: 1 | 2 | 3 | 4 | 5;
+  outgoingChampionId: string;
+  incomingChampionId: string;
+  beforeBroken: number;
+  afterBroken: number;
+  beforeTested: number;
+  afterTested: number;
+  reduction: number;
+  /** Fresh counterfactual copy; the original locked reference state is never mutated. */
+  state: SeriesState;
+}
+
+/**
+ * Automatically search earlier games for single-pick counterfactual substitutions
+ * that reduce future breaking disruptions under identical role pools, opponent pool,
+ * locked opponent picks, and disruption budget. The original locked state is kept
+ * strictly immutable.
+ */
+export function discoverEarlierGameCounterfactuals(
+  state: SeriesState,
+  pools: { c9: RolePools; opponent: RolePools | null },
+  budget: 0 | 1 | 2 = 1,
+  maxResults = 5,
+): CounterfactualSwap[] {
+  const before = stressTestPlan(state, pools, budget);
+  if (!before.feasible || before.breakingDisruptionCount === 0) return [];
+
+  const target = openGame(state);
+  const maxGame = target ? target.gameIndex - 1 : state.games.length;
+  const allC9 = poolIds(pools.c9);
+  const usedAnywhere = new Set(
+    state.games.flatMap((g) => [...g.plannedPicks, ...g.opponentPicks, ...g.priorityBans]),
+  );
+
+  const found: CounterfactualSwap[] = [];
+  for (const game of state.games) {
+    if (game.gameIndex > maxGame || game.plannedPicks.length === 0) continue;
+    for (const outgoing of game.plannedPicks) {
+      for (const incoming of allC9) {
+        if (incoming === outgoing || usedAnywhere.has(incoming)) continue;
+        const candidateState: SeriesState = {
+          ...state,
+          games: state.games.map((g) =>
+            g.gameIndex === game.gameIndex
+              ? { ...g, plannedPicks: g.plannedPicks.map((id) => (id === outgoing ? incoming : id)) }
+              : g,
+          ),
+        };
+        if (!evaluatePlanFeasibility(candidateState, pools).feasible) continue;
+        const after = stressTestPlan(candidateState, pools, budget);
+        if (!after.feasible || after.breakingDisruptionCount >= before.breakingDisruptionCount) continue;
+        found.push({
+          gameIndex: game.gameIndex,
+          outgoingChampionId: outgoing,
+          incomingChampionId: incoming,
+          beforeBroken: before.breakingDisruptionCount,
+          afterBroken: after.breakingDisruptionCount,
+          beforeTested: before.testedDisruptions,
+          afterTested: after.testedDisruptions,
+          reduction: before.breakingDisruptionCount - after.breakingDisruptionCount,
+          state: candidateState,
+        });
+      }
+    }
+  }
+
+  found.sort(
+    (a, b) =>
+      a.afterBroken - b.afterBroken
+      || b.reduction - a.reduction
+      || a.gameIndex - b.gameIndex
+      || a.outgoingChampionId.localeCompare(b.outgoingChampionId)
+      || a.incomingChampionId.localeCompare(b.incomingChampionId),
+  );
+  return found.slice(0, maxResults);
+}
