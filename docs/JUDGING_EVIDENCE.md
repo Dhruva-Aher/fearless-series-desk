@@ -48,6 +48,16 @@ WebStorm is installed on the development machine. This session did not open WebS
 4. Capture the test runner output.
 5. If Junie is used, keep the actual conversation and the reviewed diff. Do not recreate either from this note.
 
+## How we verified the coaching engine
+
+| Defect found | Why it mattered | Fix & independent check | Measured before → after | Tool attribution |
+|---|---|---|---|---|
+| 4 opponent-infeasible pairs counted as attacks against C9 (`Caitlyn+Samira`, `Graves+Kindred`, `Graves+Nidalee`, `Kindred+Nidalee`) | Overstated threat count and misled coaches on illegal opponent drafts | Explicit opponent-only feasibility check in `src/lib/strategy/stress.ts` + independent zero-production-import brute-force reference in `stress-reference.test-helper.ts` | Budget 2: `118` tested / `50` broke → **`114` valid / `46` broke / `4` excluded** | Antigravity (Gemini) |
+| 14 multi-date pro series leaked across midnight UTC | Inflated historical ban-set coverage | Strict UTC date validation + series-closed rule (`endDate(T) < startDate(S)`) in `src/lib/analytics/league-ban-eval.ts` | `2,206` → `2,204` decisions; team `19.3%→19.2%`, recent `24.0%→23.9%` | Antigravity (Gemini) |
+| Public snapshot exposed `n<5` scopes, differencing residuals (`t100/15.17`, `lyon`), thin text ratios/`n=`, and exact dates | Allowed single-game match reconstruction contrary to `LICENSE.md` | Allowlist serialization, complementary suppression, coarse years in `src/lib/data/scout-snapshot.ts` + full-JSON test in `scout-snapshot.test.ts` | `57` → `16` public opponent+patch scopes; `142` → `140` games (`8` opponents) | Antigravity (Gemini) |
+| Synthetic Bo3 demo had spent picks, ban/pick collisions, cross-game spent bans, and invalid Bo3 scores | Contradicted core Fearless rules in public fallback | Fixed all 7 series in `src/lib/history/synthetic.ts` + exhaustive legality & Bo3 tests in `synthetic.test.ts` | 7 invalid series / 4 spent bans → **0 violations** | Antigravity (Gemini) |
+| Retrospective utility on real C9 series (`44` Game 3–5 decisions) | Tested whether stress engine beats simple baselines on real data | Strictly pre-series evaluator in `src/lib/analytics/stress-utility-eval.ts` + `docs/HISTORICAL_UTILITY.md` | Honest negative baseline result (`14.3%` vs `38.1%` frequency sub; `28.2%` unknown roles); 1 valid 2026 Game 3 repair case | Antigravity (Gemini) |
+
 ## Design
 
 The desk is a coaching workstation: Overview, Scouting, Draft, Players, What-if, and Report. The series context stays visible. The Game 5 exercise states the compared choices before the longer scenario table.

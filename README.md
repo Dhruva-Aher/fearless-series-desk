@@ -35,6 +35,18 @@ npm run build # production build
 - **Player scouting (local only)** — roster-joined player/champion history with labelled, inferred roles; built only from the authorized local GRID folder and never published in the snapshot
 - **GRID drafts** — official local event files first, live `GRID_API_KEY` second, seeded offline drafts if neither is available
 
+## How we verified the coaching engine
+
+Rather than treating draft validation as a black box, we audited and fixed real analytical and privacy failures with independent tests:
+
+1. **Impossible opponent disruptions** — Default Game 5 stress testing (budget 2) counted 4 opponent-infeasible picks (`Caitlyn+Samira`, `Graves+Kindred`, `Graves+Nidalee`, `Kindred+Nidalee`) as attacks against Cloud9. Fixed in [`stress.ts`](src/lib/strategy/stress.ts) (`118/68/50` → **`114` valid / `68` survived / `46` breaking / `4` excluded**) and cross-checked against an independent zero-production-import brute-force verifier ([`stress-reference.test-helper.ts`](src/lib/strategy/stress-reference.test-helper.ts)).
+2. **Midnight-crossing historical leakage** — Date-frozen league evaluation let 14 multi-date pro series train on their own Game 1. Replaced with strict calendar validation and a series-closed rule (`endDate(T) < startDate(S)`) in [`league-ban-eval.ts`](src/lib/analytics/league-ban-eval.ts) (`2,206` → `2,204` decisions; same-team `19.3%` → `19.2%`, recent-team `24.0%` → `23.9%`).
+3. **Public snapshot reconstruction & differencing leaks** — Suppressed scopes with `n < 5`, applied complementary suppression (`t100/15.17`, `lyon` `G3`/`recent`, 5 `decayed` tables), stripped thin free-text `X/Y` and `n=1..4` patterns, and coarsened all public dates (including `backtestSummary`) to 4-digit year only in [`scout-snapshot.ts`](src/lib/data/scout-snapshot.ts) (`142` → `140` published games across `8` opponents).
+4. **Illegal synthetic Fearless drafts** — Fixed reused picks, ban/pick collisions, cross-game spent bans, and invalid Bo3 scores in [`synthetic.ts`](src/lib/history/synthetic.ts); enforced by exhaustive tests in [`synthetic.test.ts`](src/lib/history/synthetic.test.ts).
+5. **Honest historical utility audit** — Built a strictly pre-series, series-closed retrospective stress-utility evaluator ([`stress-utility-eval.ts`](src/lib/analytics/stress-utility-eval.ts)). On `44` C9 Game 3–5 decisions, `28.2%` unknown lane roles caused `39/42` locked-game failures; we report honestly that this does **not** establish a survival advantage over simple frequency substitution, while documenting one valid 2026 Game 3 repair case ([`docs/HISTORICAL_UTILITY.md`](docs/HISTORICAL_UTILITY.md)).
+
+Full evidence and accurate tool attribution (Cursor, Grok Build, Antigravity/Gemini; **no fabricated Junie logs**) live in [`docs/JUDGING_EVIDENCE.md`](docs/JUDGING_EVIDENCE.md) and [`docs/JETBRAINS_EVIDENCE.md`](docs/JETBRAINS_EVIDENCE.md).
+
 ## JetBrains materials in this repository
 
 The repository contains JetBrains project configuration under `.idea/`, Junie guidance in `.junie/guidelines.md`, and Air notes in `.air/README.md`. Those files support opening and running the project with JetBrains tools. They are not, by themselves, a session log.
