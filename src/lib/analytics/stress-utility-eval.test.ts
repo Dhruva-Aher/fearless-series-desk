@@ -141,4 +141,121 @@ describe("retrospective stress-utility evaluation", () => {
     );
     expect(sameDayResult.preSeriesPlanning.evaluatedDecisions).toBe(0);
   });
+
+  it("Bug 1: repair survival is invariant to opponentBans array order (full intervention set)", () => {
+    const priorC9 = { top: "ksante", jungle: "vi", mid: "azir", bot: "jinx", support: "rakan" };
+    const priorC9Alt = { top: "gnar", jungle: "sejuani", mid: "orianna", bot: "ezreal", support: "braum" };
+    const priorOpp = { top: "ornn", jungle: "skarner", mid: "ahri", bot: "varus", support: "rell" };
+    const g1C9 = { top: "renekton", jungle: "nocturne", mid: "sylas", bot: "aphelios", support: "alistar" };
+    const g1Opp = { top: "rumble", jungle: "poppy", mid: "taliyah", bot: "jhin", support: "leona" };
+    const g2C9 = { top: "jayce", jungle: "wukong", mid: "syndra", bot: "xayah", support: "lulu" };
+    const g2Opp = { top: "camille", jungle: "viego", mid: "ryze", bot: "caitlyn", support: "thresh" };
+    const targetC9 = { top: "aatrox", jungle: "maokai", mid: "viktor", bot: "kai_sa", support: "nautilus" };
+    const targetOpp = { top: "chogath", jungle: "lee_sin", mid: "galio", bot: "lucian", support: "renata" };
+
+    // Five bans hitting every champion in priorC9 (the most frequent plan), in forward and reverse order.
+    const bansForward = ["ksante", "vi", "azir", "jinx", "rakan"];
+    const bansReversed = [...bansForward].reverse();
+
+    const makeFixture = (bans: string[]) =>
+      evaluateRetrospectiveStressUtility(
+        [
+          makeDraft("p1", "fly", "2025-01-08", 1, Object.values(priorC9), Object.values(priorOpp), []),
+          makeDraft("p2", "fly", "2025-01-09", 1, Object.values(priorC9), Object.values(priorOpp), []),
+          makeDraft("p3", "fly", "2025-01-10", 1, Object.values(priorC9Alt), Object.values(priorOpp), []),
+          makeDraft("s2", "fly", "2025-02-01", 1, Object.values(g1C9), Object.values(g1Opp), []),
+          makeDraft("s2", "fly", "2025-02-01", 2, Object.values(g2C9), Object.values(g2Opp), []),
+          makeDraft("s2", "fly", "2025-02-01", 3, Object.values(targetC9), Object.values(targetOpp), bans),
+        ],
+        [
+          ...makePlayerRows("p1", "fly", "2025-01-08", 1, priorC9, priorOpp),
+          ...makePlayerRows("p2", "fly", "2025-01-09", 1, priorC9, priorOpp),
+          ...makePlayerRows("p3", "fly", "2025-01-10", 1, priorC9Alt, priorOpp),
+          ...makePlayerRows("s2", "fly", "2025-02-01", 1, g1C9, g1Opp),
+          ...makePlayerRows("s2", "fly", "2025-02-01", 2, g2C9, g2Opp),
+          ...makePlayerRows("s2", "fly", "2025-02-01", 3, targetC9, targetOpp),
+        ],
+      );
+
+    const forward = makeFixture(bansForward).betweenGameCoaching;
+    const reversed = makeFixture(bansReversed).betweenGameCoaching;
+    expect(forward.evaluatedDecisions).toBe(1);
+    expect(reversed.evaluatedDecisions).toBe(1);
+    expect(forward.decisionsBrokenByObserved).toBe(1);
+    expect(reversed.decisionsBrokenByObserved).toBe(1);
+    expect(forward.repairsSurvivingObserved).toBe(reversed.repairsSurvivingObserved);
+    expect(forward.baselines).toEqual(reversed.baselines);
+    // A 1-selection repair cannot survive all 5 bans simultaneously.
+    expect(forward.repairsSurvivingObserved).toBe(0);
+  });
+
+  it("Bug 2: all pre-observation baselines count survival consistently when plan survives", () => {
+    const priorC9 = { top: "ksante", jungle: "vi", mid: "azir", bot: "jinx", support: "rakan" };
+    const priorOpp = { top: "ornn", jungle: "skarner", mid: "ahri", bot: "varus", support: "rell" };
+    const g1C9 = { top: "renekton", jungle: "nocturne", mid: "sylas", bot: "aphelios", support: "alistar" };
+    const g1Opp = { top: "rumble", jungle: "poppy", mid: "taliyah", bot: "jhin", support: "leona" };
+    const g2C9 = { top: "jayce", jungle: "wukong", mid: "syndra", bot: "xayah", support: "lulu" };
+    const g2Opp = { top: "camille", jungle: "viego", mid: "ryze", bot: "caitlyn", support: "thresh" };
+    const targetC9 = { top: "gnar", jungle: "sejuani", mid: "orianna", bot: "ezreal", support: "braum" };
+    const targetOpp = { top: "aatrox", jungle: "maokai", mid: "viktor", bot: "kai_sa", support: "nautilus" };
+
+    const result = evaluateRetrospectiveStressUtility(
+      [
+        makeDraft("p1", "fly", "2025-01-10", 1, Object.values(priorC9), Object.values(priorOpp), []),
+        makeDraft("s2", "fly", "2025-02-01", 1, Object.values(g1C9), Object.values(g1Opp), []),
+        makeDraft("s2", "fly", "2025-02-01", 2, Object.values(g2C9), Object.values(g2Opp), []),
+        makeDraft("s2", "fly", "2025-02-01", 3, Object.values(targetC9), Object.values(targetOpp), ["zed"]),
+      ],
+      [
+        ...makePlayerRows("p1", "fly", "2025-01-10", 1, priorC9, priorOpp),
+        ...makePlayerRows("s2", "fly", "2025-02-01", 1, g1C9, g1Opp),
+        ...makePlayerRows("s2", "fly", "2025-02-01", 2, g2C9, g2Opp),
+        ...makePlayerRows("s2", "fly", "2025-02-01", 3, targetC9, targetOpp),
+      ],
+    ).betweenGameCoaching;
+
+    expect(result.evaluatedDecisions).toBe(1);
+    expect(result.decisionsBrokenByObserved).toBe(0);
+    for (const [name, b] of Object.entries(result.baselines)) {
+      expect(b.survivedObservedAfterAction, `baseline ${name} should record survival`).toBe(1);
+    }
+    expect(result.oracleUpperBounds.hindsightGreedyOracle.survivedWithHindsight).toBe(1);
+    expect(result.oracleUpperBounds.hindsightFrequencyOracle.survivedWithHindsight).toBe(1);
+  });
+
+  it("Bug 3: excludes already-infeasible starting plans instead of inflating observed breaks", () => {
+    const priorC9 = { top: "ksante", jungle: "vi", mid: "azir", bot: "jinx", support: "rakan" };
+    const priorOpp = { top: "ornn", jungle: "skarner", mid: "ahri", bot: "varus", support: "rell" };
+    // G1 & G2 use champions present in priorC9 so pre-series planning collides with spent champions.
+    const g1C9 = { top: "ksante", jungle: "nocturne", mid: "sylas", bot: "aphelios", support: "alistar" };
+    const g1Opp = { top: "rumble", jungle: "poppy", mid: "taliyah", bot: "jhin", support: "leona" };
+    const g2C9 = { top: "jayce", jungle: "wukong", mid: "syndra", bot: "xayah", support: "lulu" };
+    const g2Opp = { top: "camille", jungle: "viego", mid: "ryze", bot: "caitlyn", support: "thresh" };
+    const targetC9 = { top: "gnar", jungle: "sejuani", mid: "orianna", bot: "ezreal", support: "braum" };
+    const targetOpp = { top: "aatrox", jungle: "maokai", mid: "viktor", bot: "kai_sa", support: "nautilus" };
+
+    // Pre-series plan only sees priorC9, so it collides with spent ksante from G1 -> excluded as initialPlanInfeasible.
+    const result = evaluateRetrospectiveStressUtility(
+      [
+        makeDraft("p1", "fly", "2025-01-10", 1, Object.values(priorC9), Object.values(priorOpp), []),
+        makeDraft("s2", "fly", "2025-02-01", 1, Object.values(g1C9), Object.values(g1Opp), []),
+        makeDraft("s2", "fly", "2025-02-01", 2, Object.values(g2C9), Object.values(g2Opp), []),
+        // Zero opponent overlap with any C9 pool champion.
+        makeDraft("s2", "fly", "2025-02-01", 3, Object.values(targetC9), Object.values(targetOpp), ["zed"]),
+      ],
+      [
+        ...makePlayerRows("p1", "fly", "2025-01-10", 1, priorC9, priorOpp),
+        ...makePlayerRows("s2", "fly", "2025-02-01", 1, g1C9, g1Opp),
+        ...makePlayerRows("s2", "fly", "2025-02-01", 2, g2C9, g2Opp),
+        ...makePlayerRows("s2", "fly", "2025-02-01", 3, targetC9, targetOpp),
+      ],
+    ).preSeriesPlanning;
+
+    expect(result.initiallyFeasibleDecisions).toBe(0);
+    expect(result.evaluatedDecisions).toBe(0);
+    expect(result.initiallyInfeasibleDecisions).toBe(1);
+    expect(result.abstentions.initialPlanInfeasible).toBe(1);
+    expect(result.decisionsFlaggedVulnerable).toBe(0);
+    expect(result.decisionsBrokenByObserved).toBe(0);
+  });
 });

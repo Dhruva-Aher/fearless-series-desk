@@ -2,63 +2,62 @@
 
 Generated 2026-12-29 from the authorized local Cloud9 player-game corpus (`.local-cache/c9-player-games.json`, gitignored). No raw match rows, player names, exact match dates, or series IDs are published here.
 
-## Methodology (`retrospective-stress-utility-v2-series-closed`)
+## Corrections from independent audit (`v2` → `v3`)
+
+An independent review of `v2` identified three critical defects in `src/lib/analytics/stress-utility-eval.ts`. All three are fixed in **`retrospective-stress-utility-v3-full-set-feasible-only`** with regression tests in `src/lib/analytics/stress-utility-eval.test.ts`:
+
+1. **Order-dependent single-hit repair check (retracted `1/3` LYON claim):** `v2` picked only the *first* matching opponent ban/pick (`.find(...)`) when checking whether a repair survived. Reversing the same ban array flipped survival outcomes. `v3` evaluates every original and repaired plan against the **complete, order-independent observed Game `g` intervention set** (all opponent bans and picks simultaneously). Under full-set checking, **`0/3` repairs survived** (retracting the earlier `1/3` claim).
+2. **Unfair hindsight baselines & unmeasured counters (retracted `38.1%` vs `14.3%`):** `v2` allowed greedy/frequency substitution to see Game `g`'s opponent bans and picks before substituting, while three baselines never incremented `survivedObservedAfterAction`. `v3` evaluates all 7 baselines strictly **pre-observation** with consistent survival accounting, and isolates post-observation hindsight substitutions in `oracleUpperBounds`.
+3. **Already-infeasible starting plans counted as breaks:** `v2` lumped `39` already-infeasible locked-game decisions into `42` evaluated decisions. `v3` excludes them into `abstentions.initialPlanInfeasible`, leaving only the **`3/44` (`6.8%`) initially feasible decisions** in the true disruption cohort.
+
+## Methodology (`retrospective-stress-utility-v3-full-set-feasible-only`)
 
 - **Role pools:** Built strictly from prior completed series (`endDate(T) < startDate(S)`). No illustrative pools are substituted. No future games or target-game compositions are used.
 - **Role evidence limitation:** Of `1,420` player-game rows (`53` series, `142` games), `568` roles come from box-score signals (jungle and support), `452` are champion-inferred (top/mid/bot), and **`400` (`28.2%`) are unknown** because GRID's end-state feed lacks explicit Riot lane labels.
 - **Two protocols over all `44` Game 3–5 decisions (`28` series reaching Game 3+):**
   - **Pre-series planning:** Uses strictly earlier series (`endDate(T) < startDate(S)`) only.
   - **Between-game coaching:** Additionally includes completed earlier games (`1..g-1`) of the current series (never Game `g` or later).
-- **Baselines:** Evaluated on identical decisions against no-intervention, availability count, independent role-depth, greedy substitution, frequency substitution, exact matching without adversarial search, and full adversarial search with matched repairs.
-- **Uncertainty:** Whole-series paired bootstrap (`800` samples, seed `20261229`) across `26` covered series.
+- **Initial feasibility gate:** Decisions whose starting plan fails under observed locked-game pools or spent champions are excluded into `abstentions.initialPlanInfeasible` rather than counted as vulnerabilities or opponent-caused breaks.
+- **Full-set observed verification:** Original and repaired plans are checked against **all** observed Game `g` opponent bans and picks simultaneously (C9-side legality and role feasibility, passing `opponent: null` so unseen real opponent picks outside our incomplete prior estimate are not misattributed as breaking C9's plan).
 
-## Results (Between-Game Coaching)
+## Results
 
-| Measure | Count / Rate |
-|---|---:|
-| Eligible series reaching Game 3+ | 28 |
-| Eligible Game 3 / 4 / 5 decisions | 28 / 10 / 6 (44 total) |
-| Evaluated decisions (coverage) | 42 / 44 (95.5%) |
-| Abstained decisions | 2 (`1` incomplete opponent pool, `1` no legal plan) |
-| Decisions already infeasible under observed locked-game pools | 39 / 42 |
-| Valid opponent disruptions tested | 232 (`0` opponent-infeasible excluded) |
-| Flagged vulnerable / broken by observed Game `g` | 42 / 37 (37 TP, 5 FP) |
-| Minimal repairs generated | 3 |
-| Repairs surviving the exact same observed intervention | 1 / 3 |
-| Repairs with remaining vulnerabilities | 3 / 3 |
-| Runtime | 5.8 s |
-
-### Baseline comparison (`n = 42` common decisions, `26` series)
-
-| Strategy | Flagged vulnerable | Survived observed Game `g` |
+| Measure | Pre-series planning | Between-game coaching |
 |---|---:|---:|
-| No intervention | 0/42 | 5/42 (11.9%) |
-| Availability count only (`>=5`) | 0/42 | 0/42 (0.0%) |
-| Independent role-depth | 2/42 | 0/42 (0.0%) |
-| Greedy first-available substitution | 0/42 | 8/42 (19.0%) |
-| Frequency-based substitution | 0/42 | 16/42 (38.1%) |
-| Exact matching (no adversarial search) | 39/42 (34 TP, 5 FP) | 0/42 |
-| Full adversarial + matched repairs | 42/42 (37 TP, 5 FP) | 6/42 (14.3%) |
+| Eligible series reaching Game 3+ | 28 | 28 |
+| Eligible Game 3 / 4 / 5 decisions | 44 (28/10/6) | 44 (28/10/6) |
+| Incomplete prior pools / cannot build plan | 4 (`1` C9, `3` opp) | 2 (`1` opp, `1` no plan) |
+| Excluded: initially infeasible starting plan | **40** (`36` spent, `4` missing role) | **39** (`0` spent, `39` missing role) |
+| **Initially feasible cohort (true coverage)** | **0 / 44 (0.0%)** | **3 / 44 (6.8%)** |
+| Valid opponent disruptions tested | 0 | 232 (`0` opponent-infeasible) |
+| Flagged vulnerable / broken by full observed set | 0 / 0 | 3 / 3 (3 TP, 0 FP) |
+| Minimal repairs generated | 0 | 3 |
+| Repairs surviving **full** observed intervention set | 0 | **0 / 3** |
+| Repairs with remaining vulnerabilities | 0 | 3 / 3 |
+| Runtime | 13 ms | 1.03 s |
 
-**Paired whole-series bootstrap 95% intervals (survival difference):**
+### Fair pre-observation baselines (Between-Game Coaching, `n = 3` initially feasible decisions)
 
-- Full adversarial vs no intervention: **`0.0%` to `+8.1%`**
-- Full adversarial vs greedy substitution: **`-13.6%` to `+4.4%`**
+| Pre-observation strategy | Flagged vulnerable | Survived full observed Game `g` |
+|---|---:|---:|
+| No intervention | 0/3 | 0/3 |
+| Availability count only (`>=5`) | 0/3 | 0/3 |
+| Independent role-depth | 0/3 | 0/3 |
+| Greedy substitution (pre-observation) | 0/3 | 0/3 |
+| Frequency substitution (pre-observation) | 0/3 | 0/3 |
+| Exact matching (no adversarial search) | 0/3 | 0/3 |
+| Full adversarial + matched repairs | 3/3 (3 TP, 0 FP) | 0/3 |
 
-In **Pre-Series Planning**, `40/44` decisions had complete prior five-role pools (`4` abstained: `1` incomplete C9 pool, `3` incomplete opponent pool), and all `40/40` pre-series plans collided with earlier spent champions in Games `1..g-1` before Game `g` began.
+**Separate post-observation hindsight upper bounds (NOT fair pre-observation baselines):**
+- Hindsight greedy oracle: `0/3` survived
+- Hindsight frequency oracle: `1/3` survived
 
-## Aggregate case study (non-identifying)
+**Paired bootstrap 95% CIs:** `null` (insufficient sample size: `n = 3 < 8` series).
 
-Across the `42` evaluated between-game decisions, the strongest case meeting all predeclared criteria (flagged before observation, broken by the observed Game `g` intervention, repair survives the exact same intervention, fewest edits) was a **2026 Game 3 matchup against LYON** built strictly from `41` prior Cloud9 series and `8` prior opponent series:
+## Aggregate case summary (non-identifying)
 
-- `83` valid opponent disruptions tested (`0` opponent-infeasible excluded).
-- `9` breaking disruptions found (smallest witness: a `ban` targeting `support`).
-- The observed Game 3 opponent intervention broke the candidate plan.
-- The engine generated a **1-selection repair** that survived the exact same observed Game 3 intervention.
-- **Remaining risk:** `8` other valid disruptions remained after that repair.
-
-No series ID, exact date, player name, or full draft sequence is published.
+With only `3/44` initially feasible decisions and `0/3` repairs surviving the complete observed Game `g` intervention set, **no historical case currently satisfies the full repair-survival criterion** (the earlier `v2` single-hit LYON claim is retracted). The strongest evaluated feasible case (a 2026 Game 3 matchup against FlyQuest built from `29` prior C9 series and `6` prior opponent series; no series ID, exact date, or draft sequence published) tested `77` valid disruptions, found `8` breaking disruptions (`ban` targeting `support`), generated a 1-selection repair, and failed to survive the full `10`-action observed Game 3 set (`8` remaining vulnerabilities).
 
 ## Honest conclusion
 
-**This evaluation does not establish a statistically reliable survival advantage for adversarial search over simple frequency substitution (`14.3%` vs `38.1%`), and both paired bootstrap intervals include zero.** The primary bottleneck is data coverage: `28.2%` of player-game rows have `unknown` roles, causing `39/42` locked-game checks to fail on unseen earlier-game champions rather than genuine Fearless exhaustion. The result demonstrates technical feasibility (including one legitimate 2026 Game 3 repair case) and clearly motivates coach-configured or explicit Riot lane-label role pools before drawing broader predictive conclusions.
+**The corrected `v3` evaluation does not establish historical coaching utility or a statistically reliable survival advantage.** With `28.2%` unknown lane roles in the GRID end-state corpus, only `3/44` (`6.8%`) between-game decisions (and `0/44` pre-series decisions) even start with feasible plans under strictly pre-series observed pools, and `0/3` pre-observation repairs survived the full observed 10-action opponent set. Explicit Riot lane labels or coach-configured pools are required before drawing quantitative historical utility conclusions.

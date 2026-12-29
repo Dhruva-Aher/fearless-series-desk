@@ -4,7 +4,6 @@ import { createEmptySeries } from "@/lib/fearless/engine";
 import type { GridPlayerGameRecord } from "@/lib/grid/players";
 import { COMPETITIVE_ROLES, rolePoolsCoverAllRoles, type RolePools } from "@/lib/scenario/feasibility";
 import {
-  classifyDisruption,
   evaluatePlanFeasibility,
   previewRepair,
   stressTestPlan,
@@ -30,6 +29,10 @@ export interface AbstentionBreakdown {
   incompletePriorC9Pool: number;
   incompletePriorOpponentPool: number;
   cannotBuildPreSeriesPlan: number;
+  /** Excluded because locked earlier games or spent champions already fail under observed pools. */
+  initialPlanInfeasible: number;
+  initialPlanSpentCollision: number;
+  initialPlanLockedPoolMissing: number;
 }
 
 export interface BaselineSummary {
@@ -39,6 +42,11 @@ export interface BaselineSummary {
   truePositives: number;
   falsePositives: number;
   survivedObservedAfterAction: number;
+}
+
+export interface OracleUpperBoundSummary {
+  decisionsEvaluated: number;
+  survivedWithHindsight: number;
 }
 
 export interface CaseStudyCandidate {
@@ -51,6 +59,7 @@ export interface CaseStudyCandidate {
   plannedPicksCount: number;
   observedBansCount: number;
   observedPicksCount: number;
+  observedInterventionCount: number;
   validDisruptionsTested: number;
   opponentInfeasibleExcluded: number;
   breakingDisruptionsFound: number;
@@ -67,10 +76,14 @@ export interface ProtocolSummary {
   protocol: "pre-series-planning" | "between-game-coaching";
   eligibleSeries: number;
   eligibleDecisions: number;
+  /** Decisions with a complete prior pool and initially feasible starting plan (true disruption cohort). */
   evaluatedDecisions: number;
+  initiallyFeasibleDecisions: number;
+  initiallyInfeasibleDecisions: number;
   evaluatedWithOpponentPool: number;
   abstainedDecisions: number;
   coverageRate: number;
+  initiallyFeasibleCoverageRate: number;
   abstentions: AbstentionBreakdown;
   totalValidDisruptionsTested: number;
   totalOpponentInfeasibleExcluded: number;
@@ -82,14 +95,20 @@ export interface ProtocolSummary {
   repairsWithRemainingVulnerability: number;
   runtimeMs: number;
   roleBreakdownOfBreaks: Record<CompetitiveRole, number>;
+  /** Fair pre-observation baselines evaluated strictly on initially feasible decisions. */
   baselines: {
     noIntervention: BaselineSummary;
     availabilityCountOnly: BaselineSummary;
     independentRoleDepth: BaselineSummary;
-    greedyFirstAvailable: BaselineSummary;
-    frequencySubstitution: BaselineSummary;
+    greedyPreObservation: BaselineSummary;
+    frequencyPreObservation: BaselineSummary;
     exactMatchNoAdversarial: BaselineSummary;
     fullAdversarialWithRepairs: BaselineSummary;
+  };
+  /** Post-observation upper bounds that see full observed Game g bans/picks (NOT fair pre-observation baselines). */
+  oracleUpperBounds: {
+    hindsightGreedyOracle: OracleUpperBoundSummary;
+    hindsightFrequencyOracle: OracleUpperBoundSummary;
   };
   pairedBootstrap95: {
     samples: number;
@@ -102,7 +121,7 @@ export interface ProtocolSummary {
 }
 
 export interface StressUtilityEvaluation {
-  method: "retrospective-stress-utility-v2-series-closed";
+  method: "retrospective-stress-utility-v3-full-set-feasible-only";
   note: string;
   roleEvidenceSummary: {
     totalPlayerGameRows: number;
@@ -286,17 +305,61 @@ function seriesBootstrapDiff(
   };
 }
 
-function matchObservedDisruption(
-  plan: readonly string[],
+/**
+ * Canonical, order-independent set of ALL observed opponent bans and picks for Game g.
+ * Action ordering inside the game is unavailable, so we evaluate the entire set together.
+ */
+function collectObservedInterventions(
   gameIndex: 1 | 2 | 3 | 4 | 5,
   draft: HistoricalDraft,
-): Disruption | null {
-  // Game-level set membership only (action order is not fabricated).
-  const bannedHit = draft.opponentBans.find((id) => plan.includes(id));
-  if (bannedHit) return { kind: "ban", championId: bannedHit, gameIndex };
-  const pickedHit = draft.opponentPicks.find((id) => plan.includes(id));
-  if (pickedHit) return { kind: "pick", championId: pickedHit, gameIndex };
-  return null;
+): Disruption[] {
+  const bans = [...new Set(draft.opponentBans)].sort((a, b) => a.localeCompare(b));
+  const picks = [...new Set(draft.opponentPicks)].sort((a, b) => a.localeCompare(b));
+  return [
+    ...bans.map((championId): Disruption => ({ kind: "ban", championId, gameIndex })),
+    ...picks.map((championId): Disruption => ({ kind: "pick", championId, gameIndex })),
+  ];
+}
+
+/**
+ * Evaluate whether a series state survives the COMPLETE observed Game g opponent
+ * intervention set (all bans AND all picks simultaneously, independent of array order).
+ */
+function survivesFullObservedSet(
+  state: ReturnType<typeof createEmptySeries>,
+  targetGameIndex: 1 | 2 | 3 | 4 | 5,
+  draft: HistoricalDraft,
+  spent: ReadonlySet<string>,
+  pools: { c9: RolePools; opponent: RolePools },
+): boolean {
+  const game = state.games.find((g) => g.gameIndex === targetGameIndex);
+  if (!game) return false;
+  const plan = game.plannedPicks;
+  const allBans = new Set(draft.opponentBans);
+  const allPicks = new Set(draft.opponentPicks);
+  if (plan.some((id) => spent.has(id) || allBans.has(id) || allPicks.has(id))) {
+    return false;
+  }
+  const mergedState = {
+    ...state,
+    games: state.games.map((g) =>
+      g.gameIndex === targetGameIndex
+        ? {
+            ...g,
+            priorityBans: [...new Set([...g.priorityBans, ...allBans])].sort((a, b) => a.localeCompare(b)),
+            opponentPicks: [...new Set([...g.opponentPicks, ...allPicks])].sort((a, b) => a.localeCompare(b)),
+          }
+        : g,
+    ),
+  };
+  // Verify C9-side legality and role feasibility with ALL observed bans and picks applied.
+  // We pass opponent: null so unseen real opponent picks outside our incomplete prior estimate
+  // are never falsely counted as breaking C9's plan.
+  return evaluatePlanFeasibility(mergedState, { c9: pools.c9, opponent: null }).feasible;
+}
+
+function emptyOracle(): OracleUpperBoundSummary {
+  return { decisionsEvaluated: 0, survivedWithHindsight: 0 };
 }
 
 function runProtocol(
@@ -326,21 +389,30 @@ function runProtocol(
     incompletePriorC9Pool: 0,
     incompletePriorOpponentPool: 0,
     cannotBuildPreSeriesPlan: 0,
+    initialPlanInfeasible: 0,
+    initialPlanSpentCollision: 0,
+    initialPlanLockedPoolMissing: 0,
   };
   const roleBreakdownOfBreaks = emptyRoleRecord();
   const baselines = {
     noIntervention: emptyBaseline(),
     availabilityCountOnly: emptyBaseline(),
     independentRoleDepth: emptyBaseline(),
-    greedyFirstAvailable: emptyBaseline(),
-    frequencySubstitution: emptyBaseline(),
+    greedyPreObservation: emptyBaseline(),
+    frequencyPreObservation: emptyBaseline(),
     exactMatchNoAdversarial: emptyBaseline(),
     fullAdversarialWithRepairs: emptyBaseline(),
+  };
+  const oracleUpperBounds = {
+    hindsightGreedyOracle: emptyOracle(),
+    hindsightFrequencyOracle: emptyOracle(),
   };
 
   let eligibleSeries = 0;
   let eligibleDecisions = 0;
   let evaluatedDecisions = 0;
+  let initiallyFeasibleDecisions = 0;
+  let initiallyInfeasibleDecisions = 0;
   let evaluatedWithOpponentPool = 0;
   let totalValidDisruptionsTested = 0;
   let totalOpponentInfeasibleExcluded = 0;
@@ -434,32 +506,39 @@ function runProtocol(
       };
 
       const pools = { c9: c9PoolInfo.pools, opponent: oppPoolInfo.pools };
-      const stress = stressTestPlan(state, pools, 1);
-      if (stress.status === "already-impossible" && protocol === "pre-series-planning") {
-        // Pre-series plan collided with an earlier spent champion; count as observed break under no-intervention.
-        evaluatedDecisions += 1;
-        evaluatedWithOpponentPool += 1;
-        decisionsFlaggedVulnerable += 1;
-        decisionsBrokenByObserved += 1;
-        flaggedAndBrokenByObserved += 1;
-        baselines.noIntervention.decisionsEvaluated += 1;
-        baselines.noIntervention.observedBreaks += 1;
-        baselines.fullAdversarialWithRepairs.decisionsEvaluated += 1;
-        baselines.fullAdversarialWithRepairs.flaggedVulnerable += 1;
-        baselines.fullAdversarialWithRepairs.observedBreaks += 1;
-        baselines.fullAdversarialWithRepairs.truePositives += 1;
+      // Check initial plan feasibility BEFORE running disruption testing or observed-break attribution.
+      // Plans that are already infeasible (spent collision or missing locked-game roles) are excluded
+      // from the disruption cohort rather than inflating vulnerabilities or observed opponent breaks.
+      const initialCheck = evaluatePlanFeasibility(state, pools);
+      const hasSpentCollision = candidatePlan.some((id) => spent.has(id));
+      if (!initialCheck.feasible) {
+        initiallyInfeasibleDecisions += 1;
+        abstentions.initialPlanInfeasible += 1;
+        if (hasSpentCollision) abstentions.initialPlanSpentCollision += 1;
+        else abstentions.initialPlanLockedPoolMissing += 1;
         continue;
       }
 
+      const stress = stressTestPlan(state, pools, 1);
+      if (stress.status === "already-impossible") {
+        initiallyInfeasibleDecisions += 1;
+        abstentions.initialPlanInfeasible += 1;
+        if (hasSpentCollision) abstentions.initialPlanSpentCollision += 1;
+        else abstentions.initialPlanLockedPoolMissing += 1;
+        continue;
+      }
+
+      initiallyFeasibleDecisions += 1;
       evaluatedDecisions += 1;
       evaluatedWithOpponentPool += 1;
       totalValidDisruptionsTested += stress.testedDisruptions;
       totalOpponentInfeasibleExcluded += stress.opponentInfeasibleDisruptions;
 
-      const observedDisruption = matchObservedDisruption(candidatePlan, target.seriesGameIndex, target);
+      const observedInterventions = collectObservedInterventions(target.seriesGameIndex, target);
       const observedBlocked = new Set([...spent, ...target.opponentBans, ...target.opponentPicks]);
-      const observedBroke = Boolean(observedDisruption) || candidatePlan.some((id) => spent.has(id));
-      const flagged = stress.status === "breaks-after-tested-actions" || stress.status === "already-impossible";
+      const originalSurvivedObserved = survivesFullObservedSet(state, target.seriesGameIndex, target, spent, pools);
+      const observedBroke = !originalSurvivedObserved;
+      const flagged = stress.status === "breaks-after-tested-actions";
 
       if (flagged) decisionsFlaggedVulnerable += 1;
       if (observedBroke) decisionsBrokenByObserved += 1;
@@ -469,51 +548,65 @@ function runProtocol(
         roleBreakdownOfBreaks[role] += 1;
       }
 
-      // Baseline 1: No intervention
+      // Baseline 1: No intervention (pre-observation)
       baselines.noIntervention.decisionsEvaluated += 1;
       if (observedBroke) baselines.noIntervention.observedBreaks += 1;
       else baselines.noIntervention.survivedObservedAfterAction += 1;
 
-      // Baseline 2: Champion availability counting (>= 5 live champions, ignores roles)
-      const liveChamps = new Set(COMPETITIVE_ROLES.flatMap((r) => [...pools.c9[r]]).filter((id) => !observedBlocked.has(id)));
-      const availFlag = liveChamps.size < 5;
+      // Baseline 2: Champion availability counting (>= 5 live champions entering Game g, ignores roles)
+      const preObsLiveChamps = new Set(COMPETITIVE_ROLES.flatMap((r) => [...pools.c9[r]]).filter((id) => !spent.has(id)));
+      const availFlag = preObsLiveChamps.size < 5;
       baselines.availabilityCountOnly.decisionsEvaluated += 1;
       if (availFlag) baselines.availabilityCountOnly.flaggedVulnerable += 1;
       if (observedBroke) baselines.availabilityCountOnly.observedBreaks += 1;
       if (availFlag && observedBroke) baselines.availabilityCountOnly.truePositives += 1;
       if (availFlag && !observedBroke) baselines.availabilityCountOnly.falsePositives += 1;
+      if (!observedBroke) baselines.availabilityCountOnly.survivedObservedAfterAction += 1;
 
-      // Baseline 3: Independent role-depth counting (>= 1 live option per role, ignores flex contention)
-      const depthFlag = COMPETITIVE_ROLES.some((r) => pools.c9[r].filter((id) => !observedBlocked.has(id)).length === 0);
+      // Baseline 3: Independent role-depth counting (>= 1 live option per role entering Game g, ignores flex contention)
+      const depthFlag = COMPETITIVE_ROLES.some((r) => pools.c9[r].filter((id) => !spent.has(id)).length === 0);
       baselines.independentRoleDepth.decisionsEvaluated += 1;
       if (depthFlag) baselines.independentRoleDepth.flaggedVulnerable += 1;
       if (observedBroke) baselines.independentRoleDepth.observedBreaks += 1;
       if (depthFlag && observedBroke) baselines.independentRoleDepth.truePositives += 1;
       if (depthFlag && !observedBroke) baselines.independentRoleDepth.falsePositives += 1;
+      if (!observedBroke) baselines.independentRoleDepth.survivedObservedAfterAction += 1;
 
-      // Baseline 4: Greedy first-available substitution
-      const greedyPlan = greedySubstitute(candidatePlan, pools.c9, observedBlocked);
-      const greedyOk = assignRoles(greedyPlan, pools.c9).length === 5 && greedyPlan.every((id) => !observedBlocked.has(id));
-      baselines.greedyFirstAvailable.decisionsEvaluated += 1;
-      if (observedBroke) baselines.greedyFirstAvailable.observedBreaks += 1;
-      if (greedyOk) baselines.greedyFirstAvailable.survivedObservedAfterAction += 1;
+      // Baseline 4: Greedy first-available substitution (PRE-OBSERVATION: sees only spent, NOT Game g opponent actions)
+      const greedyPrePlan = greedySubstitute(candidatePlan, pools.c9, spent);
+      const greedyPreOk = assignRoles(greedyPrePlan, pools.c9).length === 5 && greedyPrePlan.every((id) => !observedBlocked.has(id));
+      baselines.greedyPreObservation.decisionsEvaluated += 1;
+      if (observedBroke) baselines.greedyPreObservation.observedBreaks += 1;
+      if (greedyPreOk) baselines.greedyPreObservation.survivedObservedAfterAction += 1;
 
-      // Baseline 5: Frequency-based substitution
-      const freqPlan = frequencySubstitute(candidatePlan, c9PoolInfo, observedBlocked);
-      const freqOk = assignRoles(freqPlan, pools.c9).length === 5 && freqPlan.every((id) => !observedBlocked.has(id));
-      baselines.frequencySubstitution.decisionsEvaluated += 1;
-      if (observedBroke) baselines.frequencySubstitution.observedBreaks += 1;
-      if (freqOk) baselines.frequencySubstitution.survivedObservedAfterAction += 1;
+      // Baseline 5: Frequency-based substitution (PRE-OBSERVATION: sees only spent, NOT Game g opponent actions)
+      const freqPrePlan = frequencySubstitute(candidatePlan, c9PoolInfo, spent);
+      const freqPreOk = assignRoles(freqPrePlan, pools.c9).length === 5 && freqPrePlan.every((id) => !observedBlocked.has(id));
+      baselines.frequencyPreObservation.decisionsEvaluated += 1;
+      if (observedBroke) baselines.frequencyPreObservation.observedBreaks += 1;
+      if (freqPreOk) baselines.frequencyPreObservation.survivedObservedAfterAction += 1;
 
-      // Baseline 6: Exact matching without adversarial search
-      const exactFlag = !evaluatePlanFeasibility(state, pools).feasible;
+      // Separate oracle/hindsight upper bounds (allowed to see full Game g opponent bans & picks before substituting)
+      const greedyOraclePlan = greedySubstitute(candidatePlan, pools.c9, observedBlocked);
+      const greedyOracleOk = assignRoles(greedyOraclePlan, pools.c9).length === 5 && greedyOraclePlan.every((id) => !observedBlocked.has(id));
+      oracleUpperBounds.hindsightGreedyOracle.decisionsEvaluated += 1;
+      if (greedyOracleOk) oracleUpperBounds.hindsightGreedyOracle.survivedWithHindsight += 1;
+
+      const freqOraclePlan = frequencySubstitute(candidatePlan, c9PoolInfo, observedBlocked);
+      const freqOracleOk = assignRoles(freqOraclePlan, pools.c9).length === 5 && freqOraclePlan.every((id) => !observedBlocked.has(id));
+      oracleUpperBounds.hindsightFrequencyOracle.decisionsEvaluated += 1;
+      if (freqOracleOk) oracleUpperBounds.hindsightFrequencyOracle.survivedWithHindsight += 1;
+
+      // Baseline 6: Exact matching without adversarial search (all plans in this cohort are initially feasible)
+      const exactFlag = !initialCheck.feasible;
       baselines.exactMatchNoAdversarial.decisionsEvaluated += 1;
       if (exactFlag) baselines.exactMatchNoAdversarial.flaggedVulnerable += 1;
       if (observedBroke) baselines.exactMatchNoAdversarial.observedBreaks += 1;
       if (exactFlag && observedBroke) baselines.exactMatchNoAdversarial.truePositives += 1;
       if (exactFlag && !observedBroke) baselines.exactMatchNoAdversarial.falsePositives += 1;
+      if (!observedBroke) baselines.exactMatchNoAdversarial.survivedObservedAfterAction += 1;
 
-      // Baseline 7: Full adversarial verification with matched repairs
+      // Baseline 7: Full adversarial verification with matched pre-observation repairs
       baselines.fullAdversarialWithRepairs.decisionsEvaluated += 1;
       if (flagged) baselines.fullAdversarialWithRepairs.flaggedVulnerable += 1;
       if (observedBroke) baselines.fullAdversarialWithRepairs.observedBreaks += 1;
@@ -534,14 +627,8 @@ function runProtocol(
         repairRemainingBreaks = reStress.breakingDisruptionCount;
         if (reStress.breakingDisruptionCount > 0) repairsWithRemainingVulnerability += 1;
 
-        if (observedDisruption) {
-          const afterObs = classifyDisruption(repairedState, [observedDisruption], pools);
-          if (afterObs.outcome === "valid-survives") {
-            repairSurvivedObserved = true;
-            repairsSurvivingObserved += 1;
-            baselines.fullAdversarialWithRepairs.survivedObservedAfterAction += 1;
-          }
-        } else if (evaluatePlanFeasibility(repairedState, pools).feasible) {
+        // Verify the repaired plan against the COMPLETE observed Game g opponent intervention set.
+        if (survivesFullObservedSet(repairedState, target.seriesGameIndex, target, spent, pools)) {
           repairSurvivedObserved = true;
           repairsSurvivingObserved += 1;
           baselines.fullAdversarialWithRepairs.survivedObservedAfterAction += 1;
@@ -550,17 +637,17 @@ function runProtocol(
         baselines.fullAdversarialWithRepairs.survivedObservedAfterAction += 1;
       }
 
-      // Track paired bootstrap survival rates (full adversarial vs no-intervention & vs greedy)
-      const advSurvived = !observedBroke || repairSurvivedObserved ? 1 : 0;
+      // Track paired bootstrap survival rates (full adversarial vs no-intervention & vs pre-observation greedy)
+      const advSurvived = (repairFound ? repairSurvivedObserved : !observedBroke) ? 1 : 0;
       const noneSurvived = observedBroke ? 0 : 1;
-      const greedySurvived = greedyOk ? 1 : 0;
+      const greedySurvived = greedyPreOk ? 1 : 0;
       const prevNone = seriesVsNone.get(bucket.seriesId) ?? { a: 0, b: 0, total: 0 };
       seriesVsNone.set(bucket.seriesId, { a: prevNone.a + advSurvived, b: prevNone.b + noneSurvived, total: prevNone.total + 1 });
       const prevGreedy = seriesVsGreedy.get(bucket.seriesId) ?? { a: 0, b: 0, total: 0 };
       seriesVsGreedy.set(bucket.seriesId, { a: prevGreedy.a + advSurvived, b: prevGreedy.b + greedySurvived, total: prevGreedy.total + 1 });
 
       // Select strongest legitimate case using explicit non-identifying criteria:
-      // prefer flagged + observed break + repair survives same observed intervention + lowest changedSelections.
+      // prefer flagged + observed break + repair survives FULL observed intervention set + lowest changedSelections.
       const scoreCase = (c: CaseStudyCandidate) =>
         (c.repairSurvivedSameObserved ? 8 : 0)
         + (c.flaggedBeforeObserved && c.observedInterventionBrokePlan ? 4 : 0)
@@ -577,6 +664,7 @@ function runProtocol(
         plannedPicksCount: candidatePlan.length,
         observedBansCount: target.opponentBans.length,
         observedPicksCount: target.opponentPicks.length,
+        observedInterventionCount: observedInterventions.length,
         validDisruptionsTested: stress.testedDisruptions,
         opponentInfeasibleExcluded: stress.opponentInfeasibleDisruptions,
         breakingDisruptionsFound: stress.breakingDisruptionCount,
@@ -603,9 +691,12 @@ function runProtocol(
     eligibleSeries,
     eligibleDecisions,
     evaluatedDecisions,
+    initiallyFeasibleDecisions,
+    initiallyInfeasibleDecisions,
     evaluatedWithOpponentPool,
     abstainedDecisions,
     coverageRate: eligibleDecisions === 0 ? 0 : evaluatedDecisions / eligibleDecisions,
+    initiallyFeasibleCoverageRate: eligibleDecisions === 0 ? 0 : initiallyFeasibleDecisions / eligibleDecisions,
     abstentions,
     totalValidDisruptionsTested,
     totalOpponentInfeasibleExcluded,
@@ -618,6 +709,7 @@ function runProtocol(
     runtimeMs: Date.now() - startMs,
     roleBreakdownOfBreaks,
     baselines,
+    oracleUpperBounds,
     pairedBootstrap95: seriesVsNone.size >= 8
       ? {
           samples: 800,
@@ -679,8 +771,8 @@ export function evaluateRetrospectiveStressUtility(
   };
 
   return {
-    method: "retrospective-stress-utility-v2-series-closed",
-    note: "Uses strictly pre-series observed role pools (endDate(T) < startDate(S)) and never substitutes illustrative pools or target-game picks. Aggregate counts only; not match-win causality.",
+    method: "retrospective-stress-utility-v3-full-set-feasible-only",
+    note: "Uses strictly pre-series observed role pools (endDate(T) < startDate(S)), excludes initially infeasible plans from the disruption cohort, verifies repairs against the COMPLETE order-independent observed Game g intervention set, and evaluates all baselines strictly pre-observation. Hindsight substitutions are separated as oracleUpperBounds.",
     roleEvidenceSummary,
     totalSeries: seriesBuckets.length,
     seriesReachingGame3Plus,
