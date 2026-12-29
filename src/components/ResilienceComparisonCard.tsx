@@ -8,7 +8,7 @@ import {
   RESERVE_RESILIENCE_REPAIR_ID,
 } from "@/lib/data/demo-plan";
 import type { RolePools } from "@/lib/scenario/feasibility";
-import { compareMatchedDisruptions, disruptionSetKey, stressTestPlan, type Disruption } from "@/lib/strategy/stress";
+import { compareMatchedDisruptions, disruptionSetKey, stressTestPlan } from "@/lib/strategy/stress";
 import type { SeriesState } from "@/lib/types";
 import { ChampionMark } from "./ChampionMark";
 
@@ -50,20 +50,26 @@ export function ResilienceComparisonCard({
     return { beforeState, afterState, before, after, matched, removed, added };
   }, [state, pools, budget]);
 
-  const formatThreat = (disruptions: Disruption[]) =>
-    disruptions.map((d) => {
+  const beforeThreatSets = analysis.before.breakingSets.map((s) => {
+    const key = disruptionSetKey(s.disruptions);
+    const items = s.disruptions.map((d) => {
       const rows = d.kind === "ban" ? opponentTendencies?.topBans : opponentTendencies?.topPicks;
       const hit = rows?.find((r) => r.championId === d.championId);
       return {
-        key: `${d.gameIndex}-${d.kind}-${d.championId}`,
         championId: d.championId,
         label: `${d.kind} ${championName(d.championId)}`,
         evidence: hit ? `${opponentName} ${d.kind} ${hit.count}/${hit.sampleSize}` : "No snapshot entry",
       };
     });
-
-  const beforeThreats = analysis.before.breakingSets.flatMap((s) => formatThreat(s.disruptions));
-  const matchedThreatsCount = beforeThreats.filter((t) => t.evidence !== "No snapshot entry").length;
+    return {
+      key,
+      championId: items[0]?.championId ?? "",
+      label: items.map((i) => i.label).join(" + "),
+      hasEvidence: items.some((i) => i.evidence !== "No snapshot entry"),
+      evidence: items.map((i) => i.evidence).join(" · "),
+    };
+  });
+  const matchedThreatsCount = beforeThreatSets.filter((t) => t.hasEvidence).length;
 
   return (
     <section
@@ -76,10 +82,10 @@ export function ResilienceComparisonCard({
             Coach-configured flex exercise · Hypothetical pools · Not historical GRID rosters
           </p>
           <h2 className="mt-0.5 text-base font-semibold text-ink">
-            Plan repair: reserve {championName(RESERVE_RESILIENCE_ORIGINAL_ID)} in Game 1 to remove Game 5 bottlenecks
+            Coach-proposed alternative: reserve {championName(RESERVE_RESILIENCE_ORIGINAL_ID)} in Game 1 (verified by solver)
           </h2>
           <p className="mt-0.5 text-xs text-muted">
-            Compares changing the drafted plan (not adding a champion to the player pool). Identical role pools, opponent pool, locked opponent picks, and budget ({budget}).
+            Predefined earlier-game swap (G1 Karma → Milio) verified against identical role pools, opponent pool, locked opponent picks, and budget ({budget}) — not auto-discovered by the locked-game repair search. Not adding a champion to the player pool.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -125,13 +131,13 @@ export function ResilienceComparisonCard({
               {analysis.before.survivedDisruptions} survived
             </span>
           </div>
-          {beforeThreats.length > 0 ? (
+          {beforeThreatSets.length > 0 ? (
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {beforeThreats.slice(0, 6).map((t) => (
+              {beforeThreatSets.slice(0, 6).map((t) => (
                 <span key={t.key} className="inline-flex items-center gap-1 border border-line px-1.5 py-0.5 text-xs text-ink">
                   <ChampionMark championId={t.championId} size="sm" />
                   <span>{t.label}</span>
-                  <span className={t.evidence === "No snapshot entry" ? "text-muted" : "font-semibold text-cyan-ink"}>
+                  <span className={!t.hasEvidence ? "text-muted" : "font-semibold text-cyan-ink"}>
                     ({t.evidence})
                   </span>
                 </span>
@@ -164,7 +170,7 @@ export function ResilienceComparisonCard({
       </div>
 
       <p className="mt-2 text-xs text-muted">
-        Historical evidence ({opponentName}): {matchedThreatsCount} of {beforeThreats.length} Game 5 breaking threat{beforeThreats.length === 1 ? "" : "s"} appear in the published {opponentName} aggregate snapshot (observed counts, not calibrated probabilities). Missing entries mean no repeated entry in the snapshot — never zero risk.
+        Historical evidence ({opponentName}): {matchedThreatsCount} of {beforeThreatSets.length} Game 5 breaking scenario{beforeThreatSets.length === 1 ? "" : "s"} include{matchedThreatsCount === 1 ? "s" : ""} a threat in the published {opponentName} aggregate snapshot (observed counts, not calibrated probabilities). Missing entries mean no repeated entry in the snapshot — never zero risk.
       </p>
     </section>
   );
