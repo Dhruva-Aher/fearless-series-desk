@@ -8,6 +8,8 @@ import {
   bo5TradeoffRolePools,
   createBo5TradeoffPlan,
   createFlyQuestDemoPlan,
+  createReserveResiliencePlan,
+  reserveResilienceRolePools,
   completeGame5Composition,
 } from "@/lib/data/demo-plan";
 import { RIOT_LEGAL_BOILERPLATE } from "@/lib/data/ddragon";
@@ -34,6 +36,7 @@ import { ScenarioSimulator } from "./ScenarioSimulator";
 import { SelfScoutPanel } from "./SelfScoutPanel";
 import { SeriesTree } from "./SeriesTree";
 import { SeriesStressPanel } from "./SeriesStressPanel";
+import { ResilienceComparisonCard } from "./ResilienceComparisonCard";
 import { HistoricalReplayPanel } from "./HistoricalReplayPanel";
 import { LocalScopePanel } from "./LocalScopePanel";
 import { PublicBaselinePanel } from "./PublicBaselinePanel";
@@ -74,6 +77,7 @@ export function SeriesDesk() {
     });
   };
   const [tradeoffDemo, setTradeoffDemo] = useState(false);
+  const [resilienceDemo, setResilienceDemo] = useState(false);
   const [stressBudget, setStressBudget] = useState<0 | 1 | 2>(1);
   const [undoState, setUndoState] = useState<SeriesState | null>(null);
   const [scenarioOrigin, setScenarioOrigin] = useState<SeriesState | null>(null);
@@ -232,6 +236,7 @@ export function SeriesDesk() {
     setPatch("all");
     setState(createFlyQuestDemoPlan());
     setTradeoffDemo(false);
+    setResilienceDemo(false);
     setUndoState(null);
     setScenarioOrigin(null);
     setCompletionNote(null);
@@ -249,9 +254,28 @@ export function SeriesDesk() {
     setState(next);
     setScenarioOrigin(next);
     setTradeoffDemo(true);
+    setResilienceDemo(false);
     setUndoState(null);
     setCompletionNote(null);
     setFocusChampionId(BO5_TRADEOFF_CHAMPION_ID);
+  }
+
+  function seedResilienceDemo() {
+    if (!confirmReplacePlan("Loading the Team Liquid resilience repair exercise")) return;
+    setSeriesKey((key) => key + 1);
+    setOpponentId("tl");
+    setFormat("Bo5");
+    setPatch("all");
+    setStressBudget(1);
+    openWorkspace("overview");
+    const next = createReserveResiliencePlan(undefined, "tl");
+    setState(next);
+    setScenarioOrigin(next);
+    setTradeoffDemo(false);
+    setResilienceDemo(true);
+    setUndoState(null);
+    setCompletionNote(null);
+    setFocusChampionId(undefined);
   }
 
   function commitPlan(next: SeriesState) {
@@ -280,6 +304,7 @@ export function SeriesDesk() {
         ? `Kindred is planned in Game 1. Game 5 jungle if this plan holds: ${demoComparison.alternative.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}. Keeping Sejuani leaves Game 5 jungle ${demoComparison.keep.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}.`
         : `Keep Sejuani or use Kindred. Game 5 jungle if Sejuani stays: ${demoComparison.keep.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}. Game 5 jungle if Kindred is used: ${demoComparison.alternative.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}.`;
   const lockPools = useMemo(() => {
+    if (resilienceDemo) return reserveResilienceRolePools();
     if (tradeoffDemo) return bo5TradeoffRolePools();
     const observedOpponent = championRolePools([
       ...state.games.flatMap((game) => game.opponentPicks),
@@ -290,7 +315,7 @@ export function SeriesDesk() {
       opponent: rolePoolsCoverAllRoles(observedOpponent) ? observedOpponent : null,
       label: "Illustrative C9 tags. Opponent roles stay unknown unless every role has observed evidence.",
     };
-  }, [tradeoffDemo, state.games, opponentObservedPickIds]);
+  }, [resilienceDemo, tradeoffDemo, state.games, opponentObservedPickIds]);
   const stressPools = useMemo(() => ({ c9: lockPools.c9, opponent: lockPools.opponent }), [lockPools]);
   const stressResult = useMemo(() => stressTestPlan(state, stressPools, stressBudget), [state, stressPools, stressBudget]);
   const selectClass =
@@ -350,7 +375,7 @@ export function SeriesDesk() {
           </button>
           <form
             id="series-controls"
-            className={`${controlsOpen ? "grid" : "hidden"} w-full grid-cols-2 gap-2 xl:grid xl:w-auto xl:grid-cols-[minmax(8.5rem,11rem)_minmax(6.5rem,8.5rem)_minmax(6.5rem,8.5rem)_auto_auto_auto]`}
+            className={`${controlsOpen ? "grid" : "hidden"} w-full grid-cols-2 gap-2 xl:grid xl:w-auto xl:grid-cols-[minmax(8.5rem,11rem)_minmax(6.5rem,8.5rem)_minmax(6.5rem,8.5rem)_auto_auto_auto_auto]`}
             onSubmit={(e) => e.preventDefault()}
           >
             <label className="flex flex-col gap-0.5 text-[0.68rem] font-semibold uppercase tracking-wider text-faint" htmlFor="opponent">
@@ -422,6 +447,15 @@ export function SeriesDesk() {
             <div className="flex flex-col justify-end">
               <button
                 type="button"
+                onClick={seedResilienceDemo}
+                className="touch-target w-full border border-cyan bg-cyan/10 px-3 py-1.5 text-sm font-semibold text-cyan-ink"
+              >
+                Compare resilience repair (TL)
+              </button>
+            </div>
+            <div className="flex flex-col justify-end">
+              <button
+                type="button"
                 onClick={seedFlyQuestPlan}
                 className="touch-target w-full border border-line-strong px-3 py-1.5 text-sm font-semibold text-ink"
               >
@@ -481,6 +515,20 @@ export function SeriesDesk() {
           </p>
         </div>
       </header>
+
+      {resilienceDemo ? (
+        <div className="no-print mx-auto flex w-full max-w-[110rem] flex-col gap-2 px-4 py-2 sm:px-6">
+          <ResilienceComparisonCard
+            state={state}
+            pools={stressPools}
+            budget={stressBudget}
+            opponentName={opponentName}
+            opponentTendencies={pack ? { topBans: pack.topBans, topPicks: pack.topPicks } : undefined}
+            onApply={commitPlan}
+            onReset={seedResilienceDemo}
+          />
+        </div>
+      ) : null}
 
       {tradeoffDemo ? (
         <div className="no-print mx-auto flex w-full max-w-[110rem] flex-col gap-2 px-4 py-2 sm:px-6">

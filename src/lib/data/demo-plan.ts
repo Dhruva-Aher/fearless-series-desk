@@ -189,3 +189,87 @@ export function fillGame5ExerciseComposition(state: SeriesState): SeriesState | 
   if (outcome.status === "completed" || outcome.status === "unchanged") return outcome.state;
   return null;
 }
+
+/**
+ * Separate coach-configured flex-reserve exercise demonstrating how ONE earlier-game
+ * plan repair (Game 1 Karma -> Milio) reduces Game 5 single-action breaks under
+ * identical role pools, opponent pool, locked opponent picks, and disruption budget.
+ * Pools are explicitly labelled coaching assumptions, NOT historical GRID rosters.
+ */
+export const RESERVE_RESILIENCE_ORIGINAL_ID = "karma";
+export const RESERVE_RESILIENCE_REPAIR_ID = "milio";
+
+export function reserveResilienceRolePools(): { c9: RolePools; opponent: RolePools; label: string } {
+  return {
+    label: "Coach-configured hypothetical flex pools (Karma top/mid/bot/support). Not a Cloud9 or opponent roster.",
+    c9: {
+      top: ["gnar", "renekton", "ornn", "jayce", "ksante", "karma"],
+      jungle: ["sejuani", "vi", "nocturne", "xinzhao", "graves", "maokai"],
+      mid: ["sylas", "azir", "orianna", "ahri", "viktor", "karma"],
+      bot: ["varus", "jinx", "kai_sa", "xayah", "ezreal", "karma"],
+      support: ["bard", "rakan", "alistar", "nautilus", "milio", "karma"],
+    },
+    opponent: {
+      top: ["sion", "rumble", "ambessa", "aatrox", "camille", "gragas"],
+      jungle: ["skarner", "viego", "poppy", "wukong", "leesin", "jarvaniv"],
+      mid: ["taliyah", "ryze", "syndra", "leblanc", "cassiopeia", "yone"],
+      bot: ["aphelios", "jhin", "zeri", "ziggs", "lucian", "kalista"],
+      support: ["leona", "renata_glasc", "lulu", "thresh", "tahmkench", "rell"],
+    },
+  };
+}
+
+export function createReserveResiliencePlan(
+  game1Support: string = RESERVE_RESILIENCE_ORIGINAL_ID,
+  opponentId = "tl",
+): SeriesState {
+  let s = createEmptySeries({ format: "Bo5", opponentId, patch: "15.22" });
+  s = updateGamePlan(s, 1, {
+    priorityBans: [],
+    plannedPicks: ["ksante", "vi", "azir", "jinx", game1Support],
+    opponentPicks: ["sion", "viego", "taliyah", "aphelios", "leona"],
+    winCondition: "Coach-configured exercise: compare spending Karma in G1 vs reserving it for Game 5 flexibility.",
+    branchIfDenied: [],
+  });
+  s = updateGamePlan(s, 2, {
+    priorityBans: [],
+    plannedPicks: ["renekton", "nocturne", "orianna", "kai_sa", "rakan"],
+    opponentPicks: ["rumble", "poppy", "ryze", "jhin", "renata_glasc"],
+    winCondition: "Reserved mid-series draft.",
+    branchIfDenied: [],
+  });
+  s = updateGamePlan(s, 3, {
+    priorityBans: [],
+    plannedPicks: ["jayce", "xinzhao", "ahri", "xayah", "alistar"],
+    opponentPicks: ["ambessa", "wukong", "syndra", "zeri", "lulu"],
+    winCondition: "Reserved mid-series draft.",
+    branchIfDenied: [],
+  });
+  s = updateGamePlan(s, 4, {
+    priorityBans: [],
+    plannedPicks: ["ornn", "graves", "viktor", "ezreal", "nautilus"],
+    opponentPicks: ["aatrox", "skarner", "cassiopeia", "lucian", "rell"],
+    winCondition: "Reserved mid-series draft.",
+    branchIfDenied: [],
+  });
+  s = updateGamePlan(s, 5, {
+    priorityBans: [],
+    plannedPicks: [],
+    opponentPicks: [],
+    winCondition: "Game 5 left open to measure remaining role-valid coverage under budget-1 opponent disruptions.",
+    branchIfDenied: [],
+  });
+  return { ...s, lockedGames: [1, 2, 3, 4], activeGameIndex: 5 };
+}
+
+/** Swap only Game 1 support between Karma and Milio while keeping all other picks and pools identical. */
+export function applyReserveResilienceSwap(state: SeriesState, nextGame1Support: string): SeriesState {
+  const g1 = state.games.find((game) => game.gameIndex === 1);
+  if (!g1) return state;
+  const unlocked = { ...state, lockedGames: (state.lockedGames ?? []).filter((g) => g !== 1) };
+  const nextPicks = g1.plannedPicks.map((id) =>
+    id === RESERVE_RESILIENCE_ORIGINAL_ID || id === RESERVE_RESILIENCE_REPAIR_ID ? nextGame1Support : id,
+  );
+  const updated = updateGamePlan(unlocked, 1, { plannedPicks: nextPicks });
+  return { ...updated, lockedGames: state.lockedGames };
+}
