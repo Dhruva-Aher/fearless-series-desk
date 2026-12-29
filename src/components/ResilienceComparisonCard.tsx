@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { championName } from "@/lib/data/champions";
 import {
   applyReserveResilienceSwap,
+  createReserveResiliencePlan,
   RESERVE_RESILIENCE_ORIGINAL_ID,
   RESERVE_RESILIENCE_REPAIR_ID,
 } from "@/lib/data/demo-plan";
@@ -16,12 +17,26 @@ import {
   type CounterfactualSwap,
 } from "@/lib/strategy/stress";
 import type { SeriesState } from "@/lib/types";
+import type { CounterfactualWorkerResponse } from "@/workers/counterfactual.worker";
 import { ChampionMark } from "./ChampionMark";
 
 type TendencyRow = { championId: string; count: number; sampleSize: number };
 
+function g1KeyDiffer(a: SeriesState, b: SeriesState): boolean {
+  const ga = a.games.find((g) => g.gameIndex === 1)?.plannedPicks ?? [];
+  const gb = b.games.find((g) => g.gameIndex === 1)?.plannedPicks ?? [];
+  return ga.join(",") !== gb.join(",");
+}
+
+function g1ReplacementChampion(baseline: SeriesState, current: SeriesState): string | null {
+  const baseG1 = baseline.games.find((g) => g.gameIndex === 1)?.plannedPicks ?? [];
+  const curG1 = current.games.find((g) => g.gameIndex === 1)?.plannedPicks ?? [];
+  return curG1.find((id) => !baseG1.includes(id)) ?? null;
+}
+
 export function ResilienceComparisonCard({
   state,
+  baselineState: providedBaseline,
   pools,
   budget,
   opponentName,
@@ -30,6 +45,8 @@ export function ResilienceComparisonCard({
   onReset,
 }: {
   state: SeriesState;
+  /** Immutable original locked draft reference; defaults to the original Karma plan. */
+  baselineState?: SeriesState | null;
   pools: { c9: RolePools; opponent: RolePools | null };
   budget: 0 | 1 | 2;
   opponentName: string;
@@ -37,30 +54,123 @@ export function ResilienceComparisonCard({
   onApply: (next: SeriesState) => void;
   onReset: () => void;
 }) {
-  const g1 = state.games.find((g) => g.gameIndex === 1);
-  const currentG1Support = g1?.plannedPicks.includes(RESERVE_RESILIENCE_REPAIR_ID)
-    ? RESERVE_RESILIENCE_REPAIR_ID
-    : RESERVE_RESILIENCE_ORIGINAL_ID;
-  const isRepaired = currentG1Support === RESERVE_RESILIENCE_REPAIR_ID;
+  // Always anchor the "Before" column to the immutable baseline, regardless of which
+  // alternative (Bard, Milio, etc.) the user applies.
+  const baselineState = useMemo(
+    () => providedBaseline ?? createReserveResiliencePlan(RESERVE_RESILIENCE_ORIGINAL_ID, state.opponentId),
+    [providedBaseline, state.opponentId],
+  );
+  const defaultAfterState = useMemo(
+    () => applyReserveResilienceSwap(baselineState, RESERVE_RESILIENCE_REPAIR_ID),
+    [baselineState],
+  );
+
+  // Full cache key covering ALL draft inputs, locks, active game, budget, and role pools.
+  const searchKey = useMemo(
+    () =>
+      JSON.stringify({
+        budget,
+        activeGameIndex: baselineState.activeGameIndex,
+        lockedGames: baselineState.lockedGames ?? [],
+        games: baselineState.games.map((g) => ({
+          i: g.gameIndex,
+          p: g.plannedPicks,
+          o: g.opponentPicks,
+          b: g.priorityBans,
+        })),
+        pools,
+      }),
+    [baselineState, budget, pools],
+  );
 
   const [discoveredCache, setDiscoveredCache] = useState<{ key: string; swaps: CounterfactualSwap[] } | null>(null);
-  const searchKey = `${state.games.map((g) => `${g.gameIndex}:${g.plannedPicks.join(",")}`).join("|")}:b${budget}`;
+  const [searching, setSearching] = useState(false);
+  const workerRef = useRef<Worker | null>(null);
+  const requestIdRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      workerRef.current?.terminate();
+      workerRef.current = null;
+    };
+  }, []);
+
+  // Cancel stale in-flight searches whenever any draft input changes.
+  useEffect(() => {
+    requestIdRef.current += 1;
+    setSearching(false);
+    if (workerRef.current) {
+      workerRef.current.terminate();
+      workerRef.current = null;
+    }
+  }, [searchKey]);
+
   const discovered = discoveredCache?.key === searchKey ? discoveredCache.swaps : null;
+  const topDiscovered = discovered?.[0] ?? null;
+
+  const isModifiedFromBaseline = g1KeyDiffer(baselineState, state);
+  const appliedChampionId = isModifiedFromBaseline
+    ? g1ReplacementChampion(baselineState, state)
+    : null;
+  const afterState = isModifiedFromBaseline
+    ? state
+    : topDiscovered
+      ? topDiscovered.state
+      : defaultAfterState;
+  const afterChampionId = appliedChampionId
+    ?? topDiscovered?.incomingChampionId
+    ?? RESERVE_RESILIENCE_REPAIR_ID;
 
   const analysis = useMemo(() => {
-    const beforeState = applyReserveResilienceSwap(state, RESERVE_RESILIENCE_ORIGINAL_ID);
-    const afterState = applyReserveResilienceSwap(state, RESERVE_RESILIENCE_REPAIR_ID);
-    const before = stressTestPlan(beforeState, pools, budget);
+    const before = stressTestPlan(baselineState, pools, budget);
     const after = stressTestPlan(afterState, pools, budget);
     const matched = compareMatchedDisruptions(afterState, before.evaluatedSets, pools, after);
     const afterKeys = new Set(after.breakingSets.map((s) => disruptionSetKey(s.disruptions)));
     const beforeKeys = new Set(before.breakingSets.map((s) => disruptionSetKey(s.disruptions)));
     const removed = before.breakingSets.filter((s) => !afterKeys.has(disruptionSetKey(s.disruptions)));
     const added = after.breakingSets.filter((s) => !beforeKeys.has(disruptionSetKey(s.disruptions)));
-    return { beforeState, afterState, before, after, matched, removed, added };
-  }, [state, pools, budget]);
+    return { before, after, matched, removed, added };
+  }, [baselineState, afterState, pools, budget]);
 
-  const topDiscovered = discovered?.[0] ?? null;
+  const runSearchInWorker = () => {
+    const nextId = requestIdRef.current + 1;
+    requestIdRef.current = nextId;
+    if (typeof Worker === "undefined") {
+      const swaps = discoverEarlierGameCounterfactuals(baselineState, pools, budget, 5);
+      setDiscoveredCache({ key: searchKey, swaps });
+      return;
+    }
+    workerRef.current?.terminate();
+    setSearching(true);
+    try {
+      const worker = new Worker(new URL("@/workers/counterfactual.worker.ts", import.meta.url));
+      workerRef.current = worker;
+      worker.onmessage = (event: MessageEvent<CounterfactualWorkerResponse>) => {
+        if (event.data.requestId !== requestIdRef.current) return;
+        setDiscoveredCache({ key: searchKey, swaps: event.data.swaps });
+        setSearching(false);
+        worker.terminate();
+        if (workerRef.current === worker) workerRef.current = null;
+      };
+      worker.onerror = () => {
+        if (requestIdRef.current !== nextId) return;
+        setSearching(false);
+        worker.terminate();
+        if (workerRef.current === worker) workerRef.current = null;
+      };
+      worker.postMessage({
+        requestId: nextId,
+        state: baselineState,
+        pools,
+        budget,
+        maxResults: 5,
+      });
+    } catch {
+      const swaps = discoverEarlierGameCounterfactuals(baselineState, pools, budget, 5);
+      setDiscoveredCache({ key: searchKey, swaps });
+      setSearching(false);
+    }
+  };
 
   const beforeThreatSets = analysis.before.breakingSets.map((s) => {
     const key = disruptionSetKey(s.disruptions);
@@ -98,41 +208,41 @@ export function ResilienceComparisonCard({
           </h2>
           <p className="mt-0.5 text-xs text-muted">
             Verified against identical role pools, opponent pool, locked opponent picks, and budget ({budget}).
-            {discovered === null
-              ? " Click “Run counterfactual search” to discover earlier-game swaps on demand without blocking render."
-              : topDiscovered
-                ? ` Discovered ${discovered.length} beneficial earlier-game swap${discovered.length === 1 ? "" : "s"} (budget-${budget}; top: G${topDiscovered.gameIndex} ${championName(topDiscovered.outgoingChampionId)} → ${championName(topDiscovered.incomingChampionId)}, ${topDiscovered.beforeBroken} → ${topDiscovered.afterBroken}).`
-                : ` No automatic single-pick swap reduced vulnerabilities under budget-${budget}.`}
+            {searching
+              ? ` Searching earlier-game counterfactuals off the main thread (budget-${budget})…`
+              : discovered === null
+                ? " Click “Run counterfactual search” to discover earlier-game swaps in a background worker."
+                : topDiscovered
+                  ? ` Discovered ${discovered.length} beneficial earlier-game swap${discovered.length === 1 ? "" : "s"} (budget-${budget}; top: G${topDiscovered.gameIndex} ${championName(topDiscovered.outgoingChampionId)} → ${championName(topDiscovered.incomingChampionId)}, ${topDiscovered.beforeBroken} → ${topDiscovered.afterBroken}).`
+                  : ` No automatic single-pick swap reduced vulnerabilities under budget-${budget}.`}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            className="touch-target border border-line-strong px-3 py-1.5 text-xs font-semibold text-ink"
-            onClick={() => {
-              const swaps = discoverEarlierGameCounterfactuals(analysis.beforeState, pools, budget, 5);
-              setDiscoveredCache({ key: searchKey, swaps });
-            }}
+            className="touch-target border border-line-strong px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-40"
+            disabled={searching}
+            onClick={runSearchInWorker}
           >
-            Run counterfactual search (b={budget})
+            {searching ? `Searching (b=${budget})…` : `Run counterfactual search (b=${budget})`}
           </button>
           <button
             type="button"
             className="touch-target bg-cyan px-3 py-1.5 text-xs font-semibold text-paper disabled:opacity-40"
-            disabled={!topDiscovered && isRepaired}
-            onClick={() => onApply(topDiscovered ? topDiscovered.state : analysis.afterState)}
+            disabled={isModifiedFromBaseline && (!topDiscovered || appliedChampionId === topDiscovered.incomingChampionId)}
+            onClick={() => onApply(topDiscovered ? topDiscovered.state : defaultAfterState)}
           >
-            {topDiscovered
-              ? `Apply G${topDiscovered.gameIndex} ${championName(topDiscovered.outgoingChampionId)} → ${championName(topDiscovered.incomingChampionId)}`
-              : isRepaired
-                ? "Repair applied (G1 Milio)"
+            {isModifiedFromBaseline && appliedChampionId
+              ? `Repair applied (G1 ${championName(appliedChampionId)})`
+              : topDiscovered
+                ? `Apply G${topDiscovered.gameIndex} ${championName(topDiscovered.outgoingChampionId)} → ${championName(topDiscovered.incomingChampionId)}`
                 : "Apply G1 Karma → Milio"}
           </button>
           <button
             type="button"
             className="touch-target border border-line-strong px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-40"
-            disabled={!isRepaired}
-            onClick={() => onApply(analysis.beforeState)}
+            disabled={!isModifiedFromBaseline}
+            onClick={() => onApply(baselineState)}
           >
             Restore G1 Karma
           </button>
@@ -147,7 +257,7 @@ export function ResilienceComparisonCard({
       </div>
 
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <div className={`border px-3 py-2 ${!isRepaired ? "border-cyan" : "border-line"}`}>
+        <div className={`border px-3 py-2 ${!isModifiedFromBaseline ? "border-cyan" : "border-line"}`}>
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <ChampionMark championId={RESERVE_RESILIENCE_ORIGINAL_ID} size="md" />
@@ -177,12 +287,14 @@ export function ResilienceComparisonCard({
           ) : null}
         </div>
 
-        <div className={`border px-3 py-2 ${isRepaired ? "border-cyan" : "border-line"}`}>
+        <div className={`border px-3 py-2 ${isModifiedFromBaseline ? "border-cyan" : "border-line"}`}>
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <ChampionMark championId={RESERVE_RESILIENCE_REPAIR_ID} size="md" />
+              <ChampionMark championId={afterChampionId} size="md" />
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-muted">After · G1 Milio</p>
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted">
+                  After · G1 {championName(afterChampionId)}
+                </p>
                 <p className="text-sm font-semibold text-ink">
                   {analysis.after.breakingDisruptionCount} breaking / {analysis.after.testedDisruptions} valid sets
                 </p>

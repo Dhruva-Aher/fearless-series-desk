@@ -520,6 +520,7 @@ export function SeriesDesk() {
         <div className="no-print mx-auto flex w-full max-w-[110rem] flex-col gap-2 px-4 py-2 sm:px-6">
           <ResilienceComparisonCard
             state={state}
+            baselineState={scenarioOrigin}
             pools={stressPools}
             budget={stressBudget}
             opponentName={opponentName}
