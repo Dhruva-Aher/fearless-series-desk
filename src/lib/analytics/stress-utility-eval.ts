@@ -49,6 +49,20 @@ export interface HindsightReferenceSummary {
   survivedWithHindsight: number;
 }
 
+export interface RepairRankingStrategySummary {
+  repairsSelected: number;
+  survivedFullObserved: number;
+  totalRemainingBreaks: number;
+  averageRemainingBreaks: number | null;
+}
+
+export type RepairRankingStrategyKey =
+  | "minimumEdits"
+  | "maximumRemainingFlexibility"
+  | "maximumValidDisruptionSurvival"
+  | "minimumWorstCaseVulnerability"
+  | "opponentWeightedResilience";
+
 export interface CaseStudyCandidate {
   seriesId: string;
   opponentId: string;
@@ -98,10 +112,10 @@ export interface ProtocolSummary {
   /** Non-degenerate pre-observation baselines evaluated strictly on initially feasible decisions. */
   baselines: {
     noIntervention: BaselineSummary;
-    availabilityCountOnly: BaselineSummary;
-    independentRoleDepth: BaselineSummary;
     fullAdversarialWithRepairs: BaselineSummary;
   };
+  /** Pre-observation comparison of multiple repair-ranking rules (none see Game g actions). */
+  repairRankingComparison: Record<RepairRankingStrategyKey, RepairRankingStrategySummary>;
   /** Explains why degenerate baselines were excluded instead of padded as distinct strategies. */
   degenerateBaselinesNote: string;
   /** Post-observation references (heuristics clearly separated from the exact bipartite feasibility upper bound). */
@@ -362,6 +376,10 @@ function emptyHindsight(): HindsightReferenceSummary {
   return { decisionsEvaluated: 0, survivedWithHindsight: 0 };
 }
 
+function emptyRepairRanking(): RepairRankingStrategySummary {
+  return { repairsSelected: 0, survivedFullObserved: 0, totalRemainingBreaks: 0, averageRemainingBreaks: null };
+}
+
 function runProtocol(
   protocol: "pre-series-planning" | "between-game-coaching",
   seriesBuckets: Array<{
@@ -396,9 +414,14 @@ function runProtocol(
   const roleBreakdownOfBreaks = emptyRoleRecord();
   const baselines = {
     noIntervention: emptyBaseline(),
-    availabilityCountOnly: emptyBaseline(),
-    independentRoleDepth: emptyBaseline(),
     fullAdversarialWithRepairs: emptyBaseline(),
+  };
+  const repairRankingComparison: Record<RepairRankingStrategyKey, RepairRankingStrategySummary> = {
+    minimumEdits: emptyRepairRanking(),
+    maximumRemainingFlexibility: emptyRepairRanking(),
+    maximumValidDisruptionSurvival: emptyRepairRanking(),
+    minimumWorstCaseVulnerability: emptyRepairRanking(),
+    opponentWeightedResilience: emptyRepairRanking(),
   };
   const hindsightReferences = {
     hindsightGreedyHeuristic: emptyHindsight(),
@@ -550,25 +573,6 @@ function runProtocol(
       if (observedBroke) baselines.noIntervention.observedBreaks += 1;
       else baselines.noIntervention.survivedObservedAfterAction += 1;
 
-      // Baseline 2: Champion availability counting (>= 5 live champions entering Game g, ignores roles)
-      const preObsLiveChamps = new Set(COMPETITIVE_ROLES.flatMap((r) => [...pools.c9[r]]).filter((id) => !spent.has(id)));
-      const availFlag = preObsLiveChamps.size < 5;
-      baselines.availabilityCountOnly.decisionsEvaluated += 1;
-      if (availFlag) baselines.availabilityCountOnly.flaggedVulnerable += 1;
-      if (observedBroke) baselines.availabilityCountOnly.observedBreaks += 1;
-      if (availFlag && observedBroke) baselines.availabilityCountOnly.truePositives += 1;
-      if (availFlag && !observedBroke) baselines.availabilityCountOnly.falsePositives += 1;
-      if (!observedBroke) baselines.availabilityCountOnly.survivedObservedAfterAction += 1;
-
-      // Baseline 3: Independent role-depth counting (>= 1 live option per role entering Game g, ignores flex contention)
-      const depthFlag = COMPETITIVE_ROLES.some((r) => pools.c9[r].filter((id) => !spent.has(id)).length === 0);
-      baselines.independentRoleDepth.decisionsEvaluated += 1;
-      if (depthFlag) baselines.independentRoleDepth.flaggedVulnerable += 1;
-      if (observedBroke) baselines.independentRoleDepth.observedBreaks += 1;
-      if (depthFlag && observedBroke) baselines.independentRoleDepth.truePositives += 1;
-      if (depthFlag && !observedBroke) baselines.independentRoleDepth.falsePositives += 1;
-      if (!observedBroke) baselines.independentRoleDepth.survivedObservedAfterAction += 1;
-
       // Post-observation hindsight references:
       // 1) Hindsight heuristics (NOT mathematical upper bounds; can miss valid flex reassignments).
       const greedyHindsightPlan = greedySubstitute(candidatePlan, pools.c9, observedBlocked);
@@ -604,15 +608,62 @@ function runProtocol(
       if (stress.repairs.length > 0) {
         repairFound = true;
         repairsGenerated += 1;
-        const bestRepair = stress.repairs[0];
-        repairChangedSelections = bestRepair.changedSelections;
-        const repairedState = previewRepair(state, bestRepair);
-        const reStress = stressTestPlan(repairedState, pools, 1);
-        repairRemainingBreaks = reStress.breakingDisruptionCount;
-        if (reStress.breakingDisruptionCount > 0) repairsWithRemainingVulnerability += 1;
+        // Pre-observation scoring of ALL candidate repairs (no Game g opponent actions seen).
+        const evaluatedRepairs = stress.repairs.map((repair, idx) => {
+          const repairedState = previewRepair(state, repair);
+          const reStress = stressTestPlan(repairedState, pools, 1);
+          const targetGame = repairedState.games.find((g) => g.gameIndex === target.seriesGameIndex);
+          const repairedBlocked = new Set([...spent, ...(targetGame?.plannedPicks ?? [])]);
+          const remainingFlexibility = COMPETITIVE_ROLES.reduce(
+            (sum, role) => sum + pools.c9[role].filter((id) => !repairedBlocked.has(id)).length,
+            0,
+          );
+          const oppWeightedBreakRisk = reStress.breakingDisruptions.reduce(
+            (sum, d) => sum + (oppPoolInfo.countsByChampion.get(d.championId) ?? 0) + 1,
+            0,
+          );
+          return {
+            idx,
+            repair,
+            repairedState,
+            reStress,
+            remainingFlexibility,
+            oppWeightedBreakRisk,
+            survivedObserved: survivesFullObservedSet(repairedState, target.seriesGameIndex, target, spent, pools),
+          };
+        });
 
-        // Verify the repaired plan against the COMPLETE observed Game g opponent intervention set.
-        if (survivesFullObservedSet(repairedState, target.seriesGameIndex, target, spent, pools)) {
+        const picks: Record<RepairRankingStrategyKey, (typeof evaluatedRepairs)[number]> = {
+          minimumEdits: [...evaluatedRepairs].sort(
+            (a, b) => a.repair.changedSelections - b.repair.changedSelections || a.idx - b.idx,
+          )[0],
+          maximumRemainingFlexibility: [...evaluatedRepairs].sort(
+            (a, b) => b.remainingFlexibility - a.remainingFlexibility || a.repair.changedSelections - b.repair.changedSelections || a.idx - b.idx,
+          )[0],
+          maximumValidDisruptionSurvival: [...evaluatedRepairs].sort(
+            (a, b) => b.reStress.survivedDisruptions - a.reStress.survivedDisruptions || a.repair.changedSelections - b.repair.changedSelections || a.idx - b.idx,
+          )[0],
+          minimumWorstCaseVulnerability: [...evaluatedRepairs].sort(
+            (a, b) => a.reStress.breakingDisruptionCount - b.reStress.breakingDisruptionCount || a.repair.changedSelections - b.repair.changedSelections || a.idx - b.idx,
+          )[0],
+          opponentWeightedResilience: [...evaluatedRepairs].sort(
+            (a, b) => a.oppWeightedBreakRisk - b.oppWeightedBreakRisk || a.repair.changedSelections - b.repair.changedSelections || a.idx - b.idx,
+          )[0],
+        };
+
+        for (const [key, chosen] of Object.entries(picks) as Array<[RepairRankingStrategyKey, (typeof evaluatedRepairs)[number]]>) {
+          const bucketSummary = repairRankingComparison[key];
+          bucketSummary.repairsSelected += 1;
+          if (chosen.survivedObserved) bucketSummary.survivedFullObserved += 1;
+          bucketSummary.totalRemainingBreaks += chosen.reStress.breakingDisruptionCount;
+          bucketSummary.averageRemainingBreaks = bucketSummary.totalRemainingBreaks / bucketSummary.repairsSelected;
+        }
+
+        const primary = picks.minimumEdits;
+        repairChangedSelections = primary.repair.changedSelections;
+        repairRemainingBreaks = primary.reStress.breakingDisruptionCount;
+        if (primary.reStress.breakingDisruptionCount > 0) repairsWithRemainingVulnerability += 1;
+        if (primary.survivedObserved) {
           repairSurvivedObserved = true;
           repairsSurvivingObserved += 1;
           baselines.fullAdversarialWithRepairs.survivedObservedAfterAction += 1;
@@ -690,8 +741,9 @@ function runProtocol(
     runtimeMs: Date.now() - startMs,
     roleBreakdownOfBreaks,
     baselines,
+    repairRankingComparison,
     degenerateBaselinesNote:
-      "Excluded degenerate baselines: exactMatchNoAdversarial is identically false on an initially feasible cohort, and pre-observation reactive greedy/frequency substitutions are no-ops when the starting plan is already disjoint from spent champions.",
+      "Excluded 5 degenerate baselines: availabilityCountOnly, independentRoleDepth, and exactMatchNoAdversarial are identically false on an initially feasible cohort (and reuse noIntervention survival); reactive pre-observation greedy/frequency substitutions are no-ops when the starting plan is already disjoint from spent champions.",
     hindsightReferences,
     pairedBootstrap95: seriesVsNone.size >= 8
       ? {

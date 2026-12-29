@@ -41,11 +41,19 @@ An independent review of `v2` identified three critical defects in `src/lib/anal
 | Pre-observation strategy | Flagged vulnerable | Survived full observed Game `g` |
 |---|---:|---:|
 | No intervention | 0/3 | 0/3 |
-| Availability count only (`>=5`) | 0/3 | 0/3 |
-| Independent role-depth | 0/3 | 0/3 |
 | Full adversarial + matched repairs | 3/3 (3 TP, 0 FP) | 0/3 |
 
-*Excluded degenerate baselines:* `exactMatchNoAdversarial` is identically `false` on an initially feasible cohort, and reactive pre-observation greedy/frequency substitution is a no-op when the starting plan is already disjoint from `spent`.
+*Excluded 5 degenerate baselines:* `availabilityCountOnly`, `independentRoleDepth`, and `exactMatchNoAdversarial` are identically `false` on an initially feasible cohort (and reuse `noIntervention` survival); reactive pre-observation greedy/frequency substitution is a no-op when the starting plan is already disjoint from `spent`.
+
+### Pre-observation repair-ranking comparison (`n = 3` decisions with candidate repairs)
+
+| Repair-ranking rule (pre-observation) | Survived full observed Game `g` | Total remaining breaks | Avg remaining breaks |
+|---|---:|---:|---:|
+| Minimum edits | 0/3 | 25 | 8.33 |
+| Maximum remaining flexibility | 0/3 | 25 | 8.33 |
+| Maximum valid disruption survival | 0/3 | 24 | 8.00 |
+| Minimum worst-case vulnerability | 0/3 | 24 | 8.00 |
+| Opponent-weighted resilience | 0/3 | 24 | 8.00 |
 
 **Separate post-observation hindsight references (NOT pre-observation baselines):**
 - Hindsight greedy heuristic (not an upper bound): `0/3` survived
