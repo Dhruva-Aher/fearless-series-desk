@@ -6,7 +6,9 @@ import {
   bo5TradeoffRolePools,
   createBo5TradeoffPlan,
   createFlyQuestDemoPlan,
+  fillGame5ExerciseComposition,
 } from "./demo-plan";
+import { assignRoles } from "@/lib/draft/composition";
 import { lockEligibility, lockGame, validateGamePlan } from "@/lib/fearless/locks";
 import { toggleGameChampion } from "@/lib/fearless/engine";
 import type { SeriesState } from "@/lib/types";
@@ -64,5 +66,12 @@ describe("Bo5 tradeoff plan", () => {
     expect(state.activeGameIndex).toBe(5);
     expect(state.spentChampions).toContain("leesin");
     expect(state.games[3].priorityBans).not.toContain("leesin");
+    const filled = fillGame5ExerciseComposition(state);
+    expect(filled).not.toBeNull();
+    expect(filled?.games[4].plannedPicks).toHaveLength(5);
+    expect(filled?.games[4].opponentPicks).toHaveLength(5);
+    expect(assignRoles(filled!.games[4].plannedPicks, pools.c9)).toHaveLength(5);
+    expect(assignRoles(filled!.games[4].opponentPicks, pools.opponent)).toHaveLength(5);
+    expect(lockEligibility(filled!, 5, context).ok).toBe(true);
   });
 });

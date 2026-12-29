@@ -85,6 +85,7 @@ export function ScenarioSimulator({
   demoAlternateId,
   demoRolePools,
   forceIllustrativePools = false,
+  focusChampionId,
   onUndo,
   canUndo = false,
 }: {
@@ -100,6 +101,7 @@ export function ScenarioSimulator({
   demoAlternateId?: string;
   demoRolePools?: { c9: RolePools; opponent: RolePools; label: string };
   forceIllustrativePools?: boolean;
+  focusChampionId?: string;
   onUndo?: () => void;
   canUndo?: boolean;
 }) {
@@ -154,6 +156,7 @@ export function ScenarioSimulator({
     const ids = new Set<string>([
       ...active.plannedPicks,
       ...COMPETITIVE_ROLES.flatMap((role) => c9RolePools[role]),
+      ...(focusChampionId ? [focusChampionId] : []),
     ]);
     return Array.from(ids)
       .filter((id) => {
@@ -161,9 +164,12 @@ export function ScenarioSimulator({
         return availability.availableNow || active.plannedPicks.includes(id);
       })
       .sort((a, b) => championName(a).localeCompare(championName(b)));
-  }, [active.plannedPicks, c9RolePools, state]);
+  }, [active.plannedPicks, c9RolePools, focusChampionId, state]);
 
-  const [chosen, setChosen] = useState(demoChampionId ?? "");
+  const [chosen, setChosen] = useState(focusChampionId ?? demoChampionId ?? "");
+  useEffect(() => {
+    if (focusChampionId) setChosen(focusChampionId);
+  }, [focusChampionId]);
   const [replaceC9, setReplaceC9] = useState(demoReplacementId ?? "");
   const [replaceOpponent, setReplaceOpponent] = useState("");
   const [replaceBan, setReplaceBan] = useState("");
@@ -251,15 +257,15 @@ export function ScenarioSimulator({
 
   return (
     <section aria-labelledby="scenario-heading" className="space-y-3">
-      <header className="border-b border-line pb-3">
+      <header className="border-b border-line pb-2">
         <p className="eyebrow">What does this decision cost later? · Game {active.gameIndex} of {state.format}</p>
-        <h2 id="scenario-heading" className="mt-1 font-display text-xl font-bold text-ink">Series scenario simulator</h2>
+        <h2 id="scenario-heading" className="mt-1 text-lg font-semibold text-ink">Series scenario simulator</h2>
         <p className="mt-1 text-xs leading-relaxed text-muted">
           Each column starts from the same current plan and treats Game {active.gameIndex} as finished. Picks by either team are spent for later games; bans are not. Nothing changes the real plan until you apply and confirm.
+          {demoRolePools ? ` ${demoRolePools.label}` : ""}
         </p>
       </header>
 
-      {demoRolePools ? <p className="text-xs text-muted">{demoRolePools.label}</p> : null}
       {preserve.futureGames > 0 ? (
         <TradeoffBrief
           keep={results.find((entry) => entry.id === "use-now")!.result}

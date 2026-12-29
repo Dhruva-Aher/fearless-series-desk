@@ -111,11 +111,19 @@ export function SeriesTree({
             Fearless G1–G{state.format === "Bo3" ? 3 : 5}
           </h2>
         </div>
-        <p className="max-w-md text-xs leading-relaxed text-muted">
-          Locking spends{" "}
-          <strong className="font-semibold text-ink">both sides&apos; picks</strong> for the rest
-          of the series; bans spend nothing. {remaining.length} champions remain live.
-        </p>
+        <div className="max-w-xl space-y-1">
+          <p className="text-xs leading-relaxed text-muted">
+            Locking spends{" "}
+            <strong className="font-semibold text-ink">both sides&apos; picks</strong> for the rest
+            of the series; bans spend nothing. {remaining.length} champions remain live.
+          </p>
+          <p className="flex flex-wrap gap-x-3 gap-y-1 text-[0.68rem] text-faint">
+            <span className="text-team-c9">C9 selected</span>
+            <span className="text-team-opponent">Opponent selected</span>
+            <span>Banned this game</span>
+            <span className="line-through">Spent earlier</span>
+          </p>
+        </div>
       </header>
 
       <div
@@ -177,22 +185,7 @@ export function SeriesTree({
         aria-labelledby={`game-tab-${active.gameIndex}`}
         className="space-y-3"
       >
-        <div className="grid gap-2 md:grid-cols-3">
-          <ChampionPicker
-            title={`Game ${active.gameIndex} priority bans`}
-            meaning="Bans spend nothing."
-            max={MAX_PRIORITY_BANS}
-            selected={active.priorityBans}
-            spent={spentBefore}
-            blockedBy={[...active.plannedPicks, ...active.opponentPicks]}
-            readOnly={locked}
-            tone="neutral"
-            active={activeList === "priorityBans"}
-            search={search}
-            onSearch={setSearch}
-            onActivate={() => setActiveList("priorityBans")}
-            onToggle={(id) => toggleList("priorityBans", id)}
-          />
+        <div className="grid gap-2 lg:grid-cols-2">
           <ChampionPicker
             title={`Game ${active.gameIndex} C9 picks`}
             meaning="Spent for both teams after lock."
@@ -224,6 +217,21 @@ export function SeriesTree({
             onToggle={(id) => toggleList("opponentPicks", id)}
           />
         </div>
+        <ChampionPicker
+          title={`Game ${active.gameIndex} priority bans`}
+          meaning="Bans spend nothing."
+          max={MAX_PRIORITY_BANS}
+          selected={active.priorityBans}
+          spent={spentBefore}
+          blockedBy={[...active.plannedPicks, ...active.opponentPicks]}
+          readOnly={locked}
+          tone="neutral"
+          active={activeList === "priorityBans"}
+          search={search}
+          onSearch={setSearch}
+          onActivate={() => setActiveList("priorityBans")}
+          onToggle={(id) => toggleList("priorityBans", id)}
+        />
         <div className="rounded-md border border-line bg-surface-raised p-3">
           <div className="mb-2 flex flex-wrap items-end gap-2">
             <p className="mr-auto text-sm font-semibold text-ink">
@@ -256,7 +264,7 @@ export function SeriesTree({
             </label>
           </div>
           <div
-            className="max-h-56 space-y-3 overflow-y-auto rounded-sm border border-line bg-surface-sunken p-2.5 [scrollbar-width:thin]"
+            className="max-h-72 space-y-3 overflow-y-auto rounded-sm border border-line bg-surface-sunken p-2.5 [scrollbar-width:thin]"
             onKeyDown={(event) => {
               if (event.key !== "Enter" || locked) return;
               const first = event.currentTarget.querySelector<HTMLButtonElement>("button:not(:disabled)");

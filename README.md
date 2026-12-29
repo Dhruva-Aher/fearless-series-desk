@@ -35,16 +35,11 @@ npm run build # production build
 - **Player scouting (local only)** — roster-joined player/champion history with labelled, inferred roles; built only from the authorized local GRID folder and never published in the snapshot
 - **GRID drafts** — official local event files first, live `GRID_API_KEY` second, seeded offline drafts if neither is available
 
-## JetBrains tools used
+## JetBrains materials in this repository
 
-| Tool | Role |
-|------|------|
-| **WebStorm / IntelliJ** | Primary IDE, TypeScript inspections, run configs, debugger |
-| **JetBrains Air** | Parallel agents for Fearless engine + tendency ETL + UI |
-| **Junie** | Unit tests, refactors, methodology/docs polish |
-| **DataGrip** (optional) | Inspect local SQLite/Postgres if you wire live GRID tables |
+The repository contains JetBrains project configuration under `.idea/`, Junie guidance in `.junie/guidelines.md`, and Air notes in `.air/README.md`. Those files support opening and running the project with JetBrains tools. They are not, by themselves, a session log.
 
-Committed evidence folders: `.idea/`, `.junie/`, `.air/`.
+No committed Junie transcript, Air conversation, debugger screenshot, or IDE inspection result is present. Later interface work in this workspace is not attributed to Junie, Air, or a JetBrains IDE. See `docs/JUDGING_EVIDENCE.md` and `docs/AI_WORKFLOW_STORY.md`.
 
 ## Docs
 

@@ -8,5 +8,7 @@
 - Joint coverage counts filled future role slots. Two feasible plans can still differ in remaining options, contested champions, and flex contention.
 - An explicit off-meta override can lock a Fearless-legal draft that the configured pools cannot assign to five roles. The override does not repair the role assignment.
 - Opponent role information is unknown when no pool is configured. In that case lock checks Fearless rules and does not invent opponent roles.
-- Champion images are not used. The desk uses short text marks.
+- Champion portraits load from Riot Data Dragon. If that image fails, the desk falls back to a text mark.
+- Loading authorized local GRID player rows in a production `next start` process exhausted the default Node heap on this machine. The same load completed when the process was started with a 4 GB heap. The public host does not load those rows.
+- Public player identities are hypothetical role labels. They are not Cloud9 or opponent roster records.
 - The Game 5 exercise is a labelled hypothetical plan, not a historical Cloud9 series.

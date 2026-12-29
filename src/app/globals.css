@@ -16,16 +16,24 @@
   --cyan-ink: #8fd8f7;
   --team-c9: #5aaeff;
   --team-opponent: #ff8a65;
+  --state-selected: #5aaeff;
+  --state-opponent: #ff8a65;
+  --state-banned: #c4b5a0;
+  --state-spent: #7d8b9c;
+  --state-reserved: #8fd8f7;
   --danger: #fb7185;
   --warn: #fbbf24;
   --ok: #34d399;
-  --muted: #a7b4c4;
-  --faint: #8494a8;
+  --muted: #b7c3d1;
+  --faint: #93a3b5;
+  --radius: 2px;
+  --shadow: none;
+  --focus: #7ad4f5;
   --accent-text: var(--cyan-ink);
   --line: rgba(214, 226, 240, 0.1);
   --line-strong: rgba(214, 226, 240, 0.22);
-  --header-offset: 7.5rem;
-  --font-display: var(--font-syne), "Segoe UI", sans-serif;
+  --header-offset: 8.5rem;
+  --font-display: var(--font-ibm-plex), "Segoe UI", sans-serif;
   --font-body: var(--font-ibm-plex), "Segoe UI", sans-serif;
   color-scheme: dark;
 }
@@ -145,7 +153,7 @@ summary {
 }
 
 :focus-visible {
-  outline: 3px solid var(--cyan-deep);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -252,6 +260,13 @@ summary {
     margin: 0 !important;
     padding: 0 !important;
     break-inside: auto;
+    font-size: 11pt;
+  }
+
+  .one-pager table,
+  .one-pager li,
+  .one-pager p {
+    break-inside: avoid;
   }
 
   .one-pager h2,
@@ -267,4 +282,14 @@ summary {
 
 .print-only {
   display: none;
+}
+
+.print-report {
+  display: none;
+}
+
+@media print {
+  .print-report {
+    display: block !important;
+  }
 }

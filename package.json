@@ -10,6 +10,8 @@
     "build": "next build",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:draft": "vitest run src/lib/draft src/lib/fearless src/lib/scenario src/lib/data/tradeoff-comparison.test.ts src/components/Game5Demo.interaction.test.tsx",
+    "typecheck": "tsc --noEmit",
     "test:watch": "vitest",
     "snapshot:generate": "vite-node --config vitest.config.ts scripts/generate-scout-snapshot.ts",
     "analytics:backtest": "vite-node --config vitest.config.ts scripts/backtest-recommendations.ts"

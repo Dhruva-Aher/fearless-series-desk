@@ -37,6 +37,8 @@ describe("production player availability", () => {
   it("does not list Game 1 bans as available now", () => {
     render();
     const text = container.textContent ?? "";
+    expect(text).toContain("hypothetical");
+    expect(text).toContain("Shared illustrative champions");
     for (const name of ["Aatrox", "Xin Zhao", "Tristana", "Ezreal", "Nautilus"]) {
       expect(text).toContain(`${name} · Banned this game`);
       expect(text).not.toContain(`${name} · Available now`);

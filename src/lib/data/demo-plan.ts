@@ -1,5 +1,8 @@
+import { assignRoles } from "@/lib/draft/composition";
 import { createEmptySeries, updateGamePlan } from "@/lib/fearless/engine";
+import { isGameLocked, spentForGame } from "@/lib/fearless/locks";
 import type { RolePools } from "@/lib/scenario/feasibility";
+import type { SeriesState } from "@/lib/types";
 
 export function createFlyQuestDemoPlan() {
   let next = createEmptySeries({
@@ -124,4 +127,48 @@ export function createBo5TradeoffPlan() {
     });
   });
   return next;
+}
+
+function uniquePoolIds(pools: RolePools): string[] {
+  return Array.from(new Set(Object.values(pools).flat())).filter(Boolean).sort();
+}
+
+function firstFeasibleFive(live: string[], pools: RolePools, preferred: string[]): string[] | null {
+  const ordered = [...preferred.filter((id) => live.includes(id)), ...live.filter((id) => !preferred.includes(id))];
+  const n = ordered.length;
+  for (let a = 0; a < n - 4; a += 1) {
+    for (let b = a + 1; b < n - 3; b += 1) {
+      for (let c = b + 1; c < n - 2; c += 1) {
+        for (let d = c + 1; d < n - 1; d += 1) {
+          for (let e = d + 1; e < n; e += 1) {
+            const picks = [ordered[a], ordered[b], ordered[c], ordered[d], ordered[e]];
+            if (assignRoles(picks, pools).length === 5) return picks;
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/** Fill an open Game 5 with one legal five-role composition for each side. */
+export function fillGame5ExerciseComposition(state: SeriesState): SeriesState | null {
+  if (state.format !== "Bo5" || state.activeGameIndex !== 5 || isGameLocked(state, 5)) return null;
+  if (![1, 2, 3, 4].every((gameIndex) => isGameLocked(state, gameIndex as 1 | 2 | 3 | 4))) return null;
+  const game5 = state.games.find((game) => game.gameIndex === 5);
+  if (!game5) return null;
+  const pools = bo5TradeoffRolePools();
+  const spent = new Set(spentForGame(state, 5));
+  const banned = new Set(game5.priorityBans);
+  const c9Live = uniquePoolIds(pools.c9).filter((id) => !spent.has(id) && !banned.has(id));
+  const c9Picks = firstFeasibleFive(c9Live, pools.c9, pools.c9.jungle.filter((id) => c9Live.includes(id)));
+  if (!c9Picks) return null;
+  const opponentLive = uniquePoolIds(pools.opponent).filter((id) => !spent.has(id) && !banned.has(id) && !c9Picks.includes(id));
+  const opponentPicks = firstFeasibleFive(opponentLive, pools.opponent, pools.opponent.jungle.filter((id) => opponentLive.includes(id)));
+  if (!opponentPicks) return null;
+  return updateGamePlan(state, 5, {
+    plannedPicks: c9Picks,
+    opponentPicks,
+    winCondition: "Game 5 composition filled from the remaining hypothetical pools. This is one legal assignment, not a predicted lineup.",
+  });
 }

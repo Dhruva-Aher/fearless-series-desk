@@ -37,6 +37,40 @@ const ROLE_LABEL: Record<CompetitiveRole, string> = {
   support: "Support",
 };
 
+function SharedFlex({
+  spent,
+  statusOf,
+}: {
+  spent: Set<string>;
+  statusOf: (championId: string) => ReturnType<typeof championAvailability> | null;
+}) {
+  const owners = new Map<string, string[]>();
+  for (const entry of C9_POOL) {
+    for (const championId of Object.keys(entry.champions)) {
+      owners.set(championId, [...(owners.get(championId) ?? []), ROLE_LABEL[entry.role]]);
+    }
+  }
+  const shared = [...owners.entries()].filter(([, roles]) => roles.length > 1);
+  return (
+    <div className="mt-3">
+      <p className="eyebrow">Shared illustrative champions</p>
+      <p className="mt-1 text-xs text-muted">
+        A champion tagged for more than one role can fill only one slot. Spending it removes that flex from every listed role.
+      </p>
+      <ul className="mt-2 flex flex-wrap gap-1.5">
+        {shared.map(([championId, roles]) => {
+          const open = statusOf(championId)?.availableNow ?? !spent.has(championId);
+          return (
+            <li key={championId} className={`border px-2 py-1 text-xs ${open ? "border-line text-ink" : "border-line text-faint line-through"}`}>
+              {championName(championId)} · {roles.join(" / ")} · {open ? "still available" : "unavailable"}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function roleSourceLabel(profile: PlayerProfile): string {
   if (profile.roleSource === "box-score") return "full-game stat hint";
   if (profile.roleSource === "champion-inferred") return "curated champion-role inference";
@@ -155,12 +189,30 @@ function ProductionPlayers({
   return (
     <section className="space-y-3" aria-labelledby="player-scout-heading">
       <header className="border-b border-line pb-3">
-        <p className="eyebrow">No historical player rows on this host</p>
-        <h2 id="player-scout-heading" className="mt-1 font-display text-xl font-bold text-ink">Role coverage</h2>
+        <p className="eyebrow">Public coaching sandbox · hypothetical identities</p>
+        <h2 id="player-scout-heading" className="mt-1 text-xl font-semibold text-ink">Role and player planning</h2>
         <p className="mt-1 text-xs leading-relaxed text-muted">
-          Official GRID player rows stay on the authorized local machine. This view uses labelled sources only: illustrative role tags, and profiles you type. Neither is a historical observation, and a missing champion is not proof that a player cannot play it.
+          Official GRID player rows stay on the authorized local machine. The identities below are fictional role labels, not professional players. Illustrative tags and coach-entered profiles are planning assumptions. A missing champion is not proof that a player cannot play it.
         </p>
       </header>
+
+      <div className="border border-line bg-surface-raised p-3">
+        <p className="eyebrow">Hypothetical C9 role identities</p>
+        <ul className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          {C9_POOL.map((entry) => {
+            const ids = Object.keys(entry.champions);
+            const open = ids.filter((id) => statusOf(id)?.availableNow ?? !spent.has(id));
+            return (
+              <li key={entry.role} className="border border-line bg-surface px-2.5 py-2">
+                <p className="text-sm font-semibold text-ink">C9 {ROLE_LABEL[entry.role]}</p>
+                <p className="text-xs text-faint">Hypothetical · not a roster</p>
+                <p className="mt-1 text-xs tabular-nums text-muted">{open.length}/{ids.length} tagged champions still available</p>
+              </li>
+            );
+          })}
+        </ul>
+        <SharedFlex spent={spent} statusOf={statusOf} />
+      </div>
 
       <div className="rounded-md border border-line bg-surface-raised p-3">
         <p className="eyebrow">Illustrative C9 role tags · not roster data</p>
@@ -217,17 +269,20 @@ function ProductionPlayers({
         </table>
         <p className="mt-2 text-xs text-faint">A champion missing from this illustrative list is not evidence that a player cannot play it.</p>
         {(() => {
-          const constrained = [...C9_POOL]
-            .map((entry) => ({
-              role: entry.role,
-              remaining: Object.keys(entry.champions).filter((id) => statusOf(id)?.availableNow ?? !spent.has(id)).length,
-            }))
-            .sort((left, right) => left.remaining - right.remaining || left.role.localeCompare(right.role))[0];
-          return constrained ? (
+          const pressure = C9_POOL.map((entry) => {
+            const tagged = Object.keys(entry.champions).length;
+            const remaining = Object.keys(entry.champions).filter((id) => statusOf(id)?.availableNow ?? !spent.has(id)).length;
+            return { role: entry.role, remaining, tagged, lost: tagged - remaining };
+          });
+          const reduced = pressure.filter((entry) => entry.lost > 0).sort((left, right) => right.lost - left.lost || left.role.localeCompare(right.role));
+          return (
             <p className="mt-2 text-xs text-ink">
-              Most constrained illustrative role right now: {ROLE_LABEL[constrained.role]} with {constrained.remaining} tagged champion{constrained.remaining === 1 ? "" : "s"} still available. This uses the illustrative tags, not a roster.
+              {reduced.length === 0
+                ? "No illustrative role has lost a tagged champion in this series state."
+                : `Roles with fewer tagged champions than their starting list: ${reduced.map((entry) => `${ROLE_LABEL[entry.role]} ${entry.remaining}/${entry.tagged}`).join(", ")}.`}
+              {" "}This uses the illustrative tags, not a roster.
             </p>
-          ) : null;
+          );
         })()}
       </div>
 

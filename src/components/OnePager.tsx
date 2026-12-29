@@ -15,6 +15,7 @@ import { analyzeRoleFeasibility, COMPETITIVE_ROLES } from "@/lib/scenario/feasib
 import { illustrativeC9RolePools, observedRolePoolsFromProfiles } from "@/lib/scenario/simulate";
 import { bo5TradeoffRolePools } from "@/lib/data/demo-plan";
 import { analyzeGame5Outlook, formatGame5Outlook } from "@/lib/data/tradeoff-comparison";
+import { RIOT_LEGAL_BOILERPLATE } from "@/lib/data/ddragon";
 
 function statLine(rows: TendencyStat[]): string {
   if (rows.length === 0) return "nothing repeated yet";
@@ -39,6 +40,7 @@ export function OnePager({
   patchFilter = "all",
   playerIntelligence,
   exercisePools = false,
+  sheetId = "series-one-pager",
 }: {
   state: SeriesState;
   pack: TendencyPack;
@@ -49,6 +51,7 @@ export function OnePager({
   patchFilter?: string | "all";
   playerIntelligence?: PlayerIntelligence;
   exercisePools?: boolean;
+  sheetId?: string;
 }) {
   const playerScope = playerIntelligence
     ? playerIntelligence.byPatch[patchFilter] ?? playerIntelligence.byPatch.all
@@ -84,9 +87,9 @@ export function OnePager({
 
   return (
     <section
-      id="series-one-pager"
+      id={sheetId}
       className="one-pager section-anchor rise-in rounded-sm border border-line-strong bg-surface-raised p-4 shadow-[0_20px_60px_rgba(11,18,32,0.08)] sm:p-6"
-      aria-labelledby="one-pager-heading"
+      aria-labelledby={`${sheetId}-heading`}
     >
       <div className="flex flex-col gap-4 border-b border-line pb-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
@@ -94,8 +97,8 @@ export function OnePager({
             Printable series sheet
           </p>
           <h2
-            id="one-pager-heading"
-            className="font-[family-name:var(--font-display)] text-2xl font-extrabold tracking-tight sm:text-3xl"
+            id={`${sheetId}-heading`}
+            className="text-xl font-semibold tracking-tight sm:text-2xl"
           >
             vs {opponent?.name ?? state.opponentId}
           </h2>
@@ -345,7 +348,7 @@ export function OnePager({
           </h3>
           {opponentThreats.length === 0 ? (
             <p className="mt-1 text-sm text-muted">
-              {playerIntelligence ? "No current-roster player rows in this scope." : "Player rows are local-only; not in the public snapshot."}
+              {playerIntelligence ? "No current-roster player rows in this scope." : "Public report uses no player rows. Role tags and coach-entered profiles are hypothetical, not a roster."}
             </p>
           ) : (
             <ul className="mt-1 space-y-0.5 text-sm">
@@ -389,6 +392,8 @@ export function OnePager({
           </ul>
         )}
       </div>
+
+      <p className="mt-4 text-xs leading-relaxed text-muted">{RIOT_LEGAL_BOILERPLATE}</p>
     </section>
   );
 }

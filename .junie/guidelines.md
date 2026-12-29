@@ -10,5 +10,11 @@
 - Prefer coach language: priority ban, answer, flex, blind, spent, pocket.
 - Never show a winrate or tendency percentage without sample size.
 - Fearless: picks spend champions for the series; bans do not.
-- Keep the demo spine: opponent → tendencies → series tree → pool stress → one-pager.
+- Keep the demo spine: overview → scouting evidence → Game 5 tradeoff → apply or undo → draft locks → printable report.
 - Do not add a live winrate orb as the hero metric.
+- Fearless UI must distinguish assigned C9 picks, opponent picks, bans, spent champions, and remaining backups. Do not treat a champion C9 already selected as a lost resource.
+- Public production may show committed team-level aggregates, illustrative role tags, and coach-entered profiles. Do not publish GRID player names, player ids, or player-level frequencies.
+- Champion portraits may use Riot Data Dragon square assets with the required Riot legal boilerplate and an initials fallback. Do not bundle raw GRID files.
+- Keep the interface a compact coaching workstation. Prefer IBM Plex, high contrast, and tabular numerals. Do not add marketing heroes, fake confidence scores, or win probabilities.
+- Validate UI changes with `npm test`, `npm run typecheck`, `npm run lint`, and `npm run build`. Do not weaken existing tests to make a redesign pass.
+- A feasible assignment is not a prediction that the lineup wins.
