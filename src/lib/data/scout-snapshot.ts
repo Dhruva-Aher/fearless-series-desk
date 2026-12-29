@@ -66,8 +66,11 @@ function isAllowedCount(value: number): boolean {
   return value === 0 || value >= MIN_PUBLIC_GAMES;
 }
 
+const SMALL_SAMPLE_TEXT_PATTERN = /\bn\s*=\s*([1-4])\b/i;
+
 function hasSmallRatioInText(text: string | undefined): boolean {
   if (!text) return false;
+  if (SMALL_SAMPLE_TEXT_PATTERN.test(text)) return true;
   for (const match of text.matchAll(/\b(\d+)\/(\d+)\b/g)) {
     const numerator = Number(match[1]);
     const denominator = Number(match[2]);
@@ -272,6 +275,22 @@ function toPublicCompactTable(table: CompactEvidenceTable): CompactEvidenceTable
   };
 }
 
+function emptyDecayedTable(table: DecayedEvidenceTable): DecayedEvidenceTable {
+  return {
+    method: table.method,
+    halfLifeSeries: table.halfLifeSeries,
+    effectiveDraftWeight: 0,
+    byChampion: {},
+  };
+}
+
+function isAllowedChildWeight(parentTotal: number, childWeight: number): boolean {
+  if (childWeight === 0) return true;
+  if (childWeight < MIN_PUBLIC_GAMES) return false;
+  const residual = parentTotal - childWeight;
+  return residual === 0 || residual >= MIN_PUBLIC_GAMES;
+}
+
 function toPublicDecayedTable(table: DecayedEvidenceTable): DecayedEvidenceTable {
   const byChampion: DecayedEvidenceTable["byChampion"] = {};
   for (const [championId, entry] of Object.entries(table.byChampion ?? {})) {
@@ -334,13 +353,18 @@ function toPublicRecommendationDataset(dataset: RecommendationDataset): Recommen
       }
     }
 
+    const recent = bucket.recent && isAllowedChildWeight(parentCount, bucket.recent.draftCount)
+      ? toPublicCompactTable(bucket.recent)
+      : emptyCompactTable();
+    const decayed = bucket.decayed && isAllowedChildWeight(parentCount, bucket.decayed.effectiveDraftWeight)
+      ? toPublicDecayedTable(bucket.decayed)
+      : emptyDecayedTable(bucket.decayed);
+
     byOpponent[oppId] = {
       seriesCount: bucket.seriesCount,
       opponentAll: toPublicCompactTable(bucket.opponentAll),
-      recent: bucket.recent && bucket.recent.draftCount >= MIN_PUBLIC_GAMES
-        ? toPublicCompactTable(bucket.recent)
-        : emptyCompactTable(),
-      decayed: toPublicDecayedTable(bucket.decayed),
+      recent,
+      decayed,
       byPatch,
       byGameIndex,
       byPatchAndGame,
@@ -403,10 +427,12 @@ function toPublicRecommendationEvidence(evidence: RecommendationEvidence): Recom
     opponentId: evidence.opponentId,
     opponentSeriesCount: evidence.opponentSeriesCount,
     population: toPublicCompactTable(evidence.population),
-    recent: evidence.recent && evidence.recent.draftCount >= MIN_PUBLIC_GAMES
+    recent: evidence.recent && isAllowedChildWeight(parentCount, evidence.recent.draftCount)
       ? toPublicCompactTable(evidence.recent)
       : emptyCompactTable(),
-    decayed: toPublicDecayedTable(evidence.decayed),
+    decayed: evidence.decayed && isAllowedChildWeight(parentCount, evidence.decayed.effectiveDraftWeight)
+      ? toPublicDecayedTable(evidence.decayed)
+      : emptyDecayedTable(evidence.decayed),
     opponentAll: toPublicCompactTable(evidence.opponentAll),
     byPatch,
     byGameIndex,

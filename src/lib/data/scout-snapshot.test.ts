@@ -99,6 +99,26 @@ function findSmallRatiosInText(value: unknown, path = ""): string[] {
   return hits;
 }
 
+function findSmallSampleText(value: unknown, path = ""): string[] {
+  const hits: string[] = [];
+  if (typeof value === "string") {
+    for (const match of value.matchAll(/\bn\s*=\s*([1-4])\b/gi)) {
+      hits.push(`${path}=${match[0]}`);
+    }
+    return hits;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => hits.push(...findSmallSampleText(item, `${path}[${index}]`)));
+    return hits;
+  }
+  if (value && typeof value === "object") {
+    for (const [key, entry] of Object.entries(value)) {
+      hits.push(...findSmallSampleText(entry, path ? `${path}.${key}` : key));
+    }
+  }
+  return hits;
+}
+
 describe("aggregate GRID snapshot", () => {
   it("applies complementary suppression to parent/child patch scopes and strips exact dates", () => {
     expect(MIN_PUBLIC_GAMES).toBe(5);
@@ -229,9 +249,22 @@ describe("aggregate GRID snapshot", () => {
     expect(lyonPayload!.recommendationEvidence.byGameIndex[3]).toBeUndefined();
     expect(lyonPayload!.recommendationEvidence.byGameIndex[1]?.draftCount).toBe(11);
     expect(lyonPayload!.recommendationEvidence.byGameIndex[2]?.draftCount).toBe(10);
+    // lyon all=30 vs recent=28 leaves residual 2 -> recent suppressed
+    expect(lyonPayload!.recommendationEvidence.recent.draftCount).toBe(0);
+    expect(lyonPayload!.recommendationEvidence.recent.byChampion).toEqual({});
+    // lyon all=30 vs decayed effectiveDraftWeight=22.822 leaves residual ~7.178 >= 5 -> kept
+    expect(lyonPayload!.recommendationEvidence.decayed.effectiveDraftWeight).toBeGreaterThan(0);
     expect(findSmallCounts(lyonPayload!.summaries)).toEqual([]);
     expect(findSmallRatiosInText(lyonPayload!.summaries)).toEqual([]);
+    expect(findSmallSampleText(lyonPayload!.summaries)).toEqual([]);
     expect(findFullDates(lyonPayload!.summaries)).toEqual([]);
+
+    // dig all=9 vs decayed effectiveDraftWeight=8.352 leaves residual ~0.648 < 5 -> decayed suppressed
+    const digPayload = scoutSnapshotApiPayload(committedSnapshot, "dig");
+    expect(digPayload).not.toBeNull();
+    expect(digPayload!.recommendationEvidence.decayed.effectiveDraftWeight).toBe(0);
+    expect(digPayload!.recommendationEvidence.decayed.byChampion).toEqual({});
+    expect(findSmallSampleText(digPayload!.summaries)).toEqual([]);
 
     // fly/all g1-priority (5/10) drops thin "C9 won 3/5 ... and 2/5 without it." sentence while keeping 5/10
     const flyPayload = scoutSnapshotApiPayload(committedSnapshot, "fly");
@@ -240,8 +273,11 @@ describe("aggregate GRID snapshot", () => {
     expect(g1Row).toBeDefined();
     expect(g1Row!.detail).toContain("Rumble appears in 50% of Game 1 drafts (n=10).");
     expect(g1Row!.detail).not.toMatch(/3\/5|2\/5/);
+    // fly/16.10 gameIndexShiftNotes with (n=1) and (n=3) are dropped
+    expect(flyPayload!.summaries["16.10"].pack.gameIndexShiftNotes).toEqual([]);
     expect(findSmallCounts(flyPayload!.summaries)).toEqual([]);
     expect(findSmallRatiosInText(flyPayload!.summaries)).toEqual([]);
+    expect(findSmallSampleText(flyPayload!.summaries)).toEqual([]);
     expect(findFullDates(flyPayload!.summaries)).toEqual([]);
   });
 
@@ -294,6 +330,16 @@ describe("aggregate GRID snapshot", () => {
     for (const [opp, bucket] of Object.entries(committedSnapshot.recommendationDataset.byOpponent)) {
       const parentN = bucket.opponentAll.draftCount;
       checkResidual(
+        `recommendationDataset.${opp}.recent`,
+        parentN,
+        bucket.recent && bucket.recent.draftCount > 0 ? [bucket.recent.draftCount] : [],
+      );
+      checkResidual(
+        `recommendationDataset.${opp}.decayed`,
+        parentN,
+        bucket.decayed && bucket.decayed.effectiveDraftWeight > 0 ? [bucket.decayed.effectiveDraftWeight] : [],
+      );
+      checkResidual(
         `recommendationDataset.${opp}.byPatch`,
         parentN,
         Object.values(bucket.byPatch).map((t) => t.draftCount),
@@ -323,5 +369,10 @@ describe("aggregate GRID snapshot", () => {
     expect(findSmallRatiosInText(committedSnapshot.opponents)).toEqual([]);
     expect(findSmallRatiosInText(committedSnapshot.recommendationDataset)).toEqual([]);
     expect(findSmallRatiosInText(committedSnapshot.recommendationModelConfig)).toEqual([]);
+
+    // (e) No free-text n=1..4 sample sizes
+    expect(findSmallSampleText(committedSnapshot.opponents)).toEqual([]);
+    expect(findSmallSampleText(committedSnapshot.recommendationDataset)).toEqual([]);
+    expect(findSmallSampleText(committedSnapshot.recommendationModelConfig)).toEqual([]);
   });
 });
