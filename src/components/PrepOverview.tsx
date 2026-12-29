@@ -5,6 +5,7 @@ import { C9_POOL } from "@/lib/data/c9-pool";
 import type { ModelRanking } from "@/lib/analytics/models";
 import { championAvailability } from "@/lib/fearless/availability";
 import type { TendencyPack, SeriesState } from "@/lib/types";
+import type { CoachingDecision } from "@/lib/coaching/decision";
 import { ChampionMark } from "./ChampionMark";
 import { ScoutSkeleton } from "./ScoutSkeleton";
 
@@ -26,6 +27,8 @@ export function PrepOverview({
   loading,
   pickRanking,
   banRanking,
+  decision,
+  onDecision,
   onExploreTradeoff,
   onOpenDraft,
   onOpenScouting,
@@ -41,6 +44,8 @@ export function PrepOverview({
   loading: boolean;
   pickRanking: ModelRanking | null;
   banRanking: ModelRanking | null;
+  decision: CoachingDecision;
+  onDecision: () => void;
   onExploreTradeoff: () => void;
   onOpenDraft: () => void;
   onOpenScouting: () => void;
@@ -68,7 +73,7 @@ export function PrepOverview({
             Cloud9 versus {opponentName}
           </h2>
           <p className="mt-1 text-sm text-muted">
-            {format} Fearless · Game {state.activeGameIndex} · {patchLabel}. Counts describe this sample. They are not a forecast of the next draft.
+            {format} Fearless · Game {state.activeGameIndex} · {patchLabel}
           </p>
         </div>
         <p className="text-xs text-faint">
@@ -79,6 +84,25 @@ export function PrepOverview({
       {loading ? (
         <ScoutSkeleton />
       ) : (
+        <div className="space-y-3">
+          <article className="border border-cyan/40 bg-surface-raised px-4 py-3">
+            <p className="eyebrow text-cyan-ink">Primary coaching decision</p>
+            <h3 className="mt-2 flex items-center gap-2 text-base font-semibold text-ink">
+              {decision.championIds[0] ? <ChampionMark championId={decision.championIds[0]} /> : null}
+              {decision.headline}
+            </h3>
+            <p className="mt-1 text-sm text-muted">{decision.explanation}</p>
+            {decision.uncertainty ? <p className="mt-1 text-xs text-faint">{decision.uncertainty}</p> : null}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" className="touch-target bg-cyan px-3 py-1.5 text-sm font-semibold text-paper" onClick={onDecision}>
+                {decision.actionLabel}
+              </button>
+              <button type="button" className="touch-target border border-line-strong px-3 py-1.5 text-sm font-semibold text-ink" onClick={onExploreTradeoff}>
+                Explore Game 5 tradeoffs
+              </button>
+            </div>
+            <p className="mt-2 text-xs text-faint">Optional Bo5 exercise. Hypothetical pools, separate from this coaching decision.</p>
+          </article>
         <div className="grid gap-3 xl:grid-cols-[minmax(0,1.55fr)_minmax(18rem,0.75fr)]">
           <div className="space-y-3">
             <article className="border border-line bg-surface-raised px-4 py-3">
@@ -87,13 +111,12 @@ export function PrepOverview({
                 <p className="mt-2 text-sm text-muted">No aggregate games are available for this opponent and patch filter.</p>
               ) : (
                 <>
-                  <p className="mt-2 text-sm text-ink">
-                    {topBan && topPick
-                      ? `${opponentName} most often banned ${championName(topBan.championId)} (${topBan.count}/${topBan.sampleSize}) and most often picked ${championName(topPick.championId)} (${topPick.count}/${topPick.sampleSize}).`
-                      : "This sample does not yet show a repeated ban or pick."}
+                  <p className="mt-2 text-xs text-muted">
+                    Historical set frequency
                     {rankedBan && rankedPick
-                      ? ` The current shortlist still ranks ${championName(rankedBan.championId)} for a ban and ${championName(rankedPick.championId)} for a pick.`
+                      ? ` · shortlist ${championName(rankedBan.championId)} / ${championName(rankedPick.championId)}`
                       : ""}
+                    .
                   </p>
                   <div className="mt-3 grid gap-4 sm:grid-cols-2">
                     <Finding
@@ -101,7 +124,6 @@ export function PrepOverview({
                       championId={topBan?.championId}
                       count={topBan?.count}
                       sample={topBan?.sampleSize}
-                      implication="Historical set frequency. Inspect the evidence, then compare a contest."
                       onCompare={onCompareChampion}
                     />
                     <Finding
@@ -109,7 +131,6 @@ export function PrepOverview({
                       championId={topPick?.championId}
                       count={topPick?.count}
                       sample={topPick?.sampleSize}
-                      implication="Historical set frequency, not a prediction that they pick it next."
                       onCompare={onCompareChampion}
                     />
                     <RankList title="Next observed bans" rows={pack.topBans.slice(1, 4)} onCompare={onCompareChampion} />
@@ -129,9 +150,7 @@ export function PrepOverview({
                 <ShortlistBlock title="Ban shortlist" ranking={banRanking} onCompare={onCompareChampion} />
                 <ShortlistBlock title="Pick shortlist" ranking={pickRanking} onCompare={onCompareChampion} />
               </div>
-              <p className="mt-2 text-xs text-faint">
-                Shortlists use the deployed opponent-history model. They rank historical set membership, not the next draft action.
-              </p>
+              <p className="mt-2 text-xs text-faint">Historical shortlist, not a next-draft prediction.</p>
               <button type="button" className="mt-2 text-xs font-semibold text-cyan-ink underline" onClick={onOpenScouting}>
                 Open full scouting evidence
               </button>
@@ -139,23 +158,14 @@ export function PrepOverview({
           </div>
 
           <aside className="space-y-3">
-            <article className="border border-cyan/40 bg-surface-raised px-4 py-3">
-              <p className="eyebrow text-cyan-ink">Primary coaching decision</p>
-              <p className="mt-2 text-sm text-ink">
-                Compare keeping Sejuani or taking Kindred in Game 1, then inspect the Game 5 jungle options those choices leave.
-              </p>
-              <div className="mt-3 flex flex-col gap-2">
-                <button type="button" className="touch-target bg-cyan px-3 py-1.5 text-sm font-semibold text-paper" onClick={onExploreTradeoff}>
-                  Explore Game 5 tradeoffs
+            <article className="border border-line bg-surface px-4 py-3">
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="touch-target border border-line-strong px-3 py-1.5 text-sm font-semibold text-ink" onClick={onOpenDraft}>
+                  Open draft board
                 </button>
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" className="touch-target border border-line-strong px-3 py-1.5 text-sm font-semibold text-ink" onClick={onOpenDraft}>
-                    Open draft board
-                  </button>
-                  <button type="button" className="touch-target border border-line-strong px-3 py-1.5 text-sm font-semibold text-ink" onClick={onOpenPlayers}>
-                    Open role planning
-                  </button>
-                </div>
+                <button type="button" className="touch-target border border-line-strong px-3 py-1.5 text-sm font-semibold text-ink" onClick={onOpenPlayers}>
+                  Open role planning
+                </button>
               </div>
             </article>
 
@@ -174,8 +184,8 @@ export function PrepOverview({
               <p className="mt-2 text-xs text-muted">
                 {spentRoles.length === 0
                   ? "No illustrative role has lost a tagged champion in this series state."
-                  : `${spentRoles.map((entry) => ROLE_LABEL[entry.role]).join(", ")} ${spentRoles.length === 1 ? "has" : "have"} fewer tagged champions than at the start of the series.`}
-                {" "}These tags are coaching assumptions, not a Cloud9 roster.
+                  : `${spentRoles.map((entry) => ROLE_LABEL[entry.role]).join(", ")} reduced.`}
+                {" "}Illustrative tags, not a roster.
               </p>
             </article>
 
@@ -188,6 +198,7 @@ export function PrepOverview({
 
             <p className="text-xs text-faint">{provenance}</p>
           </aside>
+        </div>
         </div>
       )}
     </section>
@@ -291,14 +302,12 @@ function Finding({
   championId,
   count,
   sample,
-  implication,
   onCompare,
 }: {
   label: string;
   championId?: string;
   count?: number;
   sample?: number;
-  implication: string;
   onCompare: (championId: string) => void;
 }) {
   if (!championId || count === undefined || sample === undefined) {
@@ -317,7 +326,6 @@ function Finding({
         {championName(championId)}
         <span className="tabular-nums font-medium text-muted">{count}/{sample}</span>
       </p>
-      <p className="mt-1 text-xs leading-relaxed text-muted">{implication}</p>
       <button
         type="button"
         className="mt-2 text-xs font-semibold text-cyan-ink underline"

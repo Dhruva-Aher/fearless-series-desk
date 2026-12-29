@@ -58,8 +58,11 @@ export function OnePager({
     : undefined;
   const observedPools = playerScope ? observedRolePoolsFromProfiles(playerScope.c9Players) : null;
   const usesObservedPools = Boolean(observedPools && Object.values(observedPools).some((ids) => ids.length > 0));
-  const activeGame = state.games.find((game) => game.gameIndex === state.activeGameIndex);
-  const futureGames = Math.max(0, maxGames(state.format) - state.activeGameIndex);
+  const reportGameIndex = ([...state.games].reverse().find((game) => (state.lockedGames ?? []).includes(game.gameIndex))?.gameIndex
+    ?? state.games.find((game) => game.plannedPicks.length > 0 || game.opponentPicks.length > 0)?.gameIndex
+    ?? 1) as SeriesState["activeGameIndex"];
+  const activeGame = state.games.find((game) => game.gameIndex === reportGameIndex);
+  const futureGames = Math.max(0, maxGames(state.format) - reportGameIndex);
   const exercise = exercisePools ? bo5TradeoffRolePools() : null;
   const planningPools = exercise?.c9 ?? (usesObservedPools && observedPools ? observedPools : illustrativeC9RolePools());
   const futurePool = analyzeRoleFeasibility({
@@ -91,7 +94,67 @@ export function OnePager({
       className="one-pager section-anchor rise-in rounded-sm border border-line-strong bg-surface-raised p-4 shadow-[0_20px_60px_rgba(11,18,32,0.08)] sm:p-6"
       aria-labelledby={`${sheetId}-heading`}
     >
-      <div className="flex flex-col gap-4 border-b border-line pb-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className="print-summary hidden print:block">
+        <h2 className="text-base font-semibold">C9 vs {opponent?.name ?? state.opponentId}</h2>
+        <p className="text-[10px]">
+          {state.format} Fearless · {pack.patchFilter === "all" ? "All patches" : `Patch ${pack.patchFilter}`} · {pack.matchCount} opponent games.
+          {" "}Scouting: {topBans[0] ? `most banned ${championName(topBans[0].championId)} ${topBans[0].count}/${topBans[0].sampleSize}` : "no repeated ban"}
+          {pack.topPicks[0] ? ` · most picked ${championName(pack.topPicks[0].championId)} ${pack.topPicks[0].count}/${pack.topPicks[0].sampleSize}` : ""}.
+          {" "}Priority bans: {topBans.slice(0, 4).map((row) => championName(row.championId)).join(", ") || "none"}.
+        </p>
+        <table className="mt-1.5 w-full border-collapse text-[10px]">
+          <thead>
+            <tr>
+              <th className="border border-line px-1 py-0.5 text-left">Game</th>
+              <th className="border border-line px-1 py-0.5 text-left">Bans</th>
+              <th className="border border-line px-1 py-0.5 text-left">C9</th>
+              <th className="border border-line px-1 py-0.5 text-left">Opponent</th>
+              <th className="border border-line px-1 py-0.5 text-left">Note</th>
+            </tr>
+          </thead>
+          <tbody>
+            {state.games.map((game) => {
+              const note = game.winCondition || game.notes || "—";
+              return (
+                <tr key={game.gameIndex}>
+                  <td className="border border-line px-1 py-0.5">{game.gameIndex}</td>
+                  <td className="border border-line px-1 py-0.5">{game.priorityBans.map(championName).join(", ") || "—"}</td>
+                  <td className="border border-line px-1 py-0.5">{game.plannedPicks.map(championName).join(", ") || "—"}</td>
+                  <td className="border border-line px-1 py-0.5">{game.opponentPicks.map(championName).join(", ") || "—"}</td>
+                  <td className="border border-line px-1 py-0.5">{note.length > 72 ? `${note.slice(0, 69)}…` : note}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <p className="mt-1.5 text-[10px]">
+          {game5Outlook
+            ? formatGame5Outlook(game5Outlook)
+            : futureGames === 0
+              ? "Final game of the series."
+              : `After Game ${reportGameIndex}: ${futurePool.maxCoveredSlots}/${futurePool.totalSlots} later C9 role slots coverable${shortRoles.length ? `; short ${shortRoles.join(", ")}` : ""}.`}
+        </p>
+        <p className="mt-1 text-[10px]">
+          Spent: {state.spentChampions.length ? state.spentChampions.map(championName).join(", ") : "none"}.
+          {" "}Role coverage is unique-champion matching, not a win prediction.
+          {exercisePools ? " Game 5 exercise pools are hypothetical." : " Pool tags are illustrative."}
+          {" "}Historical counts are sample frequencies.
+          {playerIntelligence ? " Local player rows are omitted from this public sheet." : " Public report uses no player rows."}
+        </p>
+        <p className="mt-1 text-[8px] leading-snug">{RIOT_LEGAL_BOILERPLATE}</p>
+        {state.games.some((game) => (game.notes?.length ?? 0) > 140 || (game.winCondition?.length ?? 0) > 140) ? (
+          <div className="print-continuation mt-4 break-before-page">
+            <h3 className="text-sm font-semibold">Continuation · coaching notes</h3>
+            {state.games.map((game) => (
+              <p key={game.gameIndex} className="mt-1 text-[10px]">
+                Game {game.gameIndex}: {game.winCondition || "no win condition"}. {game.notes || "no note"}.
+              </p>
+            ))}
+          </div>
+        ) : null}
+      </div>
+
+      <div className="flex flex-col gap-4 border-b border-line pb-4 sm:flex-row sm:items-start sm:justify-between print:hidden">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent-text">
             Printable series sheet
@@ -315,7 +378,7 @@ export function OnePager({
           Role coverage uses unique-champion matching. A champion fills one role and one game. Historical pick and ban counts are separate from this feasibility check and are not win probabilities.
         </p>
         <p className="mt-1 text-sm text-muted">
-          Active Game {state.activeGameIndex} notes: {activeGame?.notes || "none"}. Win condition: {activeGame?.winCondition || "none"}.
+          Game {reportGameIndex} notes: {activeGame?.notes || "none"}. Win condition: {activeGame?.winCondition || "none"}.
         </p>
         {game5Outlook ? (
           <p className="mt-1 text-sm">{formatGame5Outlook(game5Outlook)}</p>
@@ -325,7 +388,7 @@ export function OnePager({
       <div className="mt-4 grid gap-4 border-t border-line pt-3 md:grid-cols-2 print:mt-2 print:grid-cols-2 print:gap-3 print:pt-1">
         <div>
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
-            Future pool check (after Game {state.activeGameIndex})
+            Future pool check (after Game {reportGameIndex})
           </h3>
           {futureGames === 0 ? (
             <p className="mt-1 text-sm text-muted">Final game of the series; no later role slots.</p>

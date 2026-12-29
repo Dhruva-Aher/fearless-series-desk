@@ -1,6 +1,6 @@
 import { championName } from "@/lib/data/champions";
-import { analyzeAssignedResilience, analyzeTerminalResilience } from "@/lib/draft/resilience";
-import { isGameLocked, spentForGame } from "@/lib/fearless/locks";
+import { analyzeAssignedResilience } from "@/lib/draft/resilience";
+import { isGameLocked } from "@/lib/fearless/locks";
 import { simulateChampionScenario, type ScenarioResult } from "@/lib/scenario/simulate";
 import type { SeriesState } from "@/lib/types";
 import {
@@ -80,72 +80,65 @@ function game1JunglerId(state: SeriesState): string | null {
 }
 
 /**
+ * Shared Game 5 context. The viewed tab is navigation only.
+ * Locked earlier picks are spent. Unlocked earlier picks are projected spends.
+ * Game 5 C9 selections stay assigned. Game 5 opponent picks and bans stay unavailable.
+ */
+export function game5AnalysisContext(state: SeriesState): {
+  assignedChampionIds: string[];
+  unavailableChampionIds: string[];
+  bannedChampionIds: string[];
+  projected: boolean;
+} {
+  const game5 = state.games.find((game) => game.gameIndex === 5);
+  const earlier = state.games.filter((game) => game.gameIndex < 5);
+  const projected = earlier.some((game) => !isGameLocked(state, game.gameIndex));
+  const earlierPicks = earlier.flatMap((game) => {
+    if (isGameLocked(state, game.gameIndex)) return [...game.plannedPicks, ...game.opponentPicks];
+    return [...game.plannedPicks, ...game.opponentPicks];
+  });
+  return {
+    assignedChampionIds: [...(game5?.plannedPicks ?? [])],
+    unavailableChampionIds: [...earlierPicks, ...(game5?.opponentPicks ?? [])],
+    bannedChampionIds: [...(game5?.priorityBans ?? [])],
+    projected,
+  };
+}
+
+/**
  * Game 5 outlook for the series being edited.
- * C9 picks on an unlocked Game 5 board stay assigned to the current composition.
- * Opponent picks, bans, earlier spent champions, and picks from an earlier
- * unlocked game are unavailable. Later reserved picks stay reserved.
+ * Viewing another game does not change this result.
  */
 export function analyzeGame5Outlook(state: SeriesState): Game5Outlook {
   const pools = bo5TradeoffRolePools();
-  const activeGame = state.games.find((game) => game.gameIndex === state.activeGameIndex);
-  const game5 = state.games.find((game) => game.gameIndex === 5);
-  const game5Locked = isGameLocked(state, 5);
-  const draftingGame5 = state.activeGameIndex === 5 && Boolean(game5) && !game5Locked;
-  const scoringGame5Board = Boolean(game5) && (draftingGame5 || game5Locked);
-  const assignedChampionIds = scoringGame5Board ? [...(game5?.plannedPicks ?? [])] : [];
-  const currentUnavailable = game5Locked
-    ? [...spentForGame(state, 5), ...(game5?.opponentPicks ?? [])]
-    : activeGame && !isGameLocked(state, activeGame.gameIndex)
-      ? draftingGame5
-        ? [...activeGame.opponentPicks]
-        : [...activeGame.plannedPicks, ...activeGame.opponentPicks]
-      : [];
-  const reserved = scoringGame5Board
-    ? []
-    : state.games
-      .filter((game) => game.gameIndex > state.activeGameIndex && game.gameIndex <= 5)
-      .flatMap((game) => [...game.plannedPicks, ...game.opponentPicks]);
-  const terminalBans = game5?.priorityBans ?? [];
-  const unavailableChampionIds = game5Locked
-    ? currentUnavailable
-    : [...state.spentChampions, ...currentUnavailable];
-
-  if (scoringGame5Board) {
-    const assigned = analyzeAssignedResilience({
-      pools: pools.c9,
-      assignedChampionIds,
-      unavailableChampionIds,
-      reservedChampionIds: reserved,
-      bannedChampionIds: terminalBans,
-    });
-    return {
-      game1JunglerId: game1JunglerId(state),
-      jungleOptions: assigned.backupJungleOptions,
-      uniqueAssignments: assigned.uniqueAssignments,
-      feasible: assigned.feasible,
-      assignedChampionIds: assigned.assignedChampionIds,
-      assignedJungleId: assigned.assignedJungleId,
-      openRoleCount: assigned.openRoleCount,
-    };
-  }
-
-  const resilience = analyzeTerminalResilience({
-    gameIndex: 5,
+  const context = game5AnalysisContext(state);
+  const assigned = analyzeAssignedResilience({
     pools: pools.c9,
-    unavailableChampionIds,
-    reservedChampionIds: reserved,
-    bannedChampionIds: terminalBans,
-    opponentChampionIds: Object.values(pools.opponent).flat(),
+    assignedChampionIds: context.assignedChampionIds,
+    unavailableChampionIds: context.unavailableChampionIds,
+    reservedChampionIds: [],
+    bannedChampionIds: context.bannedChampionIds,
   });
-  const jungle = resilience.roles.find((role) => role.role === "jungle");
+  const jungleOptions = assigned.backupJungleOptions.filter((championId) => {
+    const nextAssigned = assigned.assignedJungleId
+      ? [...assigned.assignedChampionIds.filter((id) => id !== assigned.assignedJungleId), championId]
+      : [...assigned.assignedChampionIds, championId];
+    if (nextAssigned.length > 5) return false;
+    return analyzeAssignedResilience({
+      pools: pools.c9,
+      assignedChampionIds: nextAssigned,
+      unavailableChampionIds: context.unavailableChampionIds,
+      bannedChampionIds: context.bannedChampionIds,
+    }).feasible;
+  });
   return {
     game1JunglerId: game1JunglerId(state),
-    jungleOptions: jungle?.options ?? [],
-    uniqueAssignments: resilience.uniqueAssignments,
-    feasible: resilience.feasible,
-    assignedChampionIds: [],
-    assignedJungleId: null,
-    openRoleCount: 5,
+    jungleOptions,
+    uniqueAssignments: assigned.uniqueAssignments,
+    feasible: assigned.feasible,
+    assignedChampionIds: assigned.assignedChampionIds,
+    assignedJungleId: assigned.assignedJungleId,
+    openRoleCount: assigned.assignedChampionIds.length === 0 ? 5 : assigned.openRoleCount,
   };
 }
 

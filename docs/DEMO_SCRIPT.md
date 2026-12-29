@@ -28,11 +28,11 @@ Read the computed banner: both Game 1 choices cover five roles. Keeping Sejuani 
 
 Click **Apply Kindred and preserve Sejuani**. Show Game 1 now contains Kindred. Click **Undo last plan change**, then apply again if the walkthrough needs the Kindred branch. Keep Sejuani is the other supported branch: lock Games 1–4 without applying Kindred.
 
-On Game 5, click **Fill a legal Game 5 composition**, then lock Game 5. On the Sejuani branch, the filled board uses Graves and the outlook reports no backup jungler. On the Kindred branch, the filled board uses Sejuani and Graves remains a backup. Those lines come from the current plan, not from a scripted score.
+On Game 5, optionally click **Opponent takes Graves**, then **Complete remaining roles**, then lock Game 5. Completion keeps any champion already selected. On the Sejuani branch with no extra picks, the filled board uses Graves and the outlook reports no backup jungler. On the Kindred branch, the filled board uses Sejuani and Graves remains a backup. Those lines come from the solver and the current plan. If the opponent already took Graves, completion leaves Graves on the opponent.
 
 ## 2:15–2:30 — Coaching report
 
-Open **Report** or click **Print report**. The sheet includes the series plan, spent champions, assumptions, future pool check, and the Game 5 outlook. Public player rows are absent. Print hides the desk chrome and shows the report on paper colors.
+Open **Report** or click **Print report**. The default printout is a one-page A4 landscape summary: opponent sample, game matrix, Game 5 outlook, spent champions, and assumption labels. Public player rows are absent. A long coaching note adds a continuation page. Print hides the desk chrome.
 
 ## 2:30–2:40 — Implementation, JetBrains, and limits
 

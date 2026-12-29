@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { toggleGameChampion } from "@/lib/fearless/engine";
 import { lockGame } from "@/lib/fearless/locks";
-import { formatGame5Outlook } from "./tradeoff-comparison";
+import { analyzeGame5Outlook, formatGame5Outlook } from "./tradeoff-comparison";
 import {
   BO5_TRADEOFF_ALTERNATE_ID,
   BO5_TRADEOFF_CHAMPION_ID,
@@ -116,5 +116,62 @@ describe("Game 5 tradeoff comparison", () => {
     expect(afterLock.feasible).toBe(true);
     expect(afterLock.openRoleCount).toBe(0);
     expect(formatGame5Outlook(afterLock)).toContain("Current composition covers five roles.");
+  });
+
+  it.each(["keep", "kindred"] as const)("keeps the Game 5 outlook unchanged when only the viewed tab changes on the %s path", (path) => {
+    const pools = bo5TradeoffRolePools();
+    const context = { c9Pools: pools.c9, opponentPools: pools.opponent };
+    let state: SeriesState = createBo5TradeoffPlan();
+    if (path === "kindred") {
+      state = toggleGameChampion(state, 1, "plannedPicks", BO5_TRADEOFF_CHAMPION_ID);
+      state = toggleGameChampion(state, 1, "plannedPicks", BO5_TRADEOFF_ALTERNATE_ID);
+    }
+    for (const gameIndex of [1, 2, 3, 4] as const) state = lockGame(state, gameIndex, context);
+    for (const championId of ["renekton", "graves", "leblanc", "aphelios", "lulu"]) {
+      state = toggleGameChampion(state, 5, "plannedPicks", championId);
+    }
+    const baseline = analyzeGame5Outlook(state);
+    for (const gameIndex of [1, 2, 3, 4, 5] as const) {
+      expect(analyzeGame5Outlook({ ...state, activeGameIndex: gameIndex })).toEqual(baseline);
+    }
+    expect(baseline.feasible).toBe(true);
+    expect(baseline.openRoleCount).toBe(0);
+  });
+
+  it("keeps empty, partial, banned, and locked Game 5 outlooks independent of the viewed tab", () => {
+    const pools = bo5TradeoffRolePools();
+    const context = { c9Pools: pools.c9, opponentPools: pools.opponent };
+    const assertInvariant = (state: SeriesState) => {
+      const baseline = analyzeGame5Outlook(state);
+      for (const gameIndex of [1, 2, 3, 4, 5] as const) {
+        expect(analyzeGame5Outlook({ ...state, activeGameIndex: gameIndex })).toEqual(baseline);
+      }
+      return baseline;
+    };
+
+    let state: SeriesState = createBo5TradeoffPlan();
+    for (const gameIndex of [1, 2, 3, 4] as const) state = lockGame(state, gameIndex, context);
+    expect(assertInvariant(state).assignedChampionIds).toEqual([]);
+
+    state = toggleGameChampion(state, 5, "plannedPicks", "graves");
+    expect(assertInvariant(state).assignedJungleId).toBe("graves");
+
+    state = toggleGameChampion(state, 5, "opponentPicks", "kindred");
+    state = toggleGameChampion(state, 5, "priorityBans", "nidalee");
+    const partial = assertInvariant(state);
+    expect(partial.jungleOptions).not.toContain("kindred");
+
+    for (const championId of ["renekton", "leblanc", "aphelios", "lulu"]) {
+      state = toggleGameChampion(state, 5, "plannedPicks", championId);
+    }
+    for (const championId of ["irelia", "ryze", "caitlyn", "thresh"]) {
+      state = toggleGameChampion(state, 5, "opponentPicks", championId);
+    }
+    const complete = assertInvariant(state);
+    expect(complete.openRoleCount).toBe(0);
+    expect(complete.feasible).toBe(true);
+
+    state = lockGame(state, 5, context);
+    expect(assertInvariant(state).assignedJungleId).toBe("graves");
   });
 });

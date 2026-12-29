@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { championName, resolveChampionId } from "@/lib/data/champions";
+import { championDisplayNames, championName, resolveChampionId } from "@/lib/data/champions";
 import { C9_POOL } from "@/lib/data/c9-pool";
 import { championAvailability } from "@/lib/fearless/availability";
 import { spentForGame } from "@/lib/fearless/locks";
@@ -22,8 +22,15 @@ function loadProfiles(): CoachProfile[] {
   try {
     const raw = window.localStorage.getItem(PROFILE_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as CoachProfile[];
-    return Array.isArray(parsed) ? parsed : [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((item) => {
+      if (!item || typeof item !== "object") return [];
+      const row = item as Partial<CoachProfile>;
+      if (typeof row.id !== "string" || typeof row.label !== "string" || typeof row.champions !== "string") return [];
+      if (row.role !== "top" && row.role !== "jungle" && row.role !== "mid" && row.role !== "bot" && row.role !== "support") return [];
+      return [{ id: row.id, label: row.label, role: row.role, champions: row.champions }];
+    });
   } catch {
     return [];
   }
@@ -174,6 +181,8 @@ function ProductionPlayers({
   const [label, setLabel] = useState("");
   const [role, setRole] = useState<CompetitiveRole>("top");
   const [champions, setChampions] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
   useEffect(() => {
     setProfiles(loadProfiles());
   }, []);
@@ -294,18 +303,57 @@ function ProductionPlayers({
           onSubmit={(event) => {
             event.preventDefault();
             if (!label.trim()) return;
-            save([...profiles, { id: `${Date.now()}`, label: label.trim(), role, champions }]);
+            const duplicate = profiles.some((profile) => profile.id !== editingId && profile.label.toLowerCase() === label.trim().toLowerCase());
+            if (duplicate) {
+              setProfileError("A profile with that label already exists.");
+              return;
+            }
+            const listed = champions.split(",").map((name) => name.trim()).filter(Boolean);
+            if (listed.length === 0 || listed.every((name) => !resolveChampionId(name))) {
+              setProfileError("Enter at least one recognized champion.");
+              return;
+            }
+            const nextProfile = { id: editingId ?? `${Date.now()}`, label: label.trim(), role, champions };
+            save(editingId ? profiles.map((profile) => profile.id === editingId ? nextProfile : profile) : [...profiles, nextProfile]);
             setLabel("");
             setChampions("");
+            setEditingId(null);
+            setProfileError(null);
           }}
         >
           <input aria-label="Profile label" value={label} onChange={(event) => setLabel(event.target.value)} placeholder="Profile label" className="rounded-sm border border-line-strong bg-surface px-2 py-1.5 text-sm" />
           <select aria-label="Profile role" value={role} onChange={(event) => setRole(event.target.value as CompetitiveRole)} className="rounded-sm border border-line-strong bg-surface px-2 py-1.5 text-sm">
             {(Object.keys(ROLE_LABEL) as CompetitiveRole[]).map((item) => <option key={item} value={item}>{ROLE_LABEL[item]}</option>)}
           </select>
-          <input aria-label="Profile champions" value={champions} onChange={(event) => setChampions(event.target.value)} placeholder="Champions, comma separated" className="rounded-sm border border-line-strong bg-surface px-2 py-1.5 text-sm" />
-          <button type="submit" className="rounded-sm bg-cyan px-3 py-1.5 text-sm font-semibold text-paper">Add profile</button>
+          <input aria-label="Profile champions" list="coach-champion-options" value={champions} onChange={(event) => setChampions(event.target.value)} placeholder="Champions, comma separated" className="rounded-sm border border-line-strong bg-surface px-2 py-1.5 text-sm" />
+          <datalist id="coach-champion-options">
+            {Object.values(championDisplayNames()).map((name) => <option key={name} value={name} />)}
+          </datalist>
+          <button type="submit" className="rounded-sm bg-cyan px-3 py-1.5 text-sm font-semibold text-paper">{editingId ? "Save profile" : "Add profile"}</button>
         </form>
+        {profileError ? <p className="mt-1 text-xs text-warn">{profileError}</p> : null}
+        {profiles.length > 0 ? (
+          <p className="mt-2 text-xs text-ink">
+            {(() => {
+              const rows = profiles.map((profile) => {
+                const ids = profile.champions.split(",").map((name) => resolveChampionId(name.trim())).filter((id): id is string => Boolean(id));
+                const open = ids.filter((id) => statusOf(id)?.availableNow ?? false);
+                return { label: profile.label, open: open.length, listed: ids.length };
+              });
+              const tight = [...rows].sort((a, b) => a.open - b.open)[0];
+              const shared = new Map<string, string[]>();
+              for (const profile of profiles) {
+                for (const name of profile.champions.split(",")) {
+                  const id = resolveChampionId(name.trim());
+                  if (!id) continue;
+                  shared.set(id, [...(shared.get(id) ?? []), profile.label]);
+                }
+              }
+              const sharedLine = [...shared.entries()].filter(([, owners]) => owners.length > 1).slice(0, 3).map(([id, owners]) => `${championName(id)} (${owners.join(", ")})`).join("; ");
+              return `${tight ? `${tight.label} has ${tight.open} legal champion${tight.open === 1 ? "" : "s"} remaining.` : ""}${sharedLine ? ` Shared across profiles: ${sharedLine}.` : ""}`;
+            })()}
+          </p>
+        ) : null}
         {profiles.length === 0 ? <p className="mt-2 text-xs text-muted">No coach profiles yet.</p> : (
           <ul className="mt-2 space-y-2">
             {profiles.map((profile) => {
@@ -318,6 +366,7 @@ function ProductionPlayers({
                   <p className="font-semibold text-ink">{profile.label} · {ROLE_LABEL[profile.role]} · coach-configured</p>
                   <p className="text-muted">Listed: {names.join(", ") || "none"}. Available now: {open.join(", ") || "none of the listed champions"}.</p>
                   {unknown.length > 0 ? <p className="text-warn">Unknown champion {unknown.join(", ")}. These entries are not treated as available.</p> : null}
+                  <button type="button" className="mt-1 mr-3 text-cyan-ink" onClick={() => { setEditingId(profile.id); setLabel(profile.label); setRole(profile.role); setChampions(profile.champions); }}>Edit {profile.label}</button>
                   <button type="button" className="mt-1 text-cyan-ink" onClick={() => save(profiles.filter((item) => item.id !== profile.id))}>Remove {profile.label}</button>
                 </li>
               );

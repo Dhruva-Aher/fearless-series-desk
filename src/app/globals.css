@@ -240,6 +240,11 @@ summary {
   }
 }
 
+@page {
+  size: A4 landscape;
+  margin: 10mm;
+}
+
 @media print {
   body {
     background: white !important;
@@ -260,7 +265,34 @@ summary {
     margin: 0 !important;
     padding: 0 !important;
     break-inside: auto;
-    font-size: 11pt;
+    font-size: 10pt;
+  }
+
+  .one-pager > :not(.print-summary) {
+    display: none !important;
+  }
+
+  .print-summary,
+  .print-summary * {
+    color: #0b1220 !important;
+    background: transparent !important;
+  }
+
+  .print-summary {
+    display: block !important;
+    color: #0b1220;
+  }
+
+  .print-summary table {
+    break-inside: avoid;
+  }
+
+  .print-summary tr {
+    break-inside: avoid;
+  }
+
+  .print-continuation {
+    break-before: page;
   }
 
   .one-pager table,
@@ -291,5 +323,11 @@ summary {
 @media print {
   .print-report {
     display: block !important;
+  }
+
+  .rise-in {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
   }
 }

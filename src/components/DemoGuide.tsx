@@ -3,13 +3,12 @@
 import type { SeriesState } from "@/lib/types";
 
 const STEPS = [
-  "Prepare for the opponent and read the historical sample.",
-  "Inspect a champion tendency and its count.",
-  "Compare the Game 1 Sejuani and Kindred compositions.",
-  "Read the Game 5 jungle options each choice leaves.",
-  "Apply Kindred, or keep Sejuani, then undo if needed.",
-  "Lock Games 1–4 and inspect the Game 5 board.",
-  "Print the coaching report.",
+  "Read the opponent sample.",
+  "Compare Sejuani and Kindred.",
+  "Apply, undo, or keep the Game 1 choice.",
+  "Lock Games 1–4.",
+  "Let the opponent take Graves, then complete remaining roles.",
+  "Print the report.",
 ] as const;
 
 export function DemoGuide({
@@ -32,13 +31,17 @@ export function DemoGuide({
   onOpenReport: () => void;
 }) {
   const locked = state.lockedGames ?? [];
+  const game5 = state.games.find((game) => game.gameIndex === 5);
   const activeStep = locked.includes(5)
-    ? 6
-    : locked.includes(1)
-      ? 5
-      : appliedKindred
-        ? 4
-        : 2;
+    ? 5
+    : locked.includes(4)
+      ? 4
+      : locked.includes(1)
+        ? 3
+        : appliedKindred
+          ? 2
+          : 1;
+  const deviated = Boolean(game5 && (game5.plannedPicks.length > 0 || game5.opponentPicks.length > 0) && !locked.includes(4));
   const actions = [
     { label: "Overview", onClick: onOpenOverview },
     { label: "Scouting", onClick: onOpenScouting },
@@ -76,7 +79,7 @@ export function DemoGuide({
         ))}
       </div>
       <p className="mt-2 text-xs text-faint">
-        Current step: {STEPS[activeStep]} The guide is optional. Every control on the desk remains available.
+        {deviated ? "The board changed outside the guide. Continue from the current series state." : `Current step: ${STEPS[activeStep]}`} The guide is optional.
       </p>
       </details>
       <button type="button" className="touch-target border border-line-strong px-3 py-1.5 text-xs font-semibold text-ink" onClick={onExit}>

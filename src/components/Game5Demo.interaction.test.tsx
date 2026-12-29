@@ -92,5 +92,19 @@ describe("Game 5 demonstration workflow", () => {
     }
     expect(container.textContent).toContain("Game 5");
     expect(container.textContent).toContain("Game 1 is locked");
+
+    await act(async () => {
+      button("Opponent takes Graves")?.click();
+    });
+    await act(async () => {
+      button("Complete remaining roles")?.click();
+    });
+    expect(container.textContent).toContain("Existing selections were kept");
+    expect(container.textContent).toContain("Graves");
+
+    await act(async () => {
+      button("Undo last plan change")?.click();
+    });
+    expect(container.textContent).toContain("Complete remaining roles");
   });
 });

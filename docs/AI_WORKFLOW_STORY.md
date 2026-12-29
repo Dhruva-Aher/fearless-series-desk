@@ -40,6 +40,13 @@ Human gates that the product still enforces:
 
 No committed artifact shows a Junie or Air conversation, a debugger session, or an IDE inspection result. This document does not attribute later Cursor workspace edits to those tools.
 
+The later completion and outlook corrections were made in this Cursor workspace:
+
+- Original problem: automatic Game 5 filling replaced existing selections, and the Game 5 outlook depended on the viewed tab.
+- Tool used: Cursor. WebStorm was available on the machine and was not used for this correction.
+- Human review: the Graves ownership case and the tab-invariance case are locked by regression tests.
+- Remaining limitation: no Junie or WebStorm session log exists for these corrections.
+
 ## Reproduce the check
 
 1. Open the project in WebStorm or IntelliJ IDEA.

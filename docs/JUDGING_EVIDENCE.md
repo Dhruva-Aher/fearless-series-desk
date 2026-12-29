@@ -28,6 +28,24 @@ No Junie session log, JetBrains Air transcript, IDE screenshot, or timestamped a
 
 The December 2026 product-quality overhaul of the interface, public sandbox, and demonstration was performed in this Cursor workspace. That work is not attributed to Junie, JetBrains Air, or a JetBrains IDE.
 
+## Current engineering examples
+
+| Problem | Tool used | Contribution | Test |
+|---|---|---|---|
+| Game 5 fill replaced an opponent Graves pick with a C9 Graves pick | Cursor workspace | Joint completion keeps existing selections and fills only empty roles | `joint-completion.test.ts`, `demo-plan.test.ts` |
+| Game 5 outlook changed when the viewed tab changed | Cursor workspace | Outlook reads Game 5 series state, not `activeGameIndex` | `tradeoff-comparison.test.ts` |
+| Public portraits fell back to initials for champions outside the curated list | Cursor workspace | Data Dragon keys and a local 16.24.1 square cache | `ddragon.test.ts` |
+
+WebStorm is installed on the development machine. This session did not open WebStorm, Junie, or Air, and no IDE transcript was captured.
+
+## Evidence still requiring an authorized JetBrains session
+
+1. Open this repository in WebStorm.
+2. Run the `draft-tests` configuration.
+3. Inspect `src/lib/draft/joint-completion.ts` and the Graves preservation case.
+4. Capture the test runner output.
+5. If Junie is used, keep the actual conversation and the reviewed diff. Do not recreate either from this note.
+
 ## Design
 
 The desk is a coaching workstation: Overview, Scouting, Draft, Players, What-if, and Report. The series context stays visible. The Game 5 exercise states the compared choices before the longer scenario table.

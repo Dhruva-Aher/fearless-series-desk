@@ -8,7 +8,7 @@ import {
   bo5TradeoffRolePools,
   createBo5TradeoffPlan,
   createFlyQuestDemoPlan,
-  fillGame5ExerciseComposition,
+  completeGame5Composition,
 } from "@/lib/data/demo-plan";
 import { RIOT_LEGAL_BOILERPLATE } from "@/lib/data/ddragon";
 import { compareTradeoffFromState, formatGame5Outlook } from "@/lib/data/tradeoff-comparison";
@@ -16,7 +16,7 @@ import { comparePatchesDescending } from "@/lib/data/patches";
 import { registerChampionNames } from "@/lib/data/champions";
 import { emptyScoutSummary, type ScoutSnapshotApiPayload } from "@/lib/data/scout-snapshot";
 import { recommendWithModel } from "@/lib/analytics/models";
-import { createEmptySeries, hasPlanContent } from "@/lib/fearless/engine";
+import { createEmptySeries, hasPlanContent, toggleGameChampion } from "@/lib/fearless/engine";
 import { applyChampionScenario, championRolePools, illustrativeC9RolePools } from "@/lib/scenario/simulate";
 import { championName } from "@/lib/data/champions";
 import type { SeriesFormat, SeriesState } from "@/lib/types";
@@ -24,6 +24,7 @@ import { DemoGuide } from "./DemoGuide";
 import { OnePager } from "./OnePager";
 import { PlayerScoutPanel } from "./PlayerScoutPanel";
 import { PoolStress } from "./PoolStress";
+import { selectCoachingDecision } from "@/lib/coaching/decision";
 import { PrepOverview } from "./PrepOverview";
 import { RightNowPanel } from "./RightNowPanel";
 import { ScenarioSimulator } from "./ScenarioSimulator";
@@ -55,6 +56,8 @@ export function SeriesDesk() {
   const [tradeoffDemo, setTradeoffDemo] = useState(false);
   const [undoState, setUndoState] = useState<SeriesState | null>(null);
   const [focusChampionId, setFocusChampionId] = useState<string | undefined>();
+  const [controlsOpen, setControlsOpen] = useState(false);
+  const [completionNote, setCompletionNote] = useState<string | null>(null);
   const [state, setState] = useState<SeriesState>(() =>
     createEmptySeries({
       format: "Bo3",
@@ -62,6 +65,15 @@ export function SeriesDesk() {
       patch: "15.22",
     }),
   );
+
+  useEffect(() => {
+    if (!controlsOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setControlsOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [controlsOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -156,6 +168,7 @@ export function SeriesDesk() {
     setPatch("all");
     setTradeoffDemo(false);
     setUndoState(null);
+    setCompletionNote(null);
     setFocusChampionId(undefined);
     setWorkspace("overview");
     setState(
@@ -176,6 +189,7 @@ export function SeriesDesk() {
     setState(createFlyQuestDemoPlan());
     setTradeoffDemo(false);
     setUndoState(null);
+    setCompletionNote(null);
     setWorkspace("draft");
   }
 
@@ -189,6 +203,7 @@ export function SeriesDesk() {
     setState(createBo5TradeoffPlan());
     setTradeoffDemo(true);
     setUndoState(null);
+    setCompletionNote(null);
     setFocusChampionId(BO5_TRADEOFF_CHAMPION_ID);
   }
 
@@ -227,13 +242,29 @@ export function SeriesDesk() {
   const banRanking = rankingsReady
     ? recommendWithModel(evidence, state, "ban", modelConfig, patch)
     : null;
+  const decision = selectCoachingDecision({
+    state,
+    opponentName,
+    pack,
+    patchLabel,
+    exercisePools: tradeoffDemo ? bo5TradeoffRolePools() : null,
+    rankingsReady: Boolean(rankingsReady),
+  });
+
+  function runDecision() {
+    if (decision.destination === "scenario" && decision.championId) {
+      compareChampion(decision.championId);
+      return;
+    }
+    setWorkspace(decision.destination);
+  }
 
   return (
     <div className="desk-shell flex min-h-screen w-full flex-col">
       <header className="no-print border-b border-line bg-paper">
-        <div className="mx-auto flex w-full max-w-[110rem] flex-col gap-2 px-4 py-2 sm:px-6 xl:flex-row xl:items-center">
+        <div className="mx-auto flex w-full max-w-[110rem] flex-col gap-2 px-4 py-1.5 sm:px-6 xl:flex-row xl:items-center">
           <div className="min-w-0 xl:mr-auto">
-            <p className="eyebrow text-cyan-ink">Cloud9 coaching workstation</p>
+            <p className="eyebrow hidden text-cyan-ink sm:block">Cloud9 coaching workstation</p>
             <h1 className="text-base font-semibold tracking-tight text-ink">
               Fearless Series Desk
             </h1>
@@ -242,8 +273,18 @@ export function SeriesDesk() {
               {tradeoffDemo ? " · Game 5 exercise" : ""}
             </p>
           </div>
+          <button
+            type="button"
+            className="touch-target border border-line-strong px-3 py-1.5 text-sm font-semibold text-ink xl:hidden"
+            aria-expanded={controlsOpen}
+            aria-controls="series-controls"
+            onClick={() => setControlsOpen((open) => !open)}
+          >
+            {controlsOpen ? "Hide series controls" : "Series controls"}
+          </button>
           <form
-            className="grid w-full grid-cols-2 gap-2 xl:w-auto xl:grid-cols-[minmax(8.5rem,11rem)_minmax(6.5rem,8.5rem)_minmax(6.5rem,8.5rem)_auto_auto_auto]"
+            id="series-controls"
+            className={`${controlsOpen ? "grid" : "hidden"} w-full grid-cols-2 gap-2 xl:grid xl:w-auto xl:grid-cols-[minmax(8.5rem,11rem)_minmax(6.5rem,8.5rem)_minmax(6.5rem,8.5rem)_auto_auto_auto]`}
             onSubmit={(e) => e.preventDefault()}
           >
             <label className="flex flex-col gap-0.5 text-[0.68rem] font-semibold uppercase tracking-wider text-faint" htmlFor="opponent">
@@ -328,7 +369,7 @@ export function SeriesDesk() {
           </form>
         </div>
         <nav className="border-t border-line px-4 py-1.5 sm:px-6" aria-label="Coaching workflow">
-          <div className="mx-auto flex w-full max-w-[110rem] flex-wrap gap-1">
+          <div className="mx-auto flex w-full max-w-[110rem] gap-1 overflow-x-auto">
             {WORKSPACES.map((item) => (
               <button
                 key={item.id}
@@ -336,7 +377,7 @@ export function SeriesDesk() {
                 data-workspace={item.id}
                 aria-current={workspace === item.id ? "page" : undefined}
                 onClick={() => setWorkspace(item.id)}
-                className={`touch-target px-3 py-1.5 text-sm font-semibold ${
+                className={`touch-target shrink-0 px-1.5 py-1.5 text-[0.7rem] font-semibold sm:px-2 sm:text-sm ${
                   workspace === item.id ? "bg-cyan text-paper" : "text-ink hover:bg-surface-raised"
                 }`}
               >
@@ -345,8 +386,8 @@ export function SeriesDesk() {
             ))}
           </div>
         </nav>
-        <div className="mx-auto flex w-full max-w-[110rem] flex-col gap-1 border-t border-line px-4 py-1.5 text-xs text-muted sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:px-6">
-          <p role="status" aria-live="polite" aria-atomic="true" className="min-w-0 sm:flex-1">
+        <div className="mx-auto hidden w-full max-w-[110rem] flex-col gap-1 border-t border-line px-4 py-1.5 text-xs text-muted sm:flex sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:px-6">
+          <p role="status" aria-live="polite" aria-atomic="true" className="hidden min-w-0 sm:block sm:flex-1">
             {loadingScout ? "Loading opponent drafts…" : provenance}
           </p>
           <p className="tabular-nums">
@@ -377,9 +418,10 @@ export function SeriesDesk() {
             </p>
             {demoComparison?.mode === "open" ? (
               <p className="mt-1 text-xs text-muted">
-                Opponent contest, using the labelled hypothetical pool: keeping Sejuani leaves Kindred available for a later contest. Taking Kindred in Game 1 spends that champion, so the later contest is gone. Sejuani is not in that opponent pool.
+                Hypothetical contest: Kindred stays available to the opponent only if Game 1 keeps Sejuani.
               </p>
             ) : null}
+            {completionNote ? <p className="mt-1 text-xs text-muted" role="status">{completionNote}</p> : null}
             <div className="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"
@@ -410,6 +452,7 @@ export function SeriesDesk() {
                   if (!undoState) return;
                   setState(undoState);
                   setUndoState(null);
+                  setCompletionNote(null);
                 }}
               >
                 Undo last plan change
@@ -426,12 +469,31 @@ export function SeriesDesk() {
                   type="button"
                   className="touch-target border border-line-strong px-3 py-1.5 text-xs font-semibold text-ink"
                   onClick={() => {
-                    const filled = fillGame5ExerciseComposition(state);
-                    if (filled) commitPlan(filled);
+                    const outcome = completeGame5Composition(state);
+                    if (outcome.status === "completed") commitPlan(outcome.state);
+                    setCompletionNote(outcome.explanation);
                     setWorkspace("draft");
                   }}
                 >
-                  Fill a legal Game 5 composition
+                  Complete remaining roles
+                </button>
+              ) : null}
+              {state.activeGameIndex === 5 && !state.lockedGames?.includes(5) ? (
+                <button
+                  type="button"
+                  className="touch-target border border-line-strong px-3 py-1.5 text-xs font-semibold text-ink"
+                  onClick={() => {
+                    const game5 = state.games.find((game) => game.gameIndex === 5);
+                    if (!game5 || game5.opponentPicks.includes("graves") || game5.plannedPicks.includes("graves") || state.spentChampions.includes("graves")) {
+                      setCompletionNote("Graves is already unavailable, so the opponent cannot take it now.");
+                      return;
+                    }
+                    commitPlan(toggleGameChampion(state, 5, "opponentPicks", "graves"));
+                    setCompletionNote("The opponent took Graves. Existing C9 selections were left unchanged.");
+                    setWorkspace("draft");
+                  }}
+                >
+                  Opponent takes Graves
                 </button>
               ) : null}
             </div>
@@ -464,6 +526,8 @@ export function SeriesDesk() {
             loading={loadingScout || snapshot?.opponentId !== opponentId}
             pickRanking={pickRanking}
             banRanking={banRanking}
+            decision={decision}
+            onDecision={runDecision}
             onExploreTradeoff={seedBo5Tradeoff}
             onOpenDraft={() => setWorkspace("draft")}
             onOpenScouting={() => setWorkspace("scouting")}
@@ -523,6 +587,7 @@ export function SeriesDesk() {
               if (!undoState) return;
               setState(undoState);
               setUndoState(null);
+              setCompletionNote(null);
             }}
             canUndo={undoState !== null}
             intelligence={snapshot?.playerIntelligence}
@@ -571,7 +636,7 @@ export function SeriesDesk() {
 
       <footer className="no-print mx-auto w-full max-w-[110rem] px-4 pb-8 text-xs leading-relaxed text-faint sm:px-6">
         <p>{RIOT_LEGAL_BOILERPLATE}</p>
-        <p className="mt-1">Champion portraits are Riot Data Dragon square assets, version 16.24.1.</p>
+        <p className="mt-1">Champion portraits are Riot Data Dragon square assets, version 16.24.1, cached locally for this desk.</p>
       </footer>
     </div>
   );

@@ -66,12 +66,63 @@ describe("Bo5 tradeoff plan", () => {
     expect(state.activeGameIndex).toBe(5);
     expect(state.spentChampions).toContain("leesin");
     expect(state.games[3].priorityBans).not.toContain("leesin");
+    state = toggleGameChampion(state, 5, "opponentPicks", "graves");
+    const notes = state.games[4].notes;
+    const win = state.games[4].winCondition;
+    const lockedBefore = state.games.slice(0, 4).map((game) => [...game.plannedPicks, ...game.opponentPicks, game.winCondition, game.notes]);
     const filled = fillGame5ExerciseComposition(state);
     expect(filled).not.toBeNull();
+    expect(filled?.games[4].opponentPicks[0]).toBe("graves");
+    expect(filled?.games[4].plannedPicks).not.toContain("graves");
     expect(filled?.games[4].plannedPicks).toHaveLength(5);
     expect(filled?.games[4].opponentPicks).toHaveLength(5);
+    expect(filled?.games[4].notes).toBe(notes);
+    expect(filled?.games[4].winCondition).toBe(win);
+    expect(filled?.games.slice(0, 4).map((game) => [...game.plannedPicks, ...game.opponentPicks, game.winCondition, game.notes])).toEqual(lockedBefore);
     expect(assignRoles(filled!.games[4].plannedPicks, pools.c9)).toHaveLength(5);
     expect(assignRoles(filled!.games[4].opponentPicks, pools.opponent)).toHaveLength(5);
     expect(lockEligibility(filled!, 5, context).ok).toBe(true);
+  });
+
+  it("keeps mandatory Game 5 selections for both teams and restores the prior board on a copied undo snapshot", () => {
+    const pools = bo5TradeoffRolePools();
+    const context = { c9Pools: pools.c9, opponentPools: pools.opponent };
+    let state: SeriesState = createBo5TradeoffPlan();
+    for (const gameIndex of [1, 2, 3, 4] as const) state = lockGame(state, gameIndex, context);
+    state = toggleGameChampion(state, 5, "plannedPicks", "graves");
+    state = toggleGameChampion(state, 5, "opponentPicks", "kindred");
+    state = toggleGameChampion(state, 5, "priorityBans", "nidalee");
+    const before = structuredClone(state);
+    const filled = fillGame5ExerciseComposition(state);
+    expect(filled?.games[4].plannedPicks[0]).toBe("graves");
+    expect(filled?.games[4].opponentPicks[0]).toBe("kindred");
+    expect(filled?.games[4].plannedPicks).not.toContain("kindred");
+    expect(filled?.games[4].opponentPicks).not.toContain("graves");
+    expect(filled?.games[4].priorityBans).toEqual(["nidalee"]);
+    expect(filled?.games[4].plannedPicks).not.toContain("nidalee");
+    expect(filled?.games[4].opponentPicks).not.toContain("nidalee");
+    expect(state).toEqual(before);
+    const again = fillGame5ExerciseComposition(filled!);
+    expect(again?.games[4].plannedPicks).toEqual(filled?.games[4].plannedPicks);
+    expect(again?.games[4].opponentPicks).toEqual(filled?.games[4].opponentPicks);
+    expect(before.games[4].plannedPicks).toEqual(["graves"]);
+  });
+
+  it("preserves a C9 Graves selection and an opponent Kindred selection", () => {
+    const pools = bo5TradeoffRolePools();
+    const context = { c9Pools: pools.c9, opponentPools: pools.opponent };
+    let graves: SeriesState = createBo5TradeoffPlan();
+    for (const gameIndex of [1, 2, 3, 4] as const) graves = lockGame(graves, gameIndex, context);
+    graves = toggleGameChampion(graves, 5, "plannedPicks", "graves");
+    const gravesFilled = fillGame5ExerciseComposition(graves);
+    expect(gravesFilled?.games[4].plannedPicks).toContain("graves");
+    expect(gravesFilled?.games[4].opponentPicks).not.toContain("graves");
+
+    let kindred: SeriesState = createBo5TradeoffPlan();
+    for (const gameIndex of [1, 2, 3, 4] as const) kindred = lockGame(kindred, gameIndex, context);
+    kindred = toggleGameChampion(kindred, 5, "opponentPicks", "kindred");
+    const kindredFilled = fillGame5ExerciseComposition(kindred);
+    expect(kindredFilled?.games[4].opponentPicks).toContain("kindred");
+    expect(kindredFilled?.games[4].plannedPicks).not.toContain("kindred");
   });
 });

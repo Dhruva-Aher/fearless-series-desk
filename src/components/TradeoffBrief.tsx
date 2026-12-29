@@ -60,42 +60,23 @@ export function TradeoffBrief({
           </div>
           <p className="sr-only">{jungleLine(keep)}</p>
           <p className="sr-only">{jungleLine(alternative)}</p>
-          <dl className="grid gap-2 text-xs leading-relaxed text-muted sm:grid-cols-2">
+          <dl className="grid gap-2 text-xs text-muted sm:grid-cols-3">
             <div>
-              <dt className="font-semibold text-ink">Current compositions</dt>
+              <dt className="font-semibold text-ink">Game 1</dt>
+              <dd>{keepFeasible && altFeasible ? "Both options cover five roles." : "One option cannot cover five roles."}</dd>
+            </div>
+            <div>
+              <dt className="font-semibold text-ink">Game 5 contest</dt>
               <dd>
-                {keepLabel}: {keepFeasible ? "both teams cover five roles" : keep.c9Composition.explanations[0]}.
-                {" "}{alternativeLabel}: {altFeasible ? "both teams cover five roles" : alternative.c9Composition.explanations[0]}.
+                {keepJungle && altJungle ? `${keepContested} contested if ${keepLabel.toLowerCase()}; ${altContested} if ${alternativeLabel.toLowerCase()}.` : "No later jungle comparison."}
+                {distinguishingContest ? ` ${championName(distinguishingContest)} stays contestable only on the keep path.` : ""}
               </dd>
             </div>
             <div>
-              <dt className="font-semibold text-ink">Future coverage</dt>
+              <dt className="font-semibold text-ink">Assumption</dt>
               <dd>
-                Joint coverage is {keep.joint.maxCoveredSlots}/{keep.joint.totalSlots} if {keepLabel.toLowerCase()}, and {alternative.joint.maxCoveredSlots}/{alternative.joint.totalSlots} if {alternativeLabel.toLowerCase()}.
-                Coverage counts filled role slots. It does not measure how many independent answers remain.
-              </dd>
-            </div>
-            <div>
-              <dt className="font-semibold text-ink">Opponent contest</dt>
-              <dd>
-                {keepJungle && altJungle
-                  ? `${keepLabel} leaves ${keepContested} contested jungle option${keepContested === 1 ? "" : "s"}. ${alternativeLabel} leaves ${altContested}.`
-                  : "No later jungle comparison is available."}
-                {distinguishingContest && keepJungle && altJungle
-                  ? ` ${championName(distinguishingContest)} remains a Game 5 jungle option only when ${keepLabel.toLowerCase()}. The opponent pool can take ${championName(distinguishingContest)}. ${alternativeLabel} spends it in Game 1, so that later contest is no longer available.`
-                  : ""}
-                {" "}Contest labels use the configured opponent pool. They are not a prediction that the opponent will pick that champion.
-              </dd>
-            </div>
-            <div>
-              <dt className="font-semibold text-ink">Why this is the tradeoff</dt>
-              <dd>
-                {keepFeasible && altFeasible
-                  ? "Both drafts are legal and role-feasible. The difference is later resilience, not a missing role in Game 1."
-                  : "A draft that cannot cover five roles is not treated as the stronger choice."}
-                {" "}A feasible assignment is not a prediction that the lineup wins.
-                {" "}Pools are {keep.poolSource === "coach-entered" ? "coach-entered" : keep.poolSource === "grid-player-observed" ? "local historical observations" : "labelled champion-role assumptions, not a roster"}.
-                {reserveFuturePicks ? " Later planned picks are reserved for this comparison." : " Later planned picks stay optional."}
+                Hypothetical pools, not a Cloud9 conclusion. Contest is not a predicted opponent pick.
+                {reserveFuturePicks ? " Later picks are reserved." : ""}
               </dd>
             </div>
           </dl>

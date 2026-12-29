@@ -261,7 +261,7 @@ export function ScenarioSimulator({
         <p className="eyebrow">What does this decision cost later? · Game {active.gameIndex} of {state.format}</p>
         <h2 id="scenario-heading" className="mt-1 text-lg font-semibold text-ink">Series scenario simulator</h2>
         <p className="mt-1 text-xs leading-relaxed text-muted">
-          Each column starts from the same current plan and treats Game {active.gameIndex} as finished. Picks by either team are spent for later games; bans are not. Nothing changes the real plan until you apply and confirm.
+          Same current plan. Later picks are spent; bans are not. Apply to change the board.
           {demoRolePools ? ` ${demoRolePools.label}` : ""}
         </p>
       </header>
