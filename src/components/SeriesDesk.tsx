@@ -36,6 +36,7 @@ import { SeriesTree } from "./SeriesTree";
 import { SeriesStressPanel } from "./SeriesStressPanel";
 import { HistoricalReplayPanel } from "./HistoricalReplayPanel";
 import { LocalScopePanel } from "./LocalScopePanel";
+import { PublicBaselinePanel } from "./PublicBaselinePanel";
 import { TendencyPanel } from "./TendencyPanel";
 import { WinImpactPanel } from "./WinImpactPanel";
 
@@ -229,8 +230,14 @@ export function SeriesDesk() {
     setWorkspace("scenario");
   }
 
-  const opponentObservedPickIds = pack.topPicks.map((row) => row.championId);
-  const demoComparison = tradeoffDemo ? compareTradeoffFromState(state) : null;
+  const opponentObservedPickIds = useMemo(
+    () => pack.topPicks.map((row) => row.championId),
+    [pack.topPicks],
+  );
+  const demoComparison = useMemo(
+    () => (tradeoffDemo ? compareTradeoffFromState(state) : null),
+    [tradeoffDemo, state],
+  );
   const exerciseCall = !demoComparison
     ? undefined
     : demoComparison.mode === "locked"
@@ -618,6 +625,7 @@ export function SeriesDesk() {
 
         <div hidden={workspace !== "scouting"} className="space-y-6">
           <LocalScopePanel opponentId={opponentId} opponentName={opponentName} />
+          <PublicBaselinePanel opponentName={opponentName} evidence={snapshot?.opponentId === opponentId ? snapshot.recommendationEvidence : null} />
           <RightNowPanel
             state={state}
             evidence={snapshot?.recommendationEvidence}

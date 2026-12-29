@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { championName } from "@/lib/data/champions";
+import { SyntheticHistoryPanel } from "./SyntheticHistoryPanel";
 
 interface SeriesOption {
   seriesKey: string;
@@ -40,6 +41,7 @@ export function HistoricalReplayPanel() {
   const [note, setNote] = useState("");
   const [quality, setQuality] = useState<{ eligibleGames: number; c9Games: number; series: number } | null>(null);
   const [scopeNote, setScopeNote] = useState("");
+  const loadSeqRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -76,8 +78,12 @@ export function HistoricalReplayPanel() {
   }, []);
 
   async function loadSeries(seriesKey: string, revealLater: boolean, stop = stopAfter) {
+    const seq = loadSeqRef.current + 1;
+    loadSeqRef.current = seq;
     const response = await fetch(`/api/history?series=${encodeURIComponent(seriesKey)}&stopAfter=${stop}&reveal=${revealLater ? "1" : "0"}`);
+    if (!response.ok || loadSeqRef.current !== seq) return;
     const payload = await response.json();
+    if (loadSeqRef.current !== seq) return;
     setGames(payload.visibleGames ?? []);
     setHidden(payload.withheldLaterGames ?? 0);
     setReveal(payload.reveal ?? []);
@@ -97,8 +103,9 @@ export function HistoricalReplayPanel() {
         <div className="mt-2 space-y-1 text-sm text-muted">
           <p>{reason || "Public mode does not load restricted match reconstructions."}</p>
           <p>
-            Use the labelled Game 5 exercise to inspect a series before the next game. That demonstration is hypothetical. It is not a professional match reconstruction.
+            Restricted local analysis is withheld on this host. Explore the independent fictional historical exercise below to test leakage-free decision boundaries, period comparisons, and reveals without GRID data.
           </p>
+          <SyntheticHistoryPanel />
         </div>
       ) : null}
       {quality ? (

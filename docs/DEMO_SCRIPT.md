@@ -25,11 +25,11 @@ Expected open-plan read:
 
 On Overview, set the disruption budget to one opponent action. In the verified run the projected plan tested 15 legal action sets, 12 survived, and 3 broke. The witness was a Game 5 Aphelios ban that left bot with no remaining champion. The break count is the number of tested action sets that failed.
 
-Set the budget to two. The same open plan tested 118 sets, 68 survived, and 50 broke: 3 single-action and 47 two-action. Six representative witnesses were stored. Do not describe 50 breaks as one witness.
+Set the budget to two. The same open plan evaluated 114 valid sets, 68 survived, and 46 broke: 3 single-action and 43 two-action. Four opponent-infeasible pairs were excluded because the opponent could not complete five roles under its configured pools (Caitlyn + Samira on bot; Graves + Kindred, Graves + Nidalee, and Kindred + Nidalee on jungle). Six representative witnesses were stored. Do not describe 46 breaks as one witness, and do not count opponent-infeasible combinations as attacks against Cloud9.
 
 ## 1:20–1:55 — Intervention, repair, alternate branch
 
-Preview the intervention, then preview the first repair: replace Zeri with Aphelios in Game 4. The same Aphelios ban no longer breaks the plan. The matched comparison reused the original tested sets. In the verified run the repaired plan still broke 2 of 14 still-legal original sets, and 1 original set was no longer legal. The re-run found a remaining Game 5 LeBlanc ban. Say the repair is the smallest verified repair found, and that it can leave another break.
+Preview the intervention, then preview the first repair: replace Zeri with Aphelios in Game 4. The same Game 5 Aphelios ban becomes structurally invalid after this repair (Aphelios is now spent in Game 4), rather than being counted as an ordinary survival. The matched comparison reused the original valid scenario identities. In the verified run the repaired plan still broke 2 of 14 still-valid original sets, and 1 original set was no longer structurally legal. The re-run found a remaining Game 5 LeBlanc ban. Say the repair is the smallest verified repair found, and that it can leave another break.
 
 Apply the repair, confirm Game 4 now lists Aphelios, then **Undo last plan change** and confirm Zeri returns.
 

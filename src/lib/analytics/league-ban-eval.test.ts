@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CorpusGame, CorpusTeamGame } from "@/lib/grid/corpus";
-import { evaluateLeagueBanCoverage } from "./league-ban-eval";
+import { evaluateLeagueBanCoverage, isValidCalendarDate } from "./league-ban-eval";
 
 function team(teamName: string, bans: string[]): CorpusTeamGame {
   return {
@@ -92,5 +92,90 @@ describe("league ban-set walk forward", () => {
     expect(result.excluded.invalidDateGames).toBe(1);
     expect(result.excluded.unknownDateGames).toBe(1);
     expect(result.evaluation.team.banCoverage).toBe(0);
+  });
+
+  it("rejects impossible calendar dates while accepting real leap days and year boundaries", () => {
+    expect(isValidCalendarDate("2024-02-29")).toBe(true);
+    expect(isValidCalendarDate("2000-02-29")).toBe(true);
+    expect(isValidCalendarDate("2025-12-31")).toBe(true);
+    expect(isValidCalendarDate("2026-01-01")).toBe(true);
+
+    expect(isValidCalendarDate("2025-02-31")).toBe(false);
+    expect(isValidCalendarDate("2025-02-29")).toBe(false);
+    expect(isValidCalendarDate("1900-02-29")).toBe(false);
+    expect(isValidCalendarDate("2025-13-01")).toBe(false);
+    expect(isValidCalendarDate("2025-00-15")).toBe(false);
+    expect(isValidCalendarDate("2025-04-31")).toBe(false);
+    expect(isValidCalendarDate("2025-01-00")).toBe(false);
+    expect(isValidCalendarDate("2025-1-1")).toBe(false);
+    expect(isValidCalendarDate(undefined)).toBe(false);
+
+    const games: CorpusGame[] = [
+      game("warm-a", "2025-01-01", 1, "WarmA", "WarmB", ["ksante", "vi", "azir", "jinx", "lulu"]),
+      game("warm-b", "2025-01-01", 1, "WarmC", "WarmD", ["renekton", "maokai", "ryze", "aphelios", "alistar"]),
+      game("d1", "2025-02-31", 1, "BadA", "BadB", sharedBans),
+      game("d2", "2025-02-29", 1, "BadC", "BadD", sharedBans),
+      game("d3", "2025-13-01", 1, "BadE", "BadF", sharedBans),
+      game("d4", "2025-00-15", 1, "BadG", "BadH", sharedBans),
+      game("d5", "2025-04-31", 1, "BadI", "BadJ", sharedBans),
+      game("leap-ok", "2024-02-29", 1, "LeapA", "LeapB", sharedBans),
+    ];
+    const result = evaluateLeagueBanCoverage(games);
+    expect(result.excluded.invalidDateGames).toBe(5);
+    expect(result.games).toBe(3);
+  });
+
+  it("prevents a series spanning midnight from training on its own earlier game", () => {
+    const games: CorpusGame[] = [
+      game("warm-a", "2025-01-01", 1, "WarmA", "WarmB", ["ksante", "vi", "azir", "jinx", "lulu"]),
+      game("warm-b", "2025-01-01", 1, "WarmC", "WarmD", ["renekton", "maokai", "ryze", "aphelios", "alistar"]),
+      game("series-midnight", "2025-03-01", 1, "NightA", "NightB", sharedBans),
+      game("series-midnight", "2025-03-02", 2, "NightA", "NightB", sharedBans),
+    ];
+    const result = evaluateLeagueBanCoverage(games);
+    expect(result.seriesSpanningMultipleDates).toBe(1);
+    expect(result.evaluation.team.banCoverage).toBe(0);
+    expect(result.evaluation.recentTeam.banCoverage).toBe(0);
+
+    // Input-order invariant
+    const reversed = evaluateLeagueBanCoverage([...games].reverse());
+    expect(reversed).toEqual(result);
+  });
+
+  it("excludes overlapping multi-day series until they fully conclude", () => {
+    const games: CorpusGame[] = [
+      game("warm-a", "2025-01-01", 1, "WarmA", "WarmB", ["ksante", "vi", "azir", "jinx", "lulu"]),
+      game("warm-b", "2025-01-01", 1, "WarmC", "WarmD", ["renekton", "maokai", "ryze", "aphelios", "alistar"]),
+      game("span", "2025-03-01", 1, "SpanA", "SpanB", sharedBans),
+      game("span", "2025-03-03", 2, "SpanA", "SpanB", sharedBans),
+      game("overlap", "2025-03-02", 1, "SpanA", "OtherB", sharedBans),
+      game("after", "2025-03-04", 1, "SpanA", "ThirdB", sharedBans),
+    ];
+    const result = evaluateLeagueBanCoverage(games);
+    // Span concludes 2025-03-03, so it must NOT train overlap (2025-03-02)
+    // and MUST train after (2025-03-04).
+    // SpanA plays 2 games in span (0%), 1 game in overlap (0%), 1 game in after (100%):
+    // Team decisions: 8 total (4 games x 2 teams). Only SpanA in "after" (1/8) gets a hit.
+    expect(result.evaluation.team.banCoverage).toBeCloseTo(1 / 8, 6);
+  });
+
+  it("counts incomplete ban sets and inconsistent dates within one series without leaking", () => {
+    const games: CorpusGame[] = [
+      game("warm-a", "2025-01-01", 1, "WarmA", "WarmB", ["ksante", "vi", "azir", "jinx", "lulu"]),
+      game("warm-b", "2025-01-01", 1, "WarmC", "WarmD", ["renekton", "maokai", "ryze", "aphelios", "alistar"]),
+      game("mixed", "2025-03-01", 1, "MixA", "MixB", sharedBans),
+      game("mixed", "2025-02-31", 2, "MixA", "MixB", sharedBans),
+      {
+        ...game("short-bans", "2025-03-02", 1, "ShortA", "ShortB", sharedBans),
+        teams: [
+          team("ShortA", ["ornn", "ahri", "varus"]),
+          { ...team("ShortB", sharedBans), side: "red" },
+        ],
+      },
+    ];
+    const result = evaluateLeagueBanCoverage(games);
+    expect(result.excluded.invalidDateGames).toBe(1);
+    expect(result.excluded.inconsistentSeriesDateGames).toBe(1);
+    expect(result.excluded.incompleteBanSets).toBe(1);
   });
 });

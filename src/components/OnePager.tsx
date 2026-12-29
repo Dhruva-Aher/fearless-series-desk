@@ -202,7 +202,9 @@ export function OnePager({
             {stress.witness ? <p className="mt-1 text-sm">Witness: {stress.witness.explanation}</p> : null}
             {stress.repairs[0] ? <p className="mt-1 text-sm">Repair: {stress.repairs[0].explanation}</p> : null}
             <p className="mt-1 text-sm">
-              Tested {stress.testedDisruptions} · survived {stress.survivedDisruptions} · broke {stress.breakingDisruptionCount}
+              Valid evaluated {stress.testedDisruptions} · survived {stress.survivedDisruptions} · broke {stress.breakingDisruptionCount}
+              {stress.opponentInfeasibleDisruptions > 0 ? ` · excluded ${stress.opponentInfeasibleDisruptions} opponent-infeasible` : ""}
+              {stress.opponentFeasibilityScope === "unavailable" ? " · opponent pools unavailable" : ""}
               {stress.bounded ? " · bounded search, not exhaustive" : ""}. Scenario count, not a win probability.
             </p>
           </div>

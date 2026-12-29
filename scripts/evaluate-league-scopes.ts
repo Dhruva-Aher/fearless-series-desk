@@ -27,7 +27,7 @@ function main() {
 
   const summary = {
     ...evaluation,
-    note: "Target is game-level ban-set membership, not next-action ranking. Each evaluation date is scored against a history frozen at the start of that date. Metrics are aggregate only.",
+    note: "Target is game-level ban-set membership, not next-action ranking. Each evaluated series S sees only training series T whose final valid game date endDate(T) is strictly earlier than startDate(S), preventing same-day and midnight-crossing self-leakage. Metrics are aggregate only.",
     scopeCheck: {
       flyquestAllGames: fly.games,
       flyquestHeadToHeadGames: head.games,
