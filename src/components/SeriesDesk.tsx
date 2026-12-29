@@ -655,12 +655,16 @@ export function SeriesDesk() {
         </div>
 
         <div hidden={workspace !== "scouting"} className="space-y-6">
-          <LocalScopePanel opponentId={opponentId} opponentName={opponentName} />
-          <PublicBaselinePanel
-            opponentName={opponentName}
-            evidence={snapshot?.opponentId === opponentId ? snapshot.recommendationEvidence : null}
-            suppressedMessage={scopeSuppressedMessage}
-          />
+          {workspace === "scouting" ? (
+            <>
+              <LocalScopePanel opponentId={opponentId} opponentName={opponentName} />
+              <PublicBaselinePanel
+                opponentName={opponentName}
+                evidence={snapshot?.opponentId === opponentId ? snapshot.recommendationEvidence : null}
+                suppressedMessage={scopeSuppressedMessage}
+              />
+            </>
+          ) : null}
           <RightNowPanel
             state={state}
             evidence={snapshot?.recommendationEvidence}
@@ -671,22 +675,26 @@ export function SeriesDesk() {
             suppressedMessage={scopeSuppressedMessage}
             onCompareChampion={compareChampion}
           />
-          <TendencyPanel pack={pack} loading={loadingScout} suppressedMessage={scopeSuppressedMessage} />
-          <WinImpactPanel impact={impact} opponentName={opponentName} loading={loadingScout} suppressedMessage={scopeSuppressedMessage} />
-          <SelfScoutPanel opponentName={opponentName} scout={scout} loading={loadingScout} suppressedMessage={scopeSuppressedMessage} />
-          <HistoricalReplayPanel />
+          {workspace === "scouting" ? (
+            <>
+              <TendencyPanel pack={pack} loading={loadingScout} suppressedMessage={scopeSuppressedMessage} />
+              <WinImpactPanel impact={impact} opponentName={opponentName} loading={loadingScout} suppressedMessage={scopeSuppressedMessage} />
+              <SelfScoutPanel opponentName={opponentName} scout={scout} loading={loadingScout} suppressedMessage={scopeSuppressedMessage} />
+              <HistoricalReplayPanel />
+            </>
+          ) : null}
         </div>
 
-        <div hidden={workspace !== "players"}>
+        {workspace === "players" ? (
           <PlayerScoutPanel
             intelligence={snapshot?.playerIntelligence}
             patch={patch}
             opponentName={opponentName}
             state={state}
           />
-        </div>
+        ) : null}
 
-        <div hidden={workspace !== "scenario"}>
+        {workspace === "scenario" ? (
           <ScenarioSimulator
             key={`${seriesKey}-${focusChampionId ?? "none"}`}
             state={state}
@@ -710,9 +718,9 @@ export function SeriesDesk() {
             forceIllustrativePools={tradeoffDemo}
             focusChampionId={focusChampionId}
           />
-        </div>
+        ) : null}
 
-        <div hidden={workspace !== "report"}>
+        {workspace === "report" ? (
           <OnePager
             state={state}
             pack={pack}
@@ -730,7 +738,7 @@ export function SeriesDesk() {
             recommendation={tradeoffDemo && exerciseCall ? exerciseCall : decision.headline}
             recommendationDetail={tradeoffDemo ? "Hypothetical Game 5 exercise. Survival counts are not win probabilities." : decision.explanation}
           />
-        </div>
+        ) : null}
       </main>
 
       <div className="print-report">

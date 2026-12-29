@@ -57,16 +57,27 @@ describe("synthetic historical exercise", () => {
     expect(reveal.evidenceCaveat).toMatch(/not real professional/i);
   });
 
-  it("contains only Fearless-legal drafts across every synthetic series and game", () => {
+  it("contains only Fearless-legal drafts and valid Bo3 scores across every synthetic series and game", () => {
     for (const opponent of SYNTHETIC_OPPONENTS) {
       for (const series of listSyntheticSeries(opponent.id)) {
+        const finalBoundary = buildSyntheticBoundaryView(opponent.id, series.seriesId, Math.max(1, series.games - 1));
+        const revealed = revealSyntheticOutcome(opponent.id, series.seriesId, Math.max(1, series.games - 1), finalBoundary.decisionOptions[0].id);
+        const allGames = [...finalBoundary.visibleGames, ...revealed.revealedGames].sort((a, b) => a.gameIndex - b.gameIndex);
+
         const spent = new Set<string>();
-        const maxGame = series.games;
-        for (let stopAfter = 1; stopAfter <= Math.max(1, maxGame - 1); stopAfter += 1) {
-          const boundary = buildSyntheticBoundaryView(opponent.id, series.seriesId, stopAfter);
-          const game = boundary.visibleGames[boundary.visibleGames.length - 1];
+        let homeWins = 0;
+        let awayWins = 0;
+        for (let idx = 0; idx < allGames.length; idx += 1) {
+          const game = allGames[idx];
           const allPicks = [...game.home.picks, ...game.away.picks];
           const allBans = [...game.home.bans, ...game.away.bans];
+
+          // Bo3 cannot continue after a team already reached 2 wins.
+          expect(homeWins, `${series.seriesId} continued after home reached 2 wins`).toBeLessThan(2);
+          expect(awayWins, `${series.seriesId} continued after away reached 2 wins`).toBeLessThan(2);
+          expect(game.home.won !== game.away.won, `${series.seriesId} G${game.gameIndex} must have exactly one winner`).toBe(true);
+          if (game.home.won) homeWins += 1;
+          else awayWins += 1;
 
           expect(game.home.picks).toHaveLength(5);
           expect(game.away.picks).toHaveLength(5);
@@ -76,6 +87,7 @@ describe("synthetic historical exercise", () => {
           expect(new Set(allBans).size).toBe(10);
           for (const ban of allBans) {
             expect(allPicks, `${series.seriesId} G${game.gameIndex} ban/pick overlap: ${ban}`).not.toContain(ban);
+            expect(spent.has(ban), `${series.seriesId} G${game.gameIndex} banned previously spent champion: ${ban}`).toBe(false);
           }
           for (const pick of allPicks) {
             expect(spent.has(pick), `${series.seriesId} G${game.gameIndex} reused spent pick: ${pick}`).toBe(false);
@@ -83,27 +95,9 @@ describe("synthetic historical exercise", () => {
           for (const pick of allPicks) spent.add(pick);
         }
 
-        // Also validate the final revealed game against prior spent picks
-        const finalBoundary = buildSyntheticBoundaryView(opponent.id, series.seriesId, Math.max(1, maxGame - 1));
-        const revealed = revealSyntheticOutcome(opponent.id, series.seriesId, Math.max(1, maxGame - 1), finalBoundary.decisionOptions[0].id);
-        const spentBeforeReveal = new Set(finalBoundary.spentChampionIds);
-        for (const game of revealed.revealedGames) {
-          const allPicks = [...game.home.picks, ...game.away.picks];
-          const allBans = [...game.home.bans, ...game.away.bans];
-          expect(game.home.picks).toHaveLength(5);
-          expect(game.away.picks).toHaveLength(5);
-          expect(game.home.bans).toHaveLength(5);
-          expect(game.away.bans).toHaveLength(5);
-          expect(new Set(allPicks).size).toBe(10);
-          expect(new Set(allBans).size).toBe(10);
-          for (const ban of allBans) {
-            expect(allPicks, `${series.seriesId} G${game.gameIndex} ban/pick overlap: ${ban}`).not.toContain(ban);
-          }
-          for (const pick of allPicks) {
-            expect(spentBeforeReveal.has(pick), `${series.seriesId} G${game.gameIndex} reused spent pick: ${pick}`).toBe(false);
-          }
-          for (const pick of allPicks) spentBeforeReveal.add(pick);
-        }
+        // Complete Bo3 must finish 2-0 or 2-1.
+        expect(Math.max(homeWins, awayWins), `${series.seriesId} must finish with 2 wins`).toBe(2);
+        expect(Math.min(homeWins, awayWins), `${series.seriesId} invalid Bo3 loser wins`).toBeLessThanOrEqual(1);
       }
     }
   });

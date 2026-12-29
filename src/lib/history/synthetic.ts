@@ -126,8 +126,8 @@ const SYNTHETIC_GAMES: readonly SyntheticGame[] = [
     date: "2026-01-10",
     patch: "S1.1",
     gameIndex: 2,
-    home: { teamId: "desk", teamName: "Desk Blue", side: "red", bans: ["nocturne", "taliyah", "xayah", "alistar", "ornn"], picks: ["gnar", "wukong", "sylas", "ezreal", "leona"], won: false },
-    away: { teamId: "northbridge", teamName: "Northbridge Five", side: "blue", bans: ["ziggs", "rumble", "leblanc", "aphelios", "braum"], picks: ["aatrox", "poppy", "viktor", "varus", "nautilus"], won: true },
+    home: { teamId: "desk", teamName: "Desk Blue", side: "red", bans: ["nocturne", "taliyah", "xayah", "alistar", "ornn"], picks: ["gnar", "wukong", "sylas", "ezreal", "leona"], won: true },
+    away: { teamId: "northbridge", teamName: "Northbridge Five", side: "blue", bans: ["ziggs", "rumble", "leblanc", "aphelios", "braum"], picks: ["aatrox", "poppy", "viktor", "varus", "nautilus"], won: false },
   },
   {
     seriesId: "syn-nb-2",
@@ -146,8 +146,8 @@ const SYNTHETIC_GAMES: readonly SyntheticGame[] = [
     date: "2026-01-17",
     patch: "S1.1",
     gameIndex: 2,
-    home: { teamId: "harbor", teamName: "Harbor Club", side: "red", bans: ["nocturne", "viktor", "ezreal", "alistar", "aatrox"], picks: ["renekton", "xinzhao", "sylas", "aphelios", "rakan"], won: true },
-    away: { teamId: "northbridge", teamName: "Northbridge Five", side: "blue", bans: ["ziggs", "rumble", "ryze", "xayah", "leona"], picks: ["jayce", "poppy", "ahri", "jhin", "rell"], won: false },
+    home: { teamId: "harbor", teamName: "Harbor Club", side: "red", bans: ["nocturne", "viktor", "ezreal", "alistar", "aatrox"], picks: ["renekton", "xinzhao", "sylas", "aphelios", "rakan"], won: false },
+    away: { teamId: "northbridge", teamName: "Northbridge Five", side: "blue", bans: ["ziggs", "rumble", "ryze", "xayah", "leona"], picks: ["jayce", "poppy", "ahri", "jhin", "rell"], won: true },
   },
   // Split B — Northbridge Five (fictional recent split: priority shifts toward Azir/Orianna)
   {
@@ -167,8 +167,8 @@ const SYNTHETIC_GAMES: readonly SyntheticGame[] = [
     date: "2026-02-07",
     patch: "S1.2",
     gameIndex: 2,
-    home: { teamId: "desk", teamName: "Desk Blue", side: "red", bans: ["sejuani", "viktor", "xayah", "alistar", "gnar"], picks: ["ornn", "xinzhao", "sylas", "ezreal", "rakan"], won: false },
-    away: { teamId: "northbridge", teamName: "Northbridge Five", side: "blue", bans: ["orianna", "azir", "rumble", "aphelios", "leona"], picks: ["jayce", "nocturne", "ahri", "jhin", "nautilus"], won: true },
+    home: { teamId: "desk", teamName: "Desk Blue", side: "red", bans: ["sejuani", "viktor", "xayah", "alistar", "gnar"], picks: ["ornn", "xinzhao", "sylas", "ezreal", "rakan"], won: true },
+    away: { teamId: "northbridge", teamName: "Northbridge Five", side: "blue", bans: ["orianna", "leblanc", "rumble", "aphelios", "leona"], picks: ["jayce", "nocturne", "ahri", "jhin", "nautilus"], won: false },
   },
   {
     seriesId: "syn-nb-4",
@@ -187,8 +187,8 @@ const SYNTHETIC_GAMES: readonly SyntheticGame[] = [
     date: "2026-02-21",
     patch: "S1.2",
     gameIndex: 2,
-    home: { teamId: "desk", teamName: "Desk Blue", side: "red", bans: ["nocturne", "viktor", "jhin", "alistar", "gnar"], picks: ["ornn", "maokai", "orianna", "jinx", "rakan"], won: true },
-    away: { teamId: "northbridge", teamName: "Northbridge Five", side: "blue", bans: ["ziggs", "azir", "ryze", "aphelios", "leona"], picks: ["camille", "poppy", "sylas", "xayah", "nautilus"], won: false },
+    home: { teamId: "desk", teamName: "Desk Blue", side: "red", bans: ["nocturne", "viktor", "jhin", "alistar", "gnar"], picks: ["ornn", "maokai", "orianna", "jinx", "rakan"], won: false },
+    away: { teamId: "northbridge", teamName: "Northbridge Five", side: "blue", bans: ["ziggs", "leblanc", "ryze", "aphelios", "leona"], picks: ["camille", "poppy", "sylas", "xayah", "nautilus"], won: true },
   },
   {
     seriesId: "syn-nb-4",
@@ -198,7 +198,7 @@ const SYNTHETIC_GAMES: readonly SyntheticGame[] = [
     patch: "S1.2",
     gameIndex: 3,
     home: { teamId: "desk", teamName: "Desk Blue", side: "blue", bans: ["taliyah", "xinzhao", "bard", "gragas", "karma"], picks: ["gnar", "wukong", "ryze", "ezreal", "milio"], won: false },
-    away: { teamId: "northbridge", teamName: "Northbridge Five", side: "red", bans: ["orianna", "rumble", "leblanc", "ziggs", "lulu"], picks: ["aatrox", "viego", "tristana", "caitlyn", "thresh"], won: true },
+    away: { teamId: "northbridge", teamName: "Northbridge Five", side: "red", bans: ["syndra", "rumble", "leblanc", "ziggs", "lulu"], picks: ["aatrox", "viego", "tristana", "caitlyn", "thresh"], won: true },
   },
   // Split A — Redline Athletics (fictional earlier split)
   {
@@ -218,8 +218,8 @@ const SYNTHETIC_GAMES: readonly SyntheticGame[] = [
     date: "2026-01-12",
     patch: "S1.1",
     gameIndex: 2,
-    home: { teamId: "desk", teamName: "Desk Blue", side: "red", bans: ["tristana", "taliyah", "jhin", "poppy", "aatrox"], picks: ["ornn", "nocturne", "sylas", "jinx", "rakan"], won: true },
-    away: { teamId: "redline", teamName: "Redline Athletics", side: "blue", bans: ["maokai", "alistar", "rumble", "xayah", "leblanc"], picks: ["jayce", "skarner", "viktor", "ezreal", "bard"], won: false },
+    home: { teamId: "desk", teamName: "Desk Blue", side: "red", bans: ["tristana", "taliyah", "jhin", "poppy", "aatrox"], picks: ["ornn", "nocturne", "sylas", "jinx", "rakan"], won: false },
+    away: { teamId: "redline", teamName: "Redline Athletics", side: "blue", bans: ["maokai", "alistar", "rumble", "xayah", "leblanc"], picks: ["jayce", "skarner", "viktor", "ezreal", "bard"], won: true },
   },
   // Split B — Redline Athletics (fictional recent split)
   {
@@ -239,8 +239,8 @@ const SYNTHETIC_GAMES: readonly SyntheticGame[] = [
     date: "2026-02-09",
     patch: "S1.2",
     gameIndex: 2,
-    home: { teamId: "harbor", teamName: "Harbor Club", side: "red", bans: ["taliyah", "jhin", "thresh", "aatrox", "skarner"], picks: ["ksante", "xinzhao", "sylas", "jinx", "alistar"], won: true },
-    away: { teamId: "redline", teamName: "Redline Athletics", side: "blue", bans: ["nautilus", "azir", "leblanc", "xayah", "leona"], picks: ["gragas", "nocturne", "tristana", "ezreal", "lulu"], won: false },
+    home: { teamId: "harbor", teamName: "Harbor Club", side: "red", bans: ["taliyah", "jhin", "thresh", "aatrox", "skarner"], picks: ["ksante", "xinzhao", "sylas", "jinx", "alistar"], won: false },
+    away: { teamId: "redline", teamName: "Redline Athletics", side: "blue", bans: ["karma", "azir", "leblanc", "xayah", "leona"], picks: ["gragas", "nocturne", "tristana", "ezreal", "lulu"], won: true },
   },
   {
     seriesId: "syn-rl-3",
@@ -259,8 +259,8 @@ const SYNTHETIC_GAMES: readonly SyntheticGame[] = [
     date: "2026-02-23",
     patch: "S1.2",
     gameIndex: 2,
-    home: { teamId: "desk", teamName: "Desk Blue", side: "red", bans: ["caitlyn", "tristana", "thresh", "aatrox", "skarner"], picks: ["ornn", "xinzhao", "sylas", "jinx", "rakan"], won: true },
-    away: { teamId: "redline", teamName: "Redline Athletics", side: "blue", bans: ["maokai", "alistar", "leblanc", "xayah", "leona"], picks: ["renekton", "nocturne", "taliyah", "jhin", "lulu"], won: false },
+    home: { teamId: "desk", teamName: "Desk Blue", side: "red", bans: ["caitlyn", "tristana", "thresh", "aatrox", "skarner"], picks: ["ornn", "xinzhao", "sylas", "jinx", "rakan"], won: false },
+    away: { teamId: "redline", teamName: "Redline Athletics", side: "blue", bans: ["maokai", "alistar", "leblanc", "xayah", "leona"], picks: ["renekton", "nocturne", "taliyah", "jhin", "lulu"], won: true },
   },
 ];
 
