@@ -135,10 +135,20 @@ describe("legal substitutions", () => {
       poolSource: "illustrative-champion-roles",
       replacements: { c9: "ksante" },
     });
-    // A slot opened, so the latest state accepts Renekton without the old replacement.
-    expect(stale.applied).toBe(true);
-    expect(stale.state.games[0].plannedPicks).toContain("renekton");
-    expect(state.games[0].plannedPicks).not.toContain("renekton");
+    // A slot opened, but Renekton would leave the five picks without a support.
+    expect(stale.applied).toBe(false);
+    expect(stale.reason).toMatch(/support|role/i);
+    const roleSafe = applyChampionScenario({
+      state: updateGamePlan(state, 1, { plannedPicks: ["ksante", "sejuani", "azir", "jinx"] }),
+      action: "use-now",
+      championId: "braum",
+      c9RolePools: pools,
+      opponentRolePools: opponentPools,
+      poolSource: "illustrative-champion-roles",
+    });
+    expect(roleSafe.applied).toBe(true);
+    expect(roleSafe.state.games[0].plannedPicks).toContain("braum");
+    expect(state.games[0].plannedPicks).not.toContain("braum");
 
     const refused = applyChampionScenario({
       state,

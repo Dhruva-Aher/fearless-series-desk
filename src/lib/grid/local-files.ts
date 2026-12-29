@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createReadStream } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -7,6 +7,7 @@ import {
   championDisplayNames,
   championIdFromName,
   registerChampionName,
+  registerChampionNames,
 } from "@/lib/data/champions";
 import type { HistoricalDraft } from "@/lib/types";
 import { parseCsv } from "./csv";
@@ -73,6 +74,15 @@ export function resolveStlDataDir(
 
 export function localGridAvailable(): boolean {
   return resolveStlDataDir() !== null;
+}
+
+export function localGridCacheReady(): boolean {
+  const dataDir = resolveStlDataDir();
+  return Boolean(dataDir && cache && cache.dataDir === dataDir);
+}
+
+export function warmLocalGridCache(): void {
+  void ensureCache();
 }
 
 function seriesTeams(teams: string): string[] {
@@ -251,10 +261,54 @@ function safeJoin(rootDir: string, relative: string): string | null {
   return resolved;
 }
 
+function playerCachePath(): string {
+  return path.join(process.cwd(), ".local-cache", "c9-player-games.json");
+}
+
+function readPlayerDiskCache(dataDir: string): LocalGridCache | null {
+  const file = playerCachePath();
+  if (!existsSync(file)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as {
+      dataDir?: string;
+      drafts?: HistoricalDraft[];
+      playerGames?: GridPlayerGameRecord[];
+      championNames?: Record<string, string>;
+    };
+    if (parsed.dataDir !== dataDir || !parsed.drafts || !parsed.playerGames) return null;
+    const championNames = { ...championDisplayNames(), ...(parsed.championNames ?? {}) };
+    registerChampionNames(championNames);
+    return {
+      dataDir,
+      drafts: parsed.drafts,
+      playerGames: parsed.playerGames,
+      championNames,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writePlayerDiskCache(next: LocalGridCache): void {
+  const dir = path.join(process.cwd(), ".local-cache");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(playerCachePath(), JSON.stringify({
+    dataDir: next.dataDir,
+    drafts: next.drafts,
+    playerGames: next.playerGames,
+    championNames: next.championNames,
+  }));
+}
+
 async function ensureCache(): Promise<LocalGridCache | null> {
   const dataDir = resolveStlDataDir();
   if (!dataDir) return null;
   if (cache && cache.dataDir === dataDir) return cache;
+  const disk = readPlayerDiskCache(dataDir);
+  if (disk) {
+    cache = disk;
+    return cache;
+  }
   const { drafts, playerGames } = await loadAllC9Data(dataDir);
   cache = {
     dataDir,
@@ -262,6 +316,7 @@ async function ensureCache(): Promise<LocalGridCache | null> {
     playerGames,
     championNames: championDisplayNames(),
   };
+  if (!process.env.VITEST) writePlayerDiskCache(cache);
   return cache;
 }
 

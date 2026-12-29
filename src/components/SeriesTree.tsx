@@ -27,6 +27,8 @@ import {
   validateGamePlan,
 } from "@/lib/fearless/locks";
 import type { SeriesState } from "@/lib/types";
+import { assessGameDraft, type DraftValidationContext } from "@/lib/draft/validate";
+import { championName as roleChampionName } from "@/lib/data/champions";
 import { ChampionMark } from "./ChampionMark";
 
 const ROLE_ORDER = ["top", "jungle", "mid", "bot", "support"] as const;
@@ -42,17 +44,21 @@ export function SeriesTree({
   state,
   onChange,
   onCompareDecision,
+  lockContext,
 }: {
   state: SeriesState;
   onChange: (next: SeriesState) => void;
   onCompareDecision?: () => void;
+  lockContext?: DraftValidationContext;
 }) {
   const active = state.games.find((g) => g.gameIndex === state.activeGameIndex)!;
   const locked = isGameLocked(state, active.gameIndex);
   const spentBefore = spentForGame(state, active.gameIndex);
   const issues = validateGamePlan(state, active.gameIndex);
   const conflicts = issues.filter((issue) => issue.kind !== "incomplete");
-  const lockEligibilityResult = lockEligibility(state, active.gameIndex);
+  const [allowOffMeta, setAllowOffMeta] = useState(false);
+  const draftAssessment = assessGameDraft(state, active.gameIndex, { ...lockContext, allowOffMeta });
+  const lockEligibilityResult = lockEligibility(state, active.gameIndex, { ...lockContext, allowOffMeta });
   const remaining = availableChampionIds(allChampionIds(), state.spentChampions);
   const [lockError, setLockError] = useState<{
     gameIndex: SeriesState["activeGameIndex"];
@@ -79,7 +85,7 @@ export function SeriesTree({
     try {
       setLockError(null);
       setSearch("");
-      onChange(lockGame(state, active.gameIndex));
+      onChange(lockGame(state, active.gameIndex, { ...lockContext, allowOffMeta }));
     } catch (err) {
       setLockError({
         gameIndex: active.gameIndex,
@@ -105,16 +111,24 @@ export function SeriesTree({
             Fearless G1–G{state.format === "Bo3" ? 3 : 5}
           </h2>
         </div>
-        <p className="max-w-md text-xs leading-relaxed text-muted">
-          Locking spends{" "}
-          <strong className="font-semibold text-ink">both sides&apos; picks</strong> for the rest
-          of the series; bans spend nothing. {remaining.length} champions remain live.
-        </p>
+        <div className="max-w-xl space-y-1">
+          <p className="text-xs leading-relaxed text-muted">
+            Locking spends{" "}
+            <strong className="font-semibold text-ink">both sides&apos; picks</strong> for the rest
+            of the series; bans spend nothing. {remaining.length} champions remain live.
+          </p>
+          <p className="flex flex-wrap gap-x-3 gap-y-1 text-[0.68rem] text-faint">
+            <span className="text-team-c9">C9 selected</span>
+            <span className="text-team-opponent">Opponent selected</span>
+            <span>Banned this game</span>
+            <span className="line-through">Spent earlier</span>
+          </p>
+        </div>
       </header>
 
       <div
-        className="grid gap-1.5"
-        style={{ gridTemplateColumns: `repeat(${state.games.length}, minmax(0, 1fr))` }}
+        className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:[grid-template-columns:repeat(var(--series-games),minmax(0,1fr))]"
+        style={{ ["--series-games" as string]: String(state.games.length) }}
         role="tablist"
         aria-label="Series games"
       >
@@ -140,7 +154,7 @@ export function SeriesTree({
               }`}
             >
               <span className="text-sm font-semibold">Game {g.gameIndex}<span className="sr-only">,</span></span>
-              <span className={`truncate text-[0.68rem] ${gameConflicts > 0 ? "font-semibold text-danger" : gameLocked ? "text-ok" : "text-faint"}`}>
+              <span className={`max-w-full truncate text-[0.68rem] ${gameConflicts > 0 ? "font-semibold text-danger" : gameLocked ? "text-ok" : "text-faint"}`}>
                 {gameLocked
                   ? "Locked"
                   : gameConflicts > 0
@@ -171,22 +185,7 @@ export function SeriesTree({
         aria-labelledby={`game-tab-${active.gameIndex}`}
         className="space-y-3"
       >
-        <div className="grid gap-2 md:grid-cols-3">
-          <ChampionPicker
-            title={`Game ${active.gameIndex} priority bans`}
-            meaning="Bans spend nothing."
-            max={MAX_PRIORITY_BANS}
-            selected={active.priorityBans}
-            spent={spentBefore}
-            blockedBy={[...active.plannedPicks, ...active.opponentPicks]}
-            readOnly={locked}
-            tone="neutral"
-            active={activeList === "priorityBans"}
-            search={search}
-            onSearch={setSearch}
-            onActivate={() => setActiveList("priorityBans")}
-            onToggle={(id) => toggleList("priorityBans", id)}
-          />
+        <div className="grid gap-2 lg:grid-cols-2">
           <ChampionPicker
             title={`Game ${active.gameIndex} C9 picks`}
             meaning="Spent for both teams after lock."
@@ -218,6 +217,21 @@ export function SeriesTree({
             onToggle={(id) => toggleList("opponentPicks", id)}
           />
         </div>
+        <ChampionPicker
+          title={`Game ${active.gameIndex} priority bans`}
+          meaning="Bans spend nothing."
+          max={MAX_PRIORITY_BANS}
+          selected={active.priorityBans}
+          spent={spentBefore}
+          blockedBy={[...active.plannedPicks, ...active.opponentPicks]}
+          readOnly={locked}
+          tone="neutral"
+          active={activeList === "priorityBans"}
+          search={search}
+          onSearch={setSearch}
+          onActivate={() => setActiveList("priorityBans")}
+          onToggle={(id) => toggleList("priorityBans", id)}
+        />
         <div className="rounded-md border border-line bg-surface-raised p-3">
           <div className="mb-2 flex flex-wrap items-end gap-2">
             <p className="mr-auto text-sm font-semibold text-ink">
@@ -250,7 +264,7 @@ export function SeriesTree({
             </label>
           </div>
           <div
-            className="max-h-56 space-y-3 overflow-y-auto rounded-sm border border-line bg-surface-sunken p-2.5 [scrollbar-width:thin]"
+            className="max-h-72 space-y-3 overflow-y-auto rounded-sm border border-line bg-surface-sunken p-2.5 [scrollbar-width:thin]"
             onKeyDown={(event) => {
               if (event.key !== "Enter" || locked) return;
               const first = event.currentTarget.querySelector<HTMLButtonElement>("button:not(:disabled)");
@@ -325,6 +339,36 @@ export function SeriesTree({
               <li key={`${issue.kind}-${issue.message}`}>{issue.message}</li>
             ))}
           </ul>
+        </div>
+      ) : null}
+
+      {draftAssessment.c9 && active.plannedPicks.length === 5 ? (
+        <div className={`border px-3 py-2 text-sm ${draftAssessment.c9.status === "feasible" ? "border-line text-muted" : "border-warn/50 text-ink"}`} role="status">
+          <p className="font-semibold">
+            C9 roles: {draftAssessment.c9.status === "feasible" ? "five roles covered" : draftAssessment.c9.status.replace("-", " ")}
+          </p>
+          {draftAssessment.c9.assignments.length > 0 ? (
+            <p className="mt-1 text-xs text-muted">
+              {draftAssessment.c9.assignments.map((row) => `${row.role} ${roleChampionName(row.championId)}`).join(" · ")}
+            </p>
+          ) : null}
+          {draftAssessment.c9.status !== "feasible" ? (
+            <p className="mt-1 text-xs">{draftAssessment.c9.explanations[0]}</p>
+          ) : null}
+          {draftAssessment.c9.replacements.length > 0 ? (
+            <p className="mt-1 text-xs text-muted">
+              Replacements that restore a role: {draftAssessment.c9.replacements.map((row) => roleChampionName(row.championId)).join(", ")}.
+            </p>
+          ) : null}
+          {draftAssessment.opponent && draftAssessment.opponent.status !== "feasible" ? (
+            <p className="mt-1 text-xs">{draftAssessment.opponent.explanations[0]}</p>
+          ) : null}
+          {draftAssessment.c9.status !== "feasible" || draftAssessment.opponent?.status === "role-infeasible" || draftAssessment.opponent?.status === "role-uncertain" ? (
+            <label className="mt-2 flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={allowOffMeta} onChange={(event) => setAllowOffMeta(event.target.checked)} />
+              Allow an explicit off-meta lock. This does not make the composition role-feasible.
+            </label>
+          ) : null}
         </div>
       ) : null}
 

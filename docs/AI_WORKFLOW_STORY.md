@@ -2,35 +2,55 @@
 
 **Eligible tools:** JetBrains IDEs (WebStorm / IntelliJ), JetBrains Air, AI Coding Agent Junie.
 
-## How AI accelerated this build
+This write-up separates repository evidence from later work. It does not invent session logs.
 
-### 1. Fearless state machine + tests (Air / Junie)
+## What the repository can support
 
-We used agent-assisted scaffolding for the Fearless engine (`spend`, `lockGamePicks`, branch resolution) and asked Junie-style flows to generate **vitest** coverage for violation cases (re-picking spent champions). Human review rejected any rule that treated bans as spent — a common hallucinated Fearless rule.
+Earlier project notes describe an intended split:
 
-### 2. Tendency ETL from seeded drafts
+1. Fearless engine and violation tests
+2. Tendency aggregation with sample sizes
+3. Series Desk composition and the printable sheet
 
-Agents drafted the aggregation layer (top bans/picks, game-index buckets, ban→answer transitions). We kept the invariant that **every UI claim shows sample size**, editing agent output whenever rates were shown without `n=`.
+Those notes live in `.air/README.md` and `.junie/guidelines.md`. They are review rules and a suggested split. They are not a transcript, and they do not prove that a named agent produced a specific commit.
 
-### 3. Series Desk UI composition
+Human gates that the product still enforces:
 
-Air parallelized: one thread on the Fearless tree picker, one on the one-pager export. We reviewed diffs in the IDE, kept coach language (*priority ban, spent, pocket, answer*), and cut generic “insights hub” chrome.
+- Bans do not spend champions. Only picks spend.
+- Every displayed tendency keeps its count and sample size.
+- A feasible role assignment is not a win prediction.
+- Player-level GRID rows stay off the public host.
 
-### 4. Evidence folders
+## Engineering problems that required correction
 
-This repo commits `.idea/`, `.junie/`, and `.air/` stubs so judges can see JetBrains-native project configuration alongside the application code.
+| Problem | What failed | Correction | Validation |
+|---|---|---|---|
+| Fearless spending | A ban-as-spent rule would remove champions that remain legal | Picks spend; bans do not | Fearless engine tests |
+| Role feasibility | A full five-champion list can still leave a role uncovered | Unique champion-to-role assignment before lock | Draft composition and lock tests |
+| Flex contention | Counting champions per role can overstate coverage | Bipartite matching with capacity 1 | Feasibility tests against exhaustive fixtures |
+| Current Game 5 picks | Treating C9's own selections as lost resources made a legal board look uncovered | Assigned picks stay in the composition; opponent picks, bans, and spent champions stay unavailable | `tradeoff-comparison.test.ts` |
+| Sparse samples | A patch filter can contain too few games for a separate ranking | The desk reports the evidence scope the model actually used | Recommendation and snapshot tests |
+| Public data limits | Player rows can reconstruct restricted records | Public Players view uses labelled hypothetical roles and coach-entered profiles | Data-use notes and player panel tests |
 
-## Key challenges AI helped solve
+## Tools actually evidenced
 
-| Challenge | AI role | Human gate |
-|-----------|---------|------------|
-| Fearless G3 pool correctness | Generated edge-case tests | Rejected ban-as-spent implementations |
-| Tendency honesty | Scaffolded aggregations | Required evidence chips on every rate |
-| Demo narrative | Suggested beat sheet | Locked spine to Rivera-style series desk |
+- JetBrains project configuration is committed under `.idea/`, including run configurations for development, tests, type checking, lint, build, backtest, and snapshot generation.
+- Junie guidance is committed at `.junie/guidelines.md`.
+- Air notes are committed at `.air/README.md`.
 
-## Reproduce the story
+No committed artifact shows a Junie or Air conversation, a debugger session, or an IDE inspection result. This document does not attribute later Cursor workspace edits to those tools.
 
-1. Open the project in **WebStorm** or IntelliJ.
-2. Run `npm test` — Fearless + tendency suites.
-3. Run `npm run dev` — load **C9 vs FLY series plan**, lock G1, watch spent pool update.
-4. Optionally capture a 60–90s screen recording of Air/Junie assigning the engine tests + reviewing a rejected ban-spend diff for the Devpost bonus URL.
+The later completion and outlook corrections were made in this Cursor workspace:
+
+- Original problem: automatic Game 5 filling replaced existing selections, and the Game 5 outlook depended on the viewed tab.
+- Tool used: Cursor. WebStorm was available on the machine and was not used for this correction.
+- Human review: the Graves ownership case and the tab-invariance case are locked by regression tests.
+- Remaining limitation: no Junie or WebStorm session log exists for these corrections.
+
+## Reproduce the check
+
+1. Open the project in WebStorm or IntelliJ IDEA.
+2. Run the `test` configuration, or `npm test`.
+3. Run the `dev` configuration and open Overview.
+4. Click **Explore Game 5 tradeoffs**, apply Kindred, undo, and print the report.
+5. If an authorized Junie or Air session is recorded later, attach that session's own transcript. Do not recreate it from this summary.

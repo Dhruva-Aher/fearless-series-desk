@@ -24,7 +24,7 @@ function scenario(championId: string, replacement = BO5_TRADEOFF_CHAMPION_ID) {
 }
 
 describe("Bo5 Game 5 demonstration", () => {
-  it("compares two legal Game 1 drafts and verifies the Game 5 jungle consequence", () => {
+  it("compares two role-feasible Game 1 drafts and the Game 5 jungle consequence", () => {
     const state = createBo5TradeoffPlan();
     const pools = bo5TradeoffRolePools();
     for (const game of state.games) {
@@ -32,24 +32,18 @@ describe("Bo5 Game 5 demonstration", () => {
     }
 
     const keep = scenario(BO5_TRADEOFF_CHAMPION_ID);
-    const candidates = ["renekton", "gwen", "leblanc", "aphelios", "lulu"];
-    const searched = candidates.map((championId) => scenario(championId));
-    const improved = searched.filter((result) =>
-      result.projection === "complete"
-      && result.joint.maxCoveredSlots > keep.joint.maxCoveredSlots
-      && result.releasedChampionIds.includes(BO5_TRADEOFF_CHAMPION_ID),
-    );
-    expect(improved.length).toBeGreaterThan(0);
-
     const alternative = scenario(BO5_TRADEOFF_ALTERNATE_ID);
+    const illegal = scenario("renekton");
+
     for (const result of [keep, alternative]) {
       const game = result.hypotheticalState.games[0];
       const picks = [...game.plannedPicks, ...game.opponentPicks];
       expect(result.projection).toBe("complete");
-      expect(game.plannedPicks).toHaveLength(5);
-      expect(game.opponentPicks).toHaveLength(5);
+      expect(result.c9Composition.status).toBe("feasible");
+      expect(result.opponentComposition.status).toBe("feasible");
       expect(new Set(picks).size).toBe(10);
       expect(result.joint.reservationStatus).toBe("satisfied");
+      expect(result.joint.feasible).toBe(true);
       expect(assignmentViolations({
         c9Pools: pools.c9,
         opponentPools: pools.opponent,
@@ -67,19 +61,17 @@ describe("Bo5 Game 5 demonstration", () => {
       expect(result.futurePlanConflicts.flatMap((row) => row.added)).toEqual([]);
     }
 
-    expect(alternative.releasedChampionIds).toContain(BO5_TRADEOFF_CHAMPION_ID);
-    expect(alternative.hypotheticalState.games[0].plannedPicks).toContain(BO5_TRADEOFF_ALTERNATE_ID);
-    expect(alternative.hypotheticalState.games[0].plannedPicks).not.toContain(BO5_TRADEOFF_CHAMPION_ID);
+    expect(illegal.c9Composition.status).toBe("role-infeasible");
+    expect(illegal.c9Composition.uncoveredRoles).toContain("jungle");
 
-    const keepJungle = keep.joint.terminalGame?.roles.find((role) => role.team === "c9" && role.role === "jungle");
-    const altJungle = alternative.joint.terminalGame?.roles.find((role) => role.team === "c9" && role.role === "jungle");
-    expect(keepJungle?.coverableInSomeMaximum).toBe(false);
-    expect(altJungle?.coverableInSomeMaximum).toBe(true);
-    expect(alternative.joint.maxCoveredSlots).toBeGreaterThan(keep.joint.maxCoveredSlots);
-    expect(keep.joint.maxCoveredSlots).toBe(keep.joint.assignments.length);
-
-    const otherChampion = scenario("gwen");
-    expect(otherChampion.joint.maxCoveredSlots).not.toBe(keep.joint.maxCoveredSlots);
+    const keepJungle = keep.terminalResilience?.roles.find((role) => role.role === "jungle");
+    const altJungle = alternative.terminalResilience?.roles.find((role) => role.role === "jungle");
+    expect(keepJungle?.options).toEqual(["graves", "kindred"]);
+    expect(altJungle?.options).toEqual(["graves", "sejuani"]);
+    expect(keepJungle?.contestedChampionIds).toEqual(["graves", "kindred"]);
+    expect(altJungle?.contestedChampionIds).toEqual(["graves"]);
+    expect(keep.contestedTerminal?.roles.find((role) => role.role === "jungle")?.optionCount).toBe(1);
+    expect(alternative.contestedTerminal?.roles.find((role) => role.role === "jungle")?.options).toContain("sejuani");
 
     const applied = applyChampionScenario({
       state,
@@ -93,9 +85,18 @@ describe("Bo5 Game 5 demonstration", () => {
     });
     expect(applied.applied).toBe(true);
     expect(applied.state.games[0].plannedPicks).toContain(BO5_TRADEOFF_ALTERNATE_ID);
+    expect(state.games[0].plannedPicks).toContain(BO5_TRADEOFF_CHAMPION_ID);
 
-    const reset = scenario(BO5_TRADEOFF_CHAMPION_ID);
-    expect(reset.joint.maxCoveredSlots).toBe(keep.joint.maxCoveredSlots);
-    expect(reset.hypotheticalState.games[0].plannedPicks).toEqual(keep.hypotheticalState.games[0].plannedPicks);
+    const refused = applyChampionScenario({
+      state,
+      action: "use-now",
+      championId: "renekton",
+      c9RolePools: pools.c9,
+      opponentRolePools: pools.opponent,
+      poolSource: "illustrative-champion-roles",
+      replacements: { c9: BO5_TRADEOFF_CHAMPION_ID },
+      reserveFuturePicks: true,
+    });
+    expect(refused.applied).toBe(false);
   });
 });

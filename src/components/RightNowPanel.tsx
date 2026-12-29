@@ -56,10 +56,12 @@ function RecommendationCard({
   target,
   ranking,
   backtestSummary,
+  onCompareChampion,
 }: {
   target: RecommendationTarget;
   ranking: ModelRanking;
   backtestSummary?: BacktestSummaryArtifact;
+  onCompareChampion?: (championId: string) => void;
 }) {
   const isPick = target === "pick";
   const heading = isPick ? "Opponent pick shortlist" : "Opponent ban shortlist";
@@ -109,6 +111,15 @@ function RecommendationCard({
                 : `No series-level interval is available (${candidate.seriesCount}/${candidate.seriesOpportunities} supporting series).`}
             </p>
             <p className="mt-1 text-xs text-muted">{candidate.evidenceScope}</p>
+            {onCompareChampion ? (
+              <button
+                type="button"
+                className="mt-1 text-xs font-semibold text-cyan-ink underline"
+                onClick={() => onCompareChampion(candidate.championId)}
+              >
+                Compare {championName(candidate.championId)} in What-if
+              </button>
+            ) : null}
           </li>
         ))}
       </ol>
@@ -148,6 +159,7 @@ export function RightNowPanel({
   patchFilter = state.patch,
   backtestSummary,
   loading,
+  onCompareChampion,
 }: {
   state: SeriesState;
   evidence?: RecommendationEvidence | null;
@@ -155,6 +167,7 @@ export function RightNowPanel({
   patchFilter?: PatchFilter;
   backtestSummary?: BacktestSummaryArtifact;
   loading?: boolean;
+  onCompareChampion?: (championId: string) => void;
 }) {
   const pickRanking = !loading && evidence
     ? recommendWithModel(evidence, state, "pick", modelConfig, patchFilter)
@@ -184,8 +197,8 @@ export function RightNowPanel({
         <ScoutSkeleton />
       ) : pickRanking && banRanking ? (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
-          <RecommendationCard target="pick" ranking={pickRanking} backtestSummary={backtestSummary} />
-          <RecommendationCard target="ban" ranking={banRanking} backtestSummary={backtestSummary} />
+          <RecommendationCard target="pick" ranking={pickRanking} backtestSummary={backtestSummary} onCompareChampion={onCompareChampion} />
+          <RecommendationCard target="ban" ranking={banRanking} backtestSummary={backtestSummary} onCompareChampion={onCompareChampion} />
         </div>
       ) : (
         <p className="rounded-sm border border-line bg-surface-raised px-4 py-3 text-sm text-muted">

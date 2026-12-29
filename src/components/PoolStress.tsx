@@ -24,7 +24,37 @@ const meaning: Record<PoolStressLevel, string> = {
   unknown: "Champion is outside the illustrative pool.",
 };
 
-export function PoolStress({ plannedPicks }: { plannedPicks: string[] }) {
+export function PoolStress({
+  plannedPicks,
+  exercisePools,
+}: {
+  plannedPicks: string[];
+  exercisePools?: { top: readonly string[]; jungle: readonly string[]; mid: readonly string[]; bot: readonly string[]; support: readonly string[] };
+}) {
+  if (exercisePools) {
+    return (
+      <div className="space-y-3">
+        <p className="text-sm font-medium text-ink">
+          Hypothetical exercise pools. These are coaching assumptions, not roster data and not the illustrative tags.
+        </p>
+        {plannedPicks.length === 0 ? (
+          <p className="text-sm text-muted">Add C9 picks to see which exercise roles they can fill.</p>
+        ) : (
+          <ul className="space-y-2">
+            {plannedPicks.map((id) => {
+              const roles = (["top", "jungle", "mid", "bot", "support"] as const).filter((role) => exercisePools[role].includes(id));
+              return (
+                <li key={id} className="border-b border-line py-2 text-sm">
+                  <span className="font-semibold">{championName(id)}</span>
+                  <span className="ml-2 text-xs text-muted">{roles.length > 0 ? roles.join(", ") : "outside the exercise pools"}</span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="space-y-3">
       <p className="text-sm font-medium text-ink">

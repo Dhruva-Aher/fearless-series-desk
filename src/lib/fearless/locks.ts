@@ -1,4 +1,5 @@
 import { championName } from "@/lib/data/champions";
+import { assessGameDraft, type DraftValidationContext } from "@/lib/draft/validate";
 import type { GamePlan, SeriesState } from "@/lib/types";
 import { MAX_PRIORITY_BANS, PICKS_PER_TEAM, lockGamePicks } from "./engine";
 
@@ -145,6 +146,7 @@ export function validateGamePlan(state: SeriesState, gameIndex: GameIndex): Plan
 export function lockEligibility(
   state: SeriesState,
   gameIndex: GameIndex,
+  context: DraftValidationContext = {},
 ): LockEligibility {
   const game = state.games.find((candidate) => candidate.gameIndex === gameIndex);
   if (!game) {
@@ -185,12 +187,25 @@ export function lockEligibility(
       issues,
     };
   }
+  const draft = assessGameDraft(state, gameIndex, context);
+  if (!draft.lockable) {
+    return {
+      ok: false,
+      reason: "issues",
+      message: draft.reasons[0] ?? `Game ${gameIndex} is not role-feasible under the configured pools.`,
+      issues: [],
+    };
+  }
   return { ok: true, issues: [] };
 }
 
 /** Lock a game through the engine and remember that it is locked. */
-export function lockGame(state: SeriesState, gameIndex: GameIndex): SeriesState {
-  const eligibility = lockEligibility(state, gameIndex);
+export function lockGame(
+  state: SeriesState,
+  gameIndex: GameIndex,
+  context: DraftValidationContext = {},
+): SeriesState {
+  const eligibility = lockEligibility(state, gameIndex, context);
   if (!eligibility.ok) throw new Error(eligibility.message);
   const game = state.games.find((g) => g.gameIndex === gameIndex);
   if (!game) throw new Error(`Game ${gameIndex} is not part of this ${state.format} series.`);

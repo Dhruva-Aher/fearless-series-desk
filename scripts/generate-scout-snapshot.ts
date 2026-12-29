@@ -1,6 +1,6 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { registerChampionNames } from "@/lib/data/champions";
+import { championDisplayNames, registerChampionNames } from "@/lib/data/champions";
 import { OPPONENTS } from "@/lib/data/opponents";
 import backtestSummary from "@/lib/data/backtest-summary.json";
 import { buildScoutSnapshot } from "@/lib/data/scout-snapshot";
@@ -24,6 +24,11 @@ async function main() {
     throw new Error("No official C9 GRID drafts were loaded; refusing to generate an empty snapshot.");
   }
 
+  const previousPath = path.join(process.cwd(), "src/lib/data/scout-snapshot.json");
+  const previousNames = existsSync(previousPath)
+    ? (JSON.parse(readFileSync(previousPath, "utf8")) as { championNames?: Record<string, string> }).championNames ?? {}
+    : {};
+  championNames = { ...previousNames, ...championDisplayNames(), ...championNames };
   registerChampionNames(championNames);
   const allDrafts = datasets.flatMap((dataset) => dataset.drafts);
   const recommendationPriorStrength = runWalkForwardBacktest(allDrafts).priorStrength;

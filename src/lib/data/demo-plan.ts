@@ -1,5 +1,8 @@
+import { completeJointComposition } from "@/lib/draft/joint-completion";
 import { createEmptySeries, updateGamePlan } from "@/lib/fearless/engine";
+import { isGameLocked, spentForGame } from "@/lib/fearless/locks";
 import type { RolePools } from "@/lib/scenario/feasibility";
+import type { SeriesState } from "@/lib/types";
 
 export function createFlyQuestDemoPlan() {
   let next = createEmptySeries({
@@ -43,19 +46,20 @@ export function createFlyQuestDemoPlan() {
  * so one substitution can be compared against the later-series plan.
  *
  * Bottleneck, stated as a modelling assumption:
- * C9 jungle coverage is sejuani, vi, nocturne, xinzhao, plus Maokai as a flex
- * that is reserved for Game 3 support. Spending Sejuani in Game 1 leaves no
- * unreserved jungle champion for Game 5 if Games 2–4 stay reserved.
+ * Games 2–4 reserve Vi, Nocturne and Xin Zhao. Maokai is reserved for Game 3
+ * support. The remaining Game 5 jungle options are Sejuani, Graves and Kindred.
+ * Sejuani is not in the opponent pool. Graves and Kindred are.
  */
 export const BO5_TRADEOFF_CHAMPION_ID = "sejuani";
-export const BO5_TRADEOFF_ALTERNATE_ID = "renekton";
+export const BO5_TRADEOFF_ALTERNATE_ID = "kindred";
+export const BO5_TRADEOFF_CONTEST_ID = "kindred";
 
 export function bo5TradeoffRolePools(): { c9: RolePools; opponent: RolePools; label: string } {
   return {
     label: "Hypothetical coaching pools for this exercise. Not a Cloud9 or opponent roster.",
     c9: {
       top: ["ksante", "renekton", "gnar", "jayce", "rumble", "ornn", "gwen"],
-      jungle: ["sejuani", "vi", "nocturne", "xinzhao", "maokai"],
+      jungle: ["sejuani", "vi", "nocturne", "xinzhao", "maokai", "graves", "kindred"],
       mid: ["azir", "orianna", "sylas", "viktor", "ahri", "akali", "leblanc"],
       bot: ["jinx", "kai_sa", "xayah", "ezreal", "varus", "zeri", "aphelios"],
       support: ["rakan", "alistar", "maokai", "braum", "rell", "nautilus", "lulu"],
@@ -86,7 +90,7 @@ export function createBo5TradeoffPlan() {
       bans: ["camille", "leesin", "leblanc", "caitlyn", "lulu"],
       c9: ["ksante", "sejuani", "azir", "jinx", "rakan"],
       opp: ["ornn", "skarner", "ahri", "varus", "rell"],
-      win: "Hypothetical exercise: decide whether Sejuani is worth spending before Game 5.",
+      win: "Hypothetical exercise: both Game 1 junglers cover five roles. Compare what each choice leaves for Game 5.",
     },
     {
       bans: ["gwen", "graves", "zed", "samira", "thresh"],
@@ -97,11 +101,11 @@ export function createBo5TradeoffPlan() {
     {
       bans: ["jax", "nidalee", "ryze", "aphelios", "janna"],
       c9: ["jayce", "nocturne", "sylas", "xayah", "maokai"],
-      opp: ["gragas", "kindred", "taliyah", "ziggs", "bard"],
+      opp: ["gragas", "leesin", "taliyah", "ziggs", "bard"],
       win: "Hypothetical: Maokai is reserved here as the remaining jungle flex, used on support.",
     },
     {
-      bans: ["irelia", "leesin", "annie", "caitlyn", "renata_glasc"],
+      bans: ["irelia", "karma", "annie", "caitlyn", "renata_glasc"],
       c9: ["rumble", "xinzhao", "akali", "zeri", "braum"],
       opp: ["camille", "poppy", "tristana", "jhin", "leona"],
       win: "Hypothetical: the last reserved C9 jungler is spent before Game 5.",
@@ -123,4 +127,65 @@ export function createBo5TradeoffPlan() {
     });
   });
   return next;
+}
+
+export interface Game5CompletionOutcome {
+  status: "unchanged" | "completed" | "conflict" | "unavailable";
+  state: SeriesState;
+  explanation: string;
+  conflicts: Array<{ team: string; explanation: string; alternatives: string[] }>;
+}
+
+/** Complete only the empty Game 5 roles. Existing selections stay mandatory. */
+export function completeGame5Composition(state: SeriesState): Game5CompletionOutcome {
+  if (state.format !== "Bo5" || isGameLocked(state, 5)) {
+    return { status: "unavailable", state, explanation: "Game 5 is not open for completion.", conflicts: [] };
+  }
+  if (![1, 2, 3, 4].every((gameIndex) => isGameLocked(state, gameIndex as 1 | 2 | 3 | 4))) {
+    return { status: "unavailable", state, explanation: "Lock Games 1–4 before completing Game 5.", conflicts: [] };
+  }
+  const game5 = state.games.find((game) => game.gameIndex === 5);
+  if (!game5) {
+    return { status: "unavailable", state, explanation: "Game 5 is not part of this series.", conflicts: [] };
+  }
+  const pools = bo5TradeoffRolePools();
+  const result = completeJointComposition({
+    c9Picks: game5.plannedPicks,
+    opponentPicks: game5.opponentPicks,
+    c9Pools: pools.c9,
+    opponentPools: pools.opponent,
+    unavailableChampionIds: spentForGame(state, 5),
+    bannedChampionIds: game5.priorityBans,
+  });
+  if (result.status === "conflict") {
+    return {
+      status: "conflict",
+      state,
+      explanation: result.explanation,
+      conflicts: result.conflicts.map((conflict) => ({
+        team: conflict.team,
+        explanation: conflict.explanation,
+        alternatives: conflict.alternatives,
+      })),
+    };
+  }
+  if (result.status === "unchanged") {
+    return { status: "unchanged", state, explanation: result.explanation, conflicts: [] };
+  }
+  return {
+    status: "completed",
+    state: updateGamePlan(state, 5, {
+      plannedPicks: result.c9Picks,
+      opponentPicks: result.opponentPicks,
+    }),
+    explanation: result.explanation,
+    conflicts: [],
+  };
+}
+
+/** Fill an open Game 5 without replacing existing selections. Returns null when completion is impossible. */
+export function fillGame5ExerciseComposition(state: SeriesState): SeriesState | null {
+  const outcome = completeGame5Composition(state);
+  if (outcome.status === "completed" || outcome.status === "unchanged") return outcome.state;
+  return null;
 }

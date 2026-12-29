@@ -85,6 +85,9 @@ export function ScenarioSimulator({
   demoAlternateId,
   demoRolePools,
   forceIllustrativePools = false,
+  focusChampionId,
+  onUndo,
+  canUndo = false,
 }: {
   state: SeriesState;
   onApply: (next: SeriesState) => void;
@@ -98,6 +101,9 @@ export function ScenarioSimulator({
   demoAlternateId?: string;
   demoRolePools?: { c9: RolePools; opponent: RolePools; label: string };
   forceIllustrativePools?: boolean;
+  focusChampionId?: string;
+  onUndo?: () => void;
+  canUndo?: boolean;
 }) {
   const active = state.games.find((game) => game.gameIndex === state.activeGameIndex)!;
   const locked = isGameLocked(state, active.gameIndex);
@@ -150,6 +156,7 @@ export function ScenarioSimulator({
     const ids = new Set<string>([
       ...active.plannedPicks,
       ...COMPETITIVE_ROLES.flatMap((role) => c9RolePools[role]),
+      ...(focusChampionId ? [focusChampionId] : []),
     ]);
     return Array.from(ids)
       .filter((id) => {
@@ -157,14 +164,23 @@ export function ScenarioSimulator({
         return availability.availableNow || active.plannedPicks.includes(id);
       })
       .sort((a, b) => championName(a).localeCompare(championName(b)));
-  }, [active.plannedPicks, c9RolePools, state]);
+  }, [active.plannedPicks, c9RolePools, focusChampionId, state]);
 
-  const [chosen, setChosen] = useState(demoChampionId ?? "");
+  const [chosen, setChosen] = useState(focusChampionId ?? demoChampionId ?? "");
+  useEffect(() => {
+    if (focusChampionId) setChosen(focusChampionId);
+  }, [focusChampionId]);
   const [replaceC9, setReplaceC9] = useState(demoReplacementId ?? "");
   const [replaceOpponent, setReplaceOpponent] = useState("");
   const [replaceBan, setReplaceBan] = useState("");
   const [fill, setFill] = useState("");
   const [alternateId, setAlternateId] = useState(demoAlternateId ?? "");
+  useEffect(() => {
+    if (replaceC9 && !active.plannedPicks.includes(replaceC9)) {
+      const fallback = active.plannedPicks.find((id) => id === demoAlternateId || id === demoChampionId) ?? "";
+      setReplaceC9(fallback);
+    }
+  }, [active.plannedPicks, replaceC9, demoAlternateId, demoChampionId]);
   const championId = candidateIds.includes(chosen) ? chosen : active.plannedPicks.find((id) => candidateIds.includes(id)) ?? candidateIds[0] ?? "";
   const roleHints = CHAMPIONS.find((champion) => champion.id === championId)?.roles ?? [];
   const replacements = useMemo(() => ({
@@ -241,60 +257,15 @@ export function ScenarioSimulator({
 
   return (
     <section aria-labelledby="scenario-heading" className="space-y-3">
-      <header className="border-b border-line pb-3">
+      <header className="border-b border-line pb-2">
         <p className="eyebrow">What does this decision cost later? · Game {active.gameIndex} of {state.format}</p>
-        <h2 id="scenario-heading" className="mt-1 font-display text-xl font-bold text-ink">Series scenario simulator</h2>
+        <h2 id="scenario-heading" className="mt-1 text-lg font-semibold text-ink">Series scenario simulator</h2>
         <p className="mt-1 text-xs leading-relaxed text-muted">
-          Each column starts from the same current plan and treats Game {active.gameIndex} as finished. Picks by either team are spent for later games; bans are not. Nothing changes the real plan until you apply and confirm.
+          Same current plan. Later picks are spent; bans are not. Apply to change the board.
+          {demoRolePools ? ` ${demoRolePools.label}` : ""}
         </p>
       </header>
 
-      <div className="grid gap-2 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
-          If C9 is full, replace
-          <select aria-label="C9 replacement" className="rounded-sm border border-line-strong bg-surface px-2 py-1.5 text-sm text-ink" value={replaceC9} onChange={(event) => setReplaceC9(event.target.value)}>
-            <option value="">Choose a C9 pick</option>
-            {active.plannedPicks.map((id) => (
-              <option key={id} value={id}>
-                {championName(id)}{roleHints.some((role) => CHAMPIONS.find((champion) => champion.id === id)?.roles.includes(role)) ? " · role overlap" : ""}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
-          If they are full, replace
-          <select aria-label="Opponent replacement" className="rounded-sm border border-line-strong bg-surface px-2 py-1.5 text-sm text-ink" value={replaceOpponent} onChange={(event) => setReplaceOpponent(event.target.value)}>
-            <option value="">Choose an opponent pick</option>
-            {active.opponentPicks.map((id) => <option key={id} value={id}>{championName(id)}</option>)}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
-          If bans are full, drop
-          <select aria-label="Ban replacement" className="rounded-sm border border-line-strong bg-surface px-2 py-1.5 text-sm text-ink" value={replaceBan} onChange={(event) => setReplaceBan(event.target.value)}>
-            <option value="">Choose a ban</option>
-            {active.priorityBans.map((id) => <option key={id} value={id}>{championName(id)}</option>)}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
-          Fill a freed pick with
-          <select aria-label="Freed slot fill" className="rounded-sm border border-line-strong bg-surface px-2 py-1.5 text-sm text-ink" value={fill} onChange={(event) => setFill(event.target.value)}>
-            <option value="">No fill yet</option>
-            {candidateIds.filter((id) => id !== championId).map((id) => <option key={id} value={id}>{championName(id)}</option>)}
-          </select>
-        </label>
-      </div>
-      {results.some(({ id, result }) => result.missingPrerequisite && (id === "use-now" || !demoChampionId)) ? (
-        <ul className="space-y-1 text-xs text-warn" role="status">
-          {results.filter(({ id, result }) => result.missingPrerequisite && (id === "use-now" || !demoChampionId)).map(({ short, result }) => (
-            <li key={short}>{short}: {result.missingPrerequisite}</li>
-          ))}
-        </ul>
-      ) : null}
-      {demoRolePools ? <p className="text-xs text-muted">{demoRolePools.label}</p> : null}
-      <label className="flex items-center gap-2 text-xs text-muted">
-        <input type="checkbox" checked={reserveFuturePicks} onChange={(event) => setReserveFuturePicks(event.target.checked)} />
-        Reserve later planned picks for this comparison
-      </label>
       {preserve.futureGames > 0 ? (
         <TradeoffBrief
           keep={results.find((entry) => entry.id === "use-now")!.result}
@@ -302,8 +273,76 @@ export function ScenarioSimulator({
           keepLabel={`Keep ${championName(championId)}`}
           alternativeLabel={`Use ${championName(alternateId || championId)} instead`}
           reserveFuturePicks={reserveFuturePicks}
+          canUndo={canUndo}
+          onUndo={onUndo}
+          onApplyAlternative={() => {
+            const outcome = applyChampionScenario({
+              state,
+              action: "use-now",
+              championId: alternateId || championId,
+              c9RolePools,
+              opponentRolePools,
+              poolSource,
+              replacements,
+              reserveFuturePicks,
+            });
+            if (!outcome.applied) {
+              setStorageNote(outcome.reason);
+              return;
+            }
+            onApply(outcome.state);
+            setStorageNote(`Applied alternative: ${championName(alternateId || championId)}.`);
+          }}
         />
       ) : null}
+      <details className="border border-line bg-surface-raised px-3 py-2">
+        <summary className="cursor-pointer text-xs font-semibold text-ink">Replacement rules for a full draft</summary>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
+            If C9 is full, replace
+            <select aria-label="C9 replacement" className="rounded-sm border border-line-strong bg-surface px-2 py-1.5 text-sm text-ink" value={replaceC9} onChange={(event) => setReplaceC9(event.target.value)}>
+              <option value="">Choose a C9 pick</option>
+              {active.plannedPicks.map((id) => (
+                <option key={id} value={id}>
+                  {championName(id)}{roleHints.some((role) => CHAMPIONS.find((champion) => champion.id === id)?.roles.includes(role)) ? " · role overlap" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
+            If they are full, replace
+            <select aria-label="Opponent replacement" className="rounded-sm border border-line-strong bg-surface px-2 py-1.5 text-sm text-ink" value={replaceOpponent} onChange={(event) => setReplaceOpponent(event.target.value)}>
+              <option value="">Choose an opponent pick</option>
+              {active.opponentPicks.map((id) => <option key={id} value={id}>{championName(id)}</option>)}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
+            If bans are full, drop
+            <select aria-label="Ban replacement" className="rounded-sm border border-line-strong bg-surface px-2 py-1.5 text-sm text-ink" value={replaceBan} onChange={(event) => setReplaceBan(event.target.value)}>
+              <option value="">Choose a ban</option>
+              {active.priorityBans.map((id) => <option key={id} value={id}>{championName(id)}</option>)}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
+            Fill a freed pick with
+            <select aria-label="Freed slot fill" className="rounded-sm border border-line-strong bg-surface px-2 py-1.5 text-sm text-ink" value={fill} onChange={(event) => setFill(event.target.value)}>
+              <option value="">No fill yet</option>
+              {candidateIds.filter((id) => id !== championId).map((id) => <option key={id} value={id}>{championName(id)}</option>)}
+            </select>
+          </label>
+        </div>
+      </details>
+      {results.some(({ id, result }) => result.missingPrerequisite && (id === "use-now" || !demoChampionId)) ? (
+        <ul className="space-y-1 text-xs text-warn" role="status">
+          {results.filter(({ id, result }) => result.missingPrerequisite && (id === "use-now" || !demoChampionId)).map(({ short, result }) => (
+            <li key={short}>{short}: {result.missingPrerequisite}</li>
+          ))}
+        </ul>
+      ) : null}
+      <label className="flex items-center gap-2 text-xs text-muted">
+        <input type="checkbox" checked={reserveFuturePicks} onChange={(event) => setReserveFuturePicks(event.target.checked)} />
+        Reserve later planned picks for this comparison
+      </label>
       {preserve.futureGames > 0 ? (
         <div className="rounded-md border border-line bg-surface-raised px-3 py-2 text-xs text-muted">
           <p className="font-semibold text-ink">Joint future coverage</p>

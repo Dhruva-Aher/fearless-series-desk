@@ -11,6 +11,7 @@ Sources checked for this release candidate:
 | Information | Public production | Reason |
 |---|---|---|
 | Aggregated opponent champion selection counts already in the committed snapshot | Yes | Aggregate results already published by the existing snapshot |
+| Riot Data Dragon champion square portraits | Yes | Riot developer policy lists Data Dragon static assets as usable by third-party products; the desk caches the 16.24.1 squares locally and shows the required legal boilerplate |
 | Illustrative champion-role tags in `c9-pool.ts` | Yes | Hand-authored, labelled as not roster data |
 | Coach-configured profiles | Yes, only in the local browser | Entered by the coach, not GRID rows |
 | Historical player display names | No | Player identity from the restricted feed |
@@ -23,3 +24,5 @@ Removing a name does not make a reconstructable extract redistributable. Aggrega
 ## Runtime rule
 
 `/api/scout` attaches player intelligence only when authorized local GRID files are present on that machine. The public snapshot is unchanged. A host without those files serves the Players tab from illustrative tags and coach-entered profiles.
+
+`/api/history` serves local league scopes, separated historical populations, and historical replay only when the authorized folder is present and `.local-cache/` has been built. Those files are gitignored. The public host returns an unavailable response and does not load the reconstruction.

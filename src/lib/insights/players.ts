@@ -242,6 +242,53 @@ export function buildPlayerProfiles(
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+export interface RemainingObservedOptions {
+  name: string;
+  role: CompetitiveRole | null;
+  observedChampionIds: string[];
+  remainingChampionIds: string[];
+}
+
+/** Observed champions still unspent. Frequency is not a mastery rating. */
+export function remainingObservedOptions(
+  profiles: readonly PlayerProfile[],
+  unavailableChampionIds: readonly string[],
+): RemainingObservedOptions[] {
+  const blocked = new Set(unavailableChampionIds);
+  return profiles
+    .filter((profile) => profile.currentRoster !== false)
+    .map((profile) => {
+      const observedChampionIds = profile.champions.map((champion) => champion.championId);
+      return {
+        name: profile.name,
+        role: profile.primaryRole,
+        observedChampionIds,
+        remainingChampionIds: observedChampionIds.filter((championId) => !blocked.has(championId)),
+      };
+    })
+    .sort(
+      (left, right) =>
+        left.remainingChampionIds.length - right.remainingChampionIds.length || left.name.localeCompare(right.name),
+    );
+}
+
+export function sharedObservedChampions(profiles: readonly PlayerProfile[]): Array<{
+  championId: string;
+  playerNames: string[];
+}> {
+  const owners = new Map<string, string[]>();
+  for (const profile of profiles.filter((entry) => entry.currentRoster !== false)) {
+    for (const champion of profile.champions) {
+      const names = owners.get(champion.championId) ?? [];
+      if (!names.includes(profile.name)) names.push(profile.name);
+      owners.set(champion.championId, names);
+    }
+  }
+  return Array.from(owners, ([championId, playerNames]) => ({ championId, playerNames }))
+    .filter((entry) => entry.playerNames.length > 1)
+    .sort((left, right) => right.playerNames.length - left.playerNames.length || left.championId.localeCompare(right.championId));
+}
+
 /** Local-only aggregate for the scouting API; raw GRID rows and identifiers stay server-side. */
 export function buildPlayerIntelligence(
   records: GridPlayerGameRecord[],

@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { championName, resolveChampionId } from "@/lib/data/champions";
+import { championDisplayNames, championName, resolveChampionId } from "@/lib/data/champions";
 import { C9_POOL } from "@/lib/data/c9-pool";
 import { championAvailability } from "@/lib/fearless/availability";
 import { spentForGame } from "@/lib/fearless/locks";
-import type { PlayerIntelligence, PlayerProfile } from "@/lib/insights/players";
+import { remainingObservedOptions, sharedObservedChampions, type PlayerIntelligence, type PlayerProfile } from "@/lib/insights/players";
 import type { CompetitiveRole, SeriesState } from "@/lib/types";
 import { RoleMatrix } from "./RoleMatrix";
 
@@ -22,8 +22,15 @@ function loadProfiles(): CoachProfile[] {
   try {
     const raw = window.localStorage.getItem(PROFILE_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as CoachProfile[];
-    return Array.isArray(parsed) ? parsed : [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((item) => {
+      if (!item || typeof item !== "object") return [];
+      const row = item as Partial<CoachProfile>;
+      if (typeof row.id !== "string" || typeof row.label !== "string" || typeof row.champions !== "string") return [];
+      if (row.role !== "top" && row.role !== "jungle" && row.role !== "mid" && row.role !== "bot" && row.role !== "support") return [];
+      return [{ id: row.id, label: row.label, role: row.role, champions: row.champions }];
+    });
   } catch {
     return [];
   }
@@ -36,6 +43,40 @@ const ROLE_LABEL: Record<CompetitiveRole, string> = {
   bot: "Bot / ADC",
   support: "Support",
 };
+
+function SharedFlex({
+  spent,
+  statusOf,
+}: {
+  spent: Set<string>;
+  statusOf: (championId: string) => ReturnType<typeof championAvailability> | null;
+}) {
+  const owners = new Map<string, string[]>();
+  for (const entry of C9_POOL) {
+    for (const championId of Object.keys(entry.champions)) {
+      owners.set(championId, [...(owners.get(championId) ?? []), ROLE_LABEL[entry.role]]);
+    }
+  }
+  const shared = [...owners.entries()].filter(([, roles]) => roles.length > 1);
+  return (
+    <div className="mt-3">
+      <p className="eyebrow">Shared illustrative champions</p>
+      <p className="mt-1 text-xs text-muted">
+        A champion tagged for more than one role can fill only one slot. Spending it removes that flex from every listed role.
+      </p>
+      <ul className="mt-2 flex flex-wrap gap-1.5">
+        {shared.map(([championId, roles]) => {
+          const open = statusOf(championId)?.availableNow ?? !spent.has(championId);
+          return (
+            <li key={championId} className={`border px-2 py-1 text-xs ${open ? "border-line text-ink" : "border-line text-faint line-through"}`}>
+              {championName(championId)} · {roles.join(" / ")} · {open ? "still available" : "unavailable"}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
 
 function roleSourceLabel(profile: PlayerProfile): string {
   if (profile.roleSource === "box-score") return "full-game stat hint";
@@ -140,6 +181,8 @@ function ProductionPlayers({
   const [label, setLabel] = useState("");
   const [role, setRole] = useState<CompetitiveRole>("top");
   const [champions, setChampions] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
   useEffect(() => {
     setProfiles(loadProfiles());
   }, []);
@@ -155,12 +198,30 @@ function ProductionPlayers({
   return (
     <section className="space-y-3" aria-labelledby="player-scout-heading">
       <header className="border-b border-line pb-3">
-        <p className="eyebrow">No historical player rows on this host</p>
-        <h2 id="player-scout-heading" className="mt-1 font-display text-xl font-bold text-ink">Role coverage</h2>
+        <p className="eyebrow">Public coaching sandbox · hypothetical identities</p>
+        <h2 id="player-scout-heading" className="mt-1 text-xl font-semibold text-ink">Role and player planning</h2>
         <p className="mt-1 text-xs leading-relaxed text-muted">
-          Official GRID player rows stay on the authorized local machine. This view uses labelled sources only: illustrative role tags, and profiles you type. Neither is a historical observation, and a missing champion is not proof that a player cannot play it.
+          Official GRID player rows stay on the authorized local machine. The identities below are fictional role labels, not professional players. Illustrative tags and coach-entered profiles are planning assumptions. A missing champion is not proof that a player cannot play it.
         </p>
       </header>
+
+      <div className="border border-line bg-surface-raised p-3">
+        <p className="eyebrow">Hypothetical C9 role identities</p>
+        <ul className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          {C9_POOL.map((entry) => {
+            const ids = Object.keys(entry.champions);
+            const open = ids.filter((id) => statusOf(id)?.availableNow ?? !spent.has(id));
+            return (
+              <li key={entry.role} className="border border-line bg-surface px-2.5 py-2">
+                <p className="text-sm font-semibold text-ink">C9 {ROLE_LABEL[entry.role]}</p>
+                <p className="text-xs text-faint">Hypothetical · not a roster</p>
+                <p className="mt-1 text-xs tabular-nums text-muted">{open.length}/{ids.length} tagged champions still available</p>
+              </li>
+            );
+          })}
+        </ul>
+        <SharedFlex spent={spent} statusOf={statusOf} />
+      </div>
 
       <div className="rounded-md border border-line bg-surface-raised p-3">
         <p className="eyebrow">Illustrative C9 role tags · not roster data</p>
@@ -216,6 +277,22 @@ function ProductionPlayers({
           </tbody>
         </table>
         <p className="mt-2 text-xs text-faint">A champion missing from this illustrative list is not evidence that a player cannot play it.</p>
+        {(() => {
+          const pressure = C9_POOL.map((entry) => {
+            const tagged = Object.keys(entry.champions).length;
+            const remaining = Object.keys(entry.champions).filter((id) => statusOf(id)?.availableNow ?? !spent.has(id)).length;
+            return { role: entry.role, remaining, tagged, lost: tagged - remaining };
+          });
+          const reduced = pressure.filter((entry) => entry.lost > 0).sort((left, right) => right.lost - left.lost || left.role.localeCompare(right.role));
+          return (
+            <p className="mt-2 text-xs text-ink">
+              {reduced.length === 0
+                ? "No illustrative role has lost a tagged champion in this series state."
+                : `Roles with fewer tagged champions than their starting list: ${reduced.map((entry) => `${ROLE_LABEL[entry.role]} ${entry.remaining}/${entry.tagged}`).join(", ")}.`}
+              {" "}This uses the illustrative tags, not a roster.
+            </p>
+          );
+        })()}
       </div>
 
       <div className="rounded-md border border-line bg-surface-raised p-3">
@@ -226,18 +303,57 @@ function ProductionPlayers({
           onSubmit={(event) => {
             event.preventDefault();
             if (!label.trim()) return;
-            save([...profiles, { id: `${Date.now()}`, label: label.trim(), role, champions }]);
+            const duplicate = profiles.some((profile) => profile.id !== editingId && profile.label.toLowerCase() === label.trim().toLowerCase());
+            if (duplicate) {
+              setProfileError("A profile with that label already exists.");
+              return;
+            }
+            const listed = champions.split(",").map((name) => name.trim()).filter(Boolean);
+            if (listed.length === 0 || listed.every((name) => !resolveChampionId(name))) {
+              setProfileError("Enter at least one recognized champion.");
+              return;
+            }
+            const nextProfile = { id: editingId ?? `${Date.now()}`, label: label.trim(), role, champions };
+            save(editingId ? profiles.map((profile) => profile.id === editingId ? nextProfile : profile) : [...profiles, nextProfile]);
             setLabel("");
             setChampions("");
+            setEditingId(null);
+            setProfileError(null);
           }}
         >
           <input aria-label="Profile label" value={label} onChange={(event) => setLabel(event.target.value)} placeholder="Profile label" className="rounded-sm border border-line-strong bg-surface px-2 py-1.5 text-sm" />
           <select aria-label="Profile role" value={role} onChange={(event) => setRole(event.target.value as CompetitiveRole)} className="rounded-sm border border-line-strong bg-surface px-2 py-1.5 text-sm">
             {(Object.keys(ROLE_LABEL) as CompetitiveRole[]).map((item) => <option key={item} value={item}>{ROLE_LABEL[item]}</option>)}
           </select>
-          <input aria-label="Profile champions" value={champions} onChange={(event) => setChampions(event.target.value)} placeholder="Champions, comma separated" className="rounded-sm border border-line-strong bg-surface px-2 py-1.5 text-sm" />
-          <button type="submit" className="rounded-sm bg-cyan px-3 py-1.5 text-sm font-semibold text-paper">Add profile</button>
+          <input aria-label="Profile champions" list="coach-champion-options" value={champions} onChange={(event) => setChampions(event.target.value)} placeholder="Champions, comma separated" className="rounded-sm border border-line-strong bg-surface px-2 py-1.5 text-sm" />
+          <datalist id="coach-champion-options">
+            {Object.values(championDisplayNames()).map((name) => <option key={name} value={name} />)}
+          </datalist>
+          <button type="submit" className="rounded-sm bg-cyan px-3 py-1.5 text-sm font-semibold text-paper">{editingId ? "Save profile" : "Add profile"}</button>
         </form>
+        {profileError ? <p className="mt-1 text-xs text-warn">{profileError}</p> : null}
+        {profiles.length > 0 ? (
+          <p className="mt-2 text-xs text-ink">
+            {(() => {
+              const rows = profiles.map((profile) => {
+                const ids = profile.champions.split(",").map((name) => resolveChampionId(name.trim())).filter((id): id is string => Boolean(id));
+                const open = ids.filter((id) => statusOf(id)?.availableNow ?? false);
+                return { label: profile.label, open: open.length, listed: ids.length };
+              });
+              const tight = [...rows].sort((a, b) => a.open - b.open)[0];
+              const shared = new Map<string, string[]>();
+              for (const profile of profiles) {
+                for (const name of profile.champions.split(",")) {
+                  const id = resolveChampionId(name.trim());
+                  if (!id) continue;
+                  shared.set(id, [...(shared.get(id) ?? []), profile.label]);
+                }
+              }
+              const sharedLine = [...shared.entries()].filter(([, owners]) => owners.length > 1).slice(0, 3).map(([id, owners]) => `${championName(id)} (${owners.join(", ")})`).join("; ");
+              return `${tight ? `${tight.label} has ${tight.open} legal champion${tight.open === 1 ? "" : "s"} remaining.` : ""}${sharedLine ? ` Shared across profiles: ${sharedLine}.` : ""}`;
+            })()}
+          </p>
+        ) : null}
         {profiles.length === 0 ? <p className="mt-2 text-xs text-muted">No coach profiles yet.</p> : (
           <ul className="mt-2 space-y-2">
             {profiles.map((profile) => {
@@ -250,6 +366,7 @@ function ProductionPlayers({
                   <p className="font-semibold text-ink">{profile.label} · {ROLE_LABEL[profile.role]} · coach-configured</p>
                   <p className="text-muted">Listed: {names.join(", ") || "none"}. Available now: {open.join(", ") || "none of the listed champions"}.</p>
                   {unknown.length > 0 ? <p className="text-warn">Unknown champion {unknown.join(", ")}. These entries are not treated as available.</p> : null}
+                  <button type="button" className="mt-1 mr-3 text-cyan-ink" onClick={() => { setEditingId(profile.id); setLabel(profile.label); setRole(profile.role); setChampions(profile.champions); }}>Edit {profile.label}</button>
                   <button type="button" className="mt-1 text-cyan-ink" onClick={() => save(profiles.filter((item) => item.id !== profile.id))}>Remove {profile.label}</button>
                 </li>
               );
@@ -316,6 +433,41 @@ export function PlayerScoutPanel({
       </dl>
 
       <RoleMatrix c9Players={c9Players} opponentPlayers={opponentPlayers} opponentName={opponentName} />
+
+      {(() => {
+        const unavailable = state
+          ? [
+              ...spentForGame(state, state.activeGameIndex),
+              ...(state.games.find((game) => game.gameIndex === state.activeGameIndex)?.priorityBans ?? []),
+            ]
+          : [];
+        const remaining = remainingObservedOptions(opponentPlayers, unavailable);
+        const shared = sharedObservedChampions(opponentPlayers);
+        const tightest = remaining[0];
+        return (
+          <div className="rounded-md border border-line bg-surface-raised px-3 py-3">
+            <p className="eyebrow">Observed options after the current draft</p>
+            <p className="mt-1 text-xs text-muted">
+              Counts use champions this player has already picked in the local sample. A champion they have never picked is not treated as impossible.
+            </p>
+            {tightest ? (
+              <p className="mt-2 text-xs text-ink">
+                Fewest remaining observed champions: {tightest.name}
+                {tightest.role ? ` · ${ROLE_LABEL[tightest.role]}` : ""} · {tightest.remainingChampionIds.length} of {tightest.observedChampionIds.length} observed picks still available.
+              </p>
+            ) : (
+              <p className="mt-2 text-xs text-faint">No current-roster player rows in this scope.</p>
+            )}
+            {shared.length > 0 ? (
+              <p className="mt-1 text-xs text-muted">
+                Shared observed champions: {shared.slice(0, 4).map((entry) => `${championName(entry.championId)} (${entry.playerNames.join(", ")})`).join("; ")}.
+              </p>
+            ) : (
+              <p className="mt-1 text-xs text-faint">No observed champion is shared by two current-roster players in this scope.</p>
+            )}
+          </div>
+        );
+      })()}
 
       <div className="grid gap-4 xl:grid-cols-2">
         <section className="rounded-md border border-line bg-surface-raised px-3 py-3" aria-label={`${opponentName} player profiles`}>

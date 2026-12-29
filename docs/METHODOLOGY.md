@@ -17,6 +17,7 @@ Cloud9 LoL coaching prep for Fearless series still fragments across spreadsheets
 - Champions **picked** in a series game are unavailable for the remainder of the series for either side.
 - **Bans do not** remove champions from the Fearless pool.
 - Locking G*n* spends **both sides' picks** into `spentChampions` and advances the active game index.
+- When role pools are supplied, a complete game can be locked only if five distinct champions can be assigned to five distinct roles. Champion count is not role feasibility. An explicit off-meta override can lock a Fearless-legal draft that those pools cannot assign; the override does not make the composition role-feasible.
 - Planned picks that collide with the spent pool are blocked at lock time and highlighted as pool stress.
 
 ## Tendency definitions
