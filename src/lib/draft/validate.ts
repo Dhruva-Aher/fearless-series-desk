@@ -4,6 +4,7 @@ import { maxGames } from "@/lib/fearless/engine";
 import type { RolePools } from "@/lib/scenario/feasibility";
 import type { SeriesState } from "@/lib/types";
 import { assessComposition, type CompositionAssessment } from "./composition";
+import { evaluateJointFeasibility } from "./joint-feasibility";
 
 export interface DraftValidationContext {
   c9Pools?: RolePools | null;
@@ -87,6 +88,34 @@ export function assessGameDraft(
   }
   if (complete && (!poolsProvided.c9 || !poolsProvided.opponent)) {
     reasons.push("Role pools are incomplete, so this lock checks Fearless rules only. Role feasibility stays unknown.");
+  }
+  if (context.c9Pools && context.opponentPools) {
+    const joint = evaluateJointFeasibility({
+      c9Picks: game.plannedPicks,
+      opponentPicks: game.opponentPicks,
+      c9Pools: context.c9Pools,
+      opponentPools: context.opponentPools,
+      unavailableChampionIds: unavailable,
+      bannedChampionIds: game.priorityBans,
+      requireComplete: complete,
+      label: `Game ${gameIndex}`,
+    });
+    if (!joint.feasible && joint.status !== "insufficient-information") {
+      reasons.push(joint.explanation);
+      if (complete && !context.allowOffMeta) {
+        roleBlocks.push({
+          status: "role-infeasible",
+          legal: true,
+          feasible: false,
+          assignments: [],
+          uncoveredRoles: joint.roles,
+          contestedChampionIds: joint.championIds,
+          unknownChampionIds: [],
+          explanations: [joint.explanation],
+          replacements: [],
+        });
+      }
+    }
   }
 
   const fearlessBlocks = fearlessIssues.filter((issue) => issue.kind !== "incomplete");

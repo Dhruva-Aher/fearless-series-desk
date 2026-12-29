@@ -1,37 +1,52 @@
 # Demonstration script
 
-Target length: under three minutes. Use only behavior present in the desk. Do not claim win probability, roster mastery, or a predictive advantage.
+Target length: under three minutes. Use only behavior present in the desk. Do not claim win probability, roster mastery, or a predictive advantage. The Game 5 pools are hypothetical.
 
-Start from a fresh browser session. The desk opens on **Overview**.
+Start from a fresh browser session at the public desk. The desk opens on **Overview** for Cloud9 versus FlyQuest, Bo3.
+
+Verified on the local production build at 1440×900. Counts below are scenario counts from that run, not stored slogans. If the coach changes a pick, ban, or budget, read the recalculated panel.
 
 ## 0:00–0:20 — The coaching problem
 
-Fearless prep is a series problem: a champion picked now is gone later, and a full-looking plan can still fail a role assignment. Point at the opponent, format, game, and the primary coaching decision.
+Point at the opponent, format, and the primary coaching decision. On the fresh Bo3 desk the decision is the historical ban frequency: FlyQuest most often banned Ziggs, 14/32. Say this is a sample frequency, not a prediction of the next draft.
 
 ## 0:20–0:40 — Opponent evidence
 
-Show the opponent's most observed ban and pick with `count/sample`. Say these are historical set frequencies. They are not a prediction of the next draft.
+Show Ziggs 14/32 and Rumble 6/32. On the public host this is the Cloud9 snapshot: 142 Cloud9 games, 32 against FlyQuest. Local league scopes and historical replay stay unavailable without the authorized GRID folder.
 
-## 0:40–1:05 — A plan that looks legal
+## 0:40–1:20 — Load the Game 5 tradeoff and stress the plan
 
-Open **Explore Game 5 tradeoffs**. The pools are labelled hypothetical. After Game 1 lists are full, Overview projects later reserved games as if those planned picks are spent.
+Click **Explore Game 5 tradeoffs**. Keep Game 1 on Sejuani.
 
-## 1:05–1:40 — Stress test, witness, repair
+Expected open-plan read:
 
-On Overview, keep the one-action budget. The desk should show a later-game break, for example a Game 5 ban that leaves one role with no remaining champion, plus a one-change repair that spends that champion earlier. Preview the repair, apply it, and confirm the same disruption no longer breaks the plan. Say survival counts are scenario counts, not win probabilities. Lock Games 1–4 only when the walkthrough needs the Game 5 board.
+- Game 5 jungle if Sejuani stays: Graves, Kindred.
+- Game 5 jungle if Kindred is used: Graves, Sejuani.
 
-On Game 5, **Opponent takes Graves** must not report success if Graves is banned, spent, or already selected. Completion keeps champions already selected.
+On Overview, set the disruption budget to one opponent action. In the verified run the projected plan tested 15 legal action sets, 12 survived, and 3 broke. The witness was a Game 5 Aphelios ban that left bot with no remaining champion. The break count is the number of tested action sets that failed.
 
-## 1:40–2:10 — Historical comparison, local only
+Set the budget to two. The same open plan tested 118 sets, 68 survived, and 50 broke: 3 single-action and 47 two-action. Six representative witnesses were stored. Do not describe 50 breaks as one witness.
 
-If the authorized GRID folder is present and `npm run corpus:build` has been run, open **Scouting**. Switch from opponent versus Cloud9 to opponent versus all local teams and point at the different sample sizes. Then open **Historical time travel**. Stop after Game 2 of a local Cloud9 series with later games. Show spent champions and earlier ban frequencies. Reveal the later games only after the prediction is on screen. Say the later result is an observed outcome, not proof that a different plan would have won.
+## 1:20–1:55 — Intervention, repair, alternate branch
 
-On the public host, this panel stays unavailable. Use the hypothetical Game 5 exercise instead.
+Preview the intervention, then preview the first repair: replace Zeri with Aphelios in Game 4. The same Aphelios ban no longer breaks the plan. The matched comparison reused the original tested sets. In the verified run the repaired plan still broke 2 of 14 still-legal original sets, and 1 original set was no longer legal. The re-run found a remaining Game 5 LeBlanc ban. Say the repair is the smallest verified repair found, and that it can leave another break.
 
-## 2:10–2:30 — Coaching report
+Apply the repair, confirm Game 4 now lists Aphelios, then **Undo last plan change** and confirm Zeri returns.
 
-Open **Report** or print. The sheet uses the series state, stress-test explanation, witness, and repair. Public player rows are absent.
+Apply **Kindred** in Game 1. The current call should say Kindred is planned and that Game 5 jungle if this plan holds is Graves, Sejuani. The user can still ban Graves, let the opponent take Graves, ban Lulu, or visit Game 1; the outlook recalculates.
 
-## 2:30–2:50 — Limits and implementation
+Verified consequences after Games 1–4 are locked and Game 5 is still empty:
 
-Feasibility is unique-champion matching. The inspected historical recommendation sample does not show a reliable gain over simple baselines. JetBrains evidence is the committed IDE configuration and guidelines. Do not invent a Junie session.
+- Ban Graves: Game 5 jungle options become Kindred, with 2 distinct five-role assignments remaining.
+- Opponent takes Graves: the same jungle reduction, and existing C9 selections stay in place.
+- Ban Lulu: Game 5 jungle options become none, and support cannot cover five roles. The stress test reports the plan already infeasible.
+
+## 1:55–2:25 — Complete, lock, print
+
+Complete remaining roles, lock Game 5, and open **Report**. Both completed default branches printed as one landscape A4 page. The locked sheet says Game 5 is locked and the series is locked. It does not keep the instruction that Game 5 is left open.
+
+A long custom win condition is truncated on the first page and continued under **Continuation · coaching notes**.
+
+## 2:25–2:50 — Limits
+
+Feasibility is unique-champion matching. When opponent pools are incomplete, the public desk checks Cloud9 only and does not treat missing opponent evidence as infeasibility. Survival counts are scenario counts. The Game 5 exercise is hypothetical. No professional team is claimed to use this desk. JetBrains evidence is the committed IDE configuration. This overhaul was not a Junie session.

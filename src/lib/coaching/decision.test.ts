@@ -115,6 +115,40 @@ describe("coaching decision selector", () => {
     expect(decision.headline).not.toMatch(/depends on Kindred/i);
   });
 
+  it("keeps the open-game joint check when another tab is viewed", () => {
+    const pools = bo5TradeoffRolePools();
+    const state = {
+      ...createBo5TradeoffPlan(),
+      activeGameIndex: 5 as const,
+    };
+    const decision = selectCoachingDecision({
+      state,
+      opponentName: "FlyQuest",
+      pack,
+      patchLabel: "All patches",
+      exercisePools: pools,
+      rankingsReady: true,
+    });
+    expect(decision.category).not.toBe("role-conflict");
+    expect(decision.headline).not.toMatch(/Game 5 cannot cover/);
+  });
+
+  it("reports a joint pool conflict instead of a C9-only feasible call", () => {
+    const decision = selectCoachingDecision({
+      state: createEmptySeries({ format: "Bo3", opponentId: "fly", patch: "15.22" }),
+      opponentName: "FlyQuest",
+      pack,
+      patchLabel: "All patches",
+      exercisePools: {
+        c9: { top: ["ksante"], jungle: ["vi"], mid: ["azir"], bot: ["jinx"], support: ["lulu"] },
+        opponent: { top: ["ornn"], jungle: ["vi"], mid: ["ahri"], bot: ["varus"], support: ["rell"] },
+      },
+      rankingsReady: true,
+    });
+    expect(decision.category).toBe("role-conflict");
+    expect(decision.explanation).toMatch(/Both teams require Vi for jungle/);
+  });
+
   it("names the support shortage after Lulu is banned", () => {
     const pools = bo5TradeoffRolePools();
     const context = { c9Pools: pools.c9, opponentPools: pools.opponent };

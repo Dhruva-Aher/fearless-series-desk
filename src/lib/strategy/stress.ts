@@ -1,5 +1,5 @@
 import { championName } from "@/lib/data/champions";
-import { diagnoseRoleConflict } from "@/lib/draft/conflict";
+import { evaluateJointFeasibility } from "@/lib/draft/joint-feasibility";
 import { isGameLocked } from "@/lib/fearless/locks";
 import { COMPETITIVE_ROLES, type RolePools } from "@/lib/scenario/feasibility";
 import type { CompetitiveRole, SeriesState } from "@/lib/types";
@@ -39,9 +39,17 @@ export interface StressResult {
   status: "already-impossible" | "survives-tested-actions" | "breaks-after-tested-actions" | "unknown-bounded";
   testedDisruptions: number;
   survivedDisruptions: number;
+  brokenDisruptions: number;
+  invalidDisruptions: number;
+  skippedDisruptions: number;
+  unevaluatedDisruptions: number;
+  singleActionBreaks: number;
+  twoActionBreaks: number;
   minimumBreakingBudget: number | null;
   breakingDisruptions: Disruption[];
   breakingDisruptionCount: number;
+  storedWitnessCount: number;
+  evaluatedSets: Disruption[][];
   projected: boolean;
   witness: StressWitness | null;
   repairs: StressRepair[];
@@ -89,7 +97,11 @@ function gameInStressScope(state: SeriesState, gameIndex: number): boolean {
   return projectedLaterGames(state).includes(gameIndex);
 }
 
-function diagnoseGame(state: SeriesState, gameIndex: number, pools: RolePools) {
+function diagnoseGame(
+  state: SeriesState,
+  gameIndex: number,
+  pools: { c9: RolePools; opponent: RolePools | null },
+) {
   const game = state.games.find((candidate) => candidate.gameIndex === gameIndex);
   if (!game) {
     return { feasible: false, roles: [...COMPETITIVE_ROLES], explanation: `Game ${gameIndex} is missing.`, championIds: [] as string[] };
@@ -104,18 +116,23 @@ function diagnoseGame(state: SeriesState, gameIndex: number, pools: RolePools) {
       explanation: `Game ${gameIndex} plan still lists ${blockedPlan.map(championName).join(", ")}, which is banned, spent, or taken by the opponent.`,
     };
   }
-  const diagnosis = diagnoseRoleConflict({
-    pools,
-    assignedChampionIds: game.plannedPicks,
-    unavailableChampionIds: [...spent, ...game.opponentPicks],
+  const locked = isGameLocked(state, game.gameIndex);
+  const diagnosis = evaluateJointFeasibility({
+    c9Picks: game.plannedPicks,
+    opponentPicks: game.opponentPicks,
+    c9Pools: pools.c9,
+    opponentPools: pools.opponent,
+    unavailableChampionIds: spent,
     bannedChampionIds: game.priorityBans,
+    requireComplete: locked,
     label: `Game ${gameIndex}`,
   });
   return {
     feasible: diagnosis.feasible,
-    roles: diagnosis.uncoveredRoles,
-    championIds: diagnosis.witness?.championIds ?? [],
+    roles: diagnosis.roles,
+    championIds: diagnosis.championIds,
     explanation: diagnosis.explanation,
+    status: diagnosis.status,
   };
 }
 
@@ -148,7 +165,7 @@ function seriesLegalityWitness(state: SeriesState): StressWitness | null {
           gameIndex: game.gameIndex,
           roles: [],
           championIds: [championId],
-          explanation: `Game ${game.gameIndex} both bans and picks ${championName(championId)}.`,
+          explanation: `Game ${game.gameIndex} planned ${championName(championId)}, and that champion is also banned, so the recorded plan is no longer legal.`,
         };
       }
     }
@@ -165,7 +182,7 @@ export function evaluatePlanFeasibility(
   if (illegal) return { feasible: false, witness: illegal };
   for (const game of state.games) {
     if (!gameInStressScope(state, game.gameIndex)) continue;
-    const diagnosis = diagnoseGame(state, game.gameIndex, pools.c9);
+    const diagnosis = diagnoseGame(state, game.gameIndex, pools);
     if (!diagnosis.feasible) {
       return {
         feasible: false,
@@ -283,7 +300,14 @@ function repairsForGame(
     ...game.opponentPicks,
     ...game.priorityBans,
   ]);
-  const candidates = poolIds(pools.c9).filter((id) => !spent.has(id));
+  const witnessRoles = new Set(
+    evaluatePlanFeasibility(broken, pools).witness?.roles ?? [],
+  );
+  const roleCandidates = poolIds(pools.c9).filter((id) => !spent.has(id) && (
+    witnessRoles.size === 0
+    || [...witnessRoles].some((role) => (pools.c9[role] ?? []).includes(id))
+  ));
+  const candidates = roleCandidates.length > 0 ? roleCandidates : poolIds(pools.c9).filter((id) => !spent.has(id));
   const repairs: StressRepair[] = [];
   const outgoingOptions = game.plannedPicks.length > 0 ? [...game.plannedPicks].sort((a, b) => a.localeCompare(b)) : [null];
 
@@ -400,9 +424,17 @@ export function stressTestPlan(
       status: "already-impossible",
       testedDisruptions: 0,
       survivedDisruptions: 0,
+      brokenDisruptions: 0,
+      invalidDisruptions: 0,
+      skippedDisruptions: 0,
+      unevaluatedDisruptions: 0,
+      singleActionBreaks: 0,
+      twoActionBreaks: 0,
       minimumBreakingBudget: 0,
       breakingDisruptions: [],
       breakingDisruptionCount: 0,
+      storedWitnessCount: baseline.witness ? 1 : 0,
+      evaluatedSets: [],
       projected,
       witness: baseline.witness,
       repairs: repairsFor(state, state, pools, []),
@@ -415,23 +447,40 @@ export function stressTestPlan(
   const candidates = candidateDisruptions(state, pools);
   let tested = 0;
   let survived = 0;
+  let brokenCount = 0;
+  let invalid = 0;
+  let skipped = 0;
+  let unevaluated = 0;
+  let singleActionBreaks = 0;
+  let twoActionBreaks = 0;
   let breaking: Disruption[] = [];
   let witness: StressWitness | null = null;
   let brokenState: SeriesState | null = null;
   const budgetOneBreaks: Array<{ disruptions: Disruption[]; witness: StressWitness | null; broken: SeriesState }> = [];
+  const storedWitnesses: StressWitness[] = [];
+  const evaluatedSets: Disruption[][] = [];
 
   const consider = (disruptions: Disruption[]) => {
     const next = withDisruption(state, disruptions);
-    if (!next) return;
+    if (!next) {
+      invalid += 1;
+      return;
+    }
     tested += 1;
+    evaluatedSets.push(disruptions.map((item) => ({ ...item })));
     const result = evaluatePlanFeasibility(next, pools);
     if (result.feasible) {
       survived += 1;
       return;
     }
+    brokenCount += 1;
     if (disruptions.length === 1) {
+      singleActionBreaks += 1;
       budgetOneBreaks.push({ disruptions, witness: result.witness, broken: next });
+    } else {
+      twoActionBreaks += 1;
     }
+    if (result.witness && storedWitnesses.length < 6) storedWitnesses.push(result.witness);
     if (breaking.length === 0 || disruptions.length < breaking.length) {
       breaking = disruptions;
       witness = result.witness;
@@ -443,7 +492,7 @@ export function stressTestPlan(
   if (budget >= 1) {
     for (const disruption of candidates) consider([disruption]);
   }
-  if (breaking.length === 0 && budget >= 2) {
+  if (budget >= 2) {
     const pairLimit = 6000;
     let pairs = 0;
     for (let i = 0; i < candidates.length; i += 1) {
@@ -451,12 +500,34 @@ export function stressTestPlan(
         pairs += 1;
         if (pairs > pairLimit) {
           bounded = true;
+          unevaluated += (candidates.length * (candidates.length - 1)) / 2 - (pairs - 1);
           break;
         }
-        consider([candidates[i], candidates[j]]);
+        const forward = [candidates[i], candidates[j]];
+        const reverse = [candidates[j], candidates[i]];
+        const forwardNext = withDisruption(state, forward);
+        const reverseNext = withDisruption(state, reverse);
+        const forwardKey = !forwardNext ? "invalid" : evaluatePlanFeasibility(forwardNext, pools).feasible ? "survive" : "break";
+        const reverseKey = !reverseNext ? "invalid" : evaluatePlanFeasibility(reverseNext, pools).feasible ? "survive" : "break";
+        if (forwardKey === "invalid" && reverseKey === "invalid") {
+          skipped += 1;
+          continue;
+        }
+        if (forwardKey !== "invalid" && reverseKey !== "invalid" && forwardKey === reverseKey) {
+          consider(forward);
+          continue;
+        }
+        if (forwardKey !== "invalid") consider(forward);
+        else skipped += 1;
+        if (reverseKey !== "invalid") consider(reverse);
+        else skipped += 1;
       }
       if (bounded) break;
     }
+  }
+
+  if (tested !== survived + brokenCount) {
+    throw new Error(`Stress accounting drifted: evaluated ${tested}, survived ${survived}, broken ${brokenCount}.`);
   }
 
   if (breaking.length === 0) {
@@ -467,14 +538,22 @@ export function stressTestPlan(
       status: bounded ? "unknown-bounded" : "survives-tested-actions",
       testedDisruptions: tested,
       survivedDisruptions: survived,
+      brokenDisruptions: 0,
+      invalidDisruptions: invalid,
+      skippedDisruptions: skipped,
+      unevaluatedDisruptions: unevaluated,
+      singleActionBreaks: 0,
+      twoActionBreaks: 0,
       minimumBreakingBudget: null,
       breakingDisruptions: [],
       breakingDisruptionCount: 0,
+      storedWitnessCount: 0,
+      evaluatedSets,
       projected,
       witness: null,
       repairs: [],
       searchCoverage: bounded
-        ? `Search stopped after ${tested} opponent action sets. This bounded result is not a proven global survival claim. Survival remains a scenario count, not a win probability.`
+        ? `Search stopped after ${tested} opponent action sets. ${unevaluated} pair candidates were not evaluated. This bounded result is not a proven global survival claim. Survival remains a scenario count, not a win probability.`
         : `Tested ${tested} legal opponent action set${tested === 1 ? "" : "s"} within budget ${budget}. Survival is a scenario count, not a win probability.`,
       bounded,
       explanation: tested === 0
@@ -513,7 +592,6 @@ export function stressTestPlan(
   const witnessText = breakingWitness === null
     ? "no legal five-role assignment remains."
     : breakingWitness.explanation;
-  const breakCount = budgetOneBreaks.length > 0 ? budgetOneBreaks.length : 1;
   const projectionNote = projected
     ? " Later games are tested as a projection: earlier planned picks are treated as spent, and the opponent acts in the later unlocked game."
     : "";
@@ -522,15 +600,65 @@ export function stressTestPlan(
     status: "breaks-after-tested-actions",
     testedDisruptions: tested,
     survivedDisruptions: survived,
+    brokenDisruptions: brokenCount,
+    invalidDisruptions: invalid,
+    skippedDisruptions: skipped,
+    unevaluatedDisruptions: unevaluated,
+    singleActionBreaks,
+    twoActionBreaks,
     minimumBreakingBudget: breaking.length,
     breakingDisruptions: breaking,
-    breakingDisruptionCount: breakCount,
+    breakingDisruptionCount: brokenCount,
+    storedWitnessCount: storedWitnesses.length,
+    evaluatedSets,
     projected,
     witness: breakingWitness,
     repairs,
-    searchCoverage: `Searched ${tested} legal opponent bans and picks against the configured C9 pool, budget ${budget}. ${survived} survived. ${breakCount} tested action set${breakCount === 1 ? "" : "s"} broke the plan. This is a scenario count, not a win probability.${projectionNote}${bounded ? " The pair search stopped at its bound, so this is not a proven smallest global break." : ""}`,
+    searchCoverage: `Searched ${tested} legal opponent bans and picks against the configured pools, budget ${budget}. ${survived} survived. ${brokenCount} tested action set${brokenCount === 1 ? "" : "s"} broke the plan (${singleActionBreaks} single-action, ${twoActionBreaks} two-action). ${storedWitnesses.length} representative witness${storedWitnesses.length === 1 ? "" : "es"} stored. This is a scenario count, not a win probability.${projectionNote}${bounded ? " The pair search stopped at its bound, so this is not a proven smallest global break." : ""}`,
     bounded,
     explanation: `The plan is feasible now. If the opponent uses ${names}, ${witnessText}`,
+  };
+}
+
+export interface MatchedDisruptionComparison {
+  matchedTested: number;
+  matchedSurvived: number;
+  matchedBroken: number;
+  noLongerLegal: number;
+  repairedSearchTested: number;
+  repairedSearchBroken: number;
+  newlyLegalOrIllegal: boolean;
+}
+
+/** Re-score the original tested sets on a repaired plan before comparing search totals. */
+export function compareMatchedDisruptions(
+  repaired: SeriesState,
+  originalSets: readonly (readonly Disruption[])[],
+  pools: { c9: RolePools; opponent: RolePools | null },
+  repairedSearch: Pick<StressResult, "testedDisruptions" | "breakingDisruptionCount">,
+): MatchedDisruptionComparison {
+  let matchedTested = 0;
+  let matchedSurvived = 0;
+  let matchedBroken = 0;
+  let noLongerLegal = 0;
+  for (const disruptions of originalSets) {
+    const next = withDisruption(repaired, disruptions);
+    if (!next) {
+      noLongerLegal += 1;
+      continue;
+    }
+    matchedTested += 1;
+    if (evaluatePlanFeasibility(next, pools).feasible) matchedSurvived += 1;
+    else matchedBroken += 1;
+  }
+  return {
+    matchedTested,
+    matchedSurvived,
+    matchedBroken,
+    noLongerLegal,
+    repairedSearchTested: repairedSearch.testedDisruptions,
+    repairedSearchBroken: repairedSearch.breakingDisruptionCount,
+    newlyLegalOrIllegal: noLongerLegal > 0 || repairedSearch.testedDisruptions !== originalSets.length,
   };
 }
 

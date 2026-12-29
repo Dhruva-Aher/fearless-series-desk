@@ -58,9 +58,15 @@ export function LocalScopePanel({
         Keep opponent context separate from the league baseline
       </h2>
       {available === false ? (
-        <p className="mt-2 text-sm text-muted">
-          {reason || "Public mode keeps the Cloud9 head-to-head snapshot. Broader local scopes need the authorized GRID folder."}
-        </p>
+        <div className="mt-2 space-y-1 text-sm text-muted">
+          <p>{reason || "Public mode keeps the Cloud9 head-to-head snapshot. Broader local scopes need the authorized GRID folder."}</p>
+          <p>
+            Verified historical aggregate: use the opponent ban and pick counts on this Scouting view. Those figures come from the public Cloud9 snapshot and include sample sizes.
+          </p>
+          <p>
+            Locally available restricted analysis: opponent-versus-all-teams, league baseline, and series replay stay off this host. Hypothetical Game 5 pools and coach-entered profiles remain available for planning.
+          </p>
+        </div>
       ) : null}
       {available ? (
         <div className="mt-3 flex flex-wrap gap-2">

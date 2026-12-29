@@ -14,7 +14,7 @@
 - The Game 5 exercise is a labelled hypothetical plan, not a historical Cloud9 series.
 - The local league corpus contains 1,695 eligible games, but the public host still publishes only the Cloud9 aggregate snapshot.
 - Local scouting scopes can separate opponent-versus-Cloud9, opponent-versus-all-local-teams, Cloud9-versus-all-local-teams, and the league team-game baseline. Those scopes are unavailable on the public host.
-- A local walk-forward ban-set check found recent team frequency covering 26.4% of later bans in a five-name list, against 15.6% for the league baseline. That target is game-level ban-set coverage, not next-action accuracy.
+- A local date-frozen walk-forward ban-set check found recent team frequency covering 24.0% of later bans in a five-name list, against 15.7% for the league baseline. Same-team coverage is 19.3%. Series-bootstrap 95% intervals on that split are 23.0%–25.0%, 14.9%–16.5%, and 18.3%–20.2%. That target is game-level ban-set coverage, not next-action accuracy. Eighteen games on the warmup cutoff date were not scored.
 - Historical time travel requires the authorized local GRID folder and a local corpus build. It is unavailable on the public host.
 - A retrospective stress-utility check abstained on later Cloud9 games because those historical picks are outside the illustrative role tags.
 - `completedFirst` objective flags in the local end state are not exclusive, so they are not shown as first-dragon control.

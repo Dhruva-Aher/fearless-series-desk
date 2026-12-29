@@ -7,6 +7,7 @@ import type { RolePools } from "@/lib/scenario/feasibility";
 import type { SeriesState } from "@/lib/types";
 import {
   applyDisruptionsForPreview,
+  compareMatchedDisruptions,
   evaluatePlanFeasibility,
   previewRepair,
   stressTestPlan,
@@ -21,19 +22,26 @@ export function SeriesStressPanel({
   onApply,
   onUndo,
   canUndo = false,
+  onRestore,
+  canRestore = false,
   budget,
   onBudgetChange,
+  result: providedResult,
 }: {
   state: SeriesState;
   pools: { c9: RolePools; opponent: RolePools | null };
+  result?: StressResult;
   hypothetical: boolean;
   onApply: (next: SeriesState) => void;
   onUndo?: () => void;
   canUndo?: boolean;
+  onRestore?: () => void;
+  canRestore?: boolean;
   budget: 0 | 1 | 2;
   onBudgetChange: (budget: 0 | 1 | 2) => void;
 }) {
   const [preview, setPreview] = useState<StressRepair | null>(null);
+  const [previewIntervention, setPreviewIntervention] = useState(false);
   const [appliedRepair, setAppliedRepair] = useState<StressRepair | null>(null);
   useEffect(() => {
     setPreview(null);
@@ -42,7 +50,8 @@ export function SeriesStressPanel({
   useEffect(() => {
     if (!canUndo) setAppliedRepair(null);
   }, [canUndo]);
-  const result: StressResult = useMemo(() => stressTestPlan(state, pools, budget), [state, pools, budget]);
+  const computed = useMemo(() => providedResult ?? stressTestPlan(state, pools, budget), [providedResult, state, pools, budget]);
+  const result: StressResult = computed;
   const previewState = preview ? previewRepair(state, preview) : null;
   const previewResult = previewState ? stressTestPlan(previewState, pools, budget) : null;
   const previewDisruption = previewState && result.breakingDisruptions.length > 0
@@ -53,6 +62,9 @@ export function SeriesStressPanel({
     && evaluatePlanFeasibility(previewState, pools).feasible
     && (!previewDisruption || evaluatePlanFeasibility(previewDisruption, pools).feasible),
   );
+  const matched = previewState && previewResult
+    ? compareMatchedDisruptions(previewState, result.evaluatedSets, pools, previewResult)
+    : null;
   const broken = result.breakingDisruptions.length > 0
     ? applyDisruptionsForPreview(state, result.breakingDisruptions)
     : null;
@@ -83,8 +95,20 @@ export function SeriesStressPanel({
       <p className="mt-2 text-xs text-faint">
         {hypothetical
           ? "Hypothetical exercise pools. Not a live roster and not a historical recommendation. Survival counts are not win probabilities."
-          : "Uses the current illustrative or coach-configured pools. Survival counts are not win probabilities."}
+          : pools.opponent
+            ? "Uses the current illustrative or coach-configured pools. Survival counts are not win probabilities."
+            : "Opponent role pools are incomplete, so this check covers Cloud9 only. Missing opponent evidence is not treated as infeasibility. Survival counts are not win probabilities."}
       </p>
+      {onRestore && canRestore ? (
+        <button
+          type="button"
+          className="mt-2 touch-target border border-line-strong px-2 py-1 text-xs font-semibold text-ink disabled:opacity-40"
+          disabled={!canRestore}
+          onClick={onRestore}
+        >
+          Restore original scenario
+        </button>
+      ) : null}
 
       <ol className="mt-3 grid gap-2 sm:grid-cols-5">
         {state.games.map((game) => (
@@ -110,9 +134,31 @@ export function SeriesStressPanel({
       <p className="mt-1 text-xs text-muted">
         Tested {result.testedDisruptions} · survived {result.survivedDisruptions}
         {result.breakingDisruptionCount > 0 ? ` · broke ${result.breakingDisruptionCount}` : ""}
+        {result.singleActionBreaks > 0 || result.twoActionBreaks > 0
+          ? ` · ${result.singleActionBreaks} single-action · ${result.twoActionBreaks} two-action`
+          : ""}
         {result.minimumBreakingBudget !== null ? ` · smallest breaking budget ${result.minimumBreakingBudget}` : ""}
         {result.projected ? " · later games projected from the planned spends" : ""}
+        {result.bounded ? " · bounded search, not exhaustive" : ""}
       </p>
+      {result.breakingDisruptions.length > 0 ? (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="touch-target border border-line-strong px-2 py-1 text-xs font-semibold text-ink"
+            onClick={() => setPreviewIntervention((value) => !value)}
+          >
+            {previewIntervention ? "Hide intervention preview" : "Preview intervention"}
+          </button>
+        </div>
+      ) : null}
+      {previewIntervention && broken ? (
+        <p className="mt-2 text-xs text-muted">
+          Preview only. Game {result.breakingDisruptions[0]?.gameIndex} after {result.breakingDisruptions.map((item) => `${item.kind} ${championName(item.championId)}`).join(" + ")}:
+          {" "}C9 {broken.games.find((game) => game.gameIndex === result.breakingDisruptions[0]?.gameIndex)?.plannedPicks.map(championName).join(", ") || "no picks yet"}.
+          {" "}This intervention is legal because the champion is unspent and the target game is unlocked.
+        </p>
+      ) : null}
       {result.witness ? (
         <div className="mt-2 border border-warn/40 px-3 py-2">
           <p className="text-sm text-warn">
@@ -140,8 +186,8 @@ export function SeriesStressPanel({
 
       {result.repairs.length > 0 ? (
         <div className="mt-3 space-y-2">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted">Minimum-change repairs</p>
-          {result.repairs.slice(0, 3).map((repair) => (
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted">Smallest verified repair found</p>
+          {result.repairs.map((repair) => (
             <div key={`${repair.explanation}-${repair.incomingChampionId}`} className="flex flex-wrap items-center gap-2 border border-line px-2 py-2">
               <p className="text-sm text-ink">
                 {repair.explanation} {repair.changedSelections} change{repair.changedSelections === 1 ? "" : "s"}.
@@ -176,6 +222,18 @@ export function SeriesStressPanel({
           </p>
           <p className="mt-1 text-sm text-ink">Re-run: {previewResult.explanation}</p>
           <p className="mt-1 text-xs text-muted">{previewResult.searchCoverage}</p>
+          <p className="mt-1 text-xs text-muted">
+            Matched comparison reuses the original tested sets under the same pools and budget.
+            Original broke {result.breakingDisruptionCount} of {result.testedDisruptions} tested sets.
+            {matched
+              ? ` On those same sets, the repaired plan broke ${matched.matchedBroken} of ${matched.matchedTested} still-legal sets`
+              : ""}
+            {matched && matched.noLongerLegal > 0 ? `; ${matched.noLongerLegal} original set${matched.noLongerLegal === 1 ? "" : "s"} ${matched.noLongerLegal === 1 ? "is" : "are"} no longer legal after the repair` : ""}.
+            {matched?.newlyLegalOrIllegal
+              ? ` The repaired search separately tested ${matched.repairedSearchTested} sets and broke ${matched.repairedSearchBroken}; newly legal or illegal sets are not treated as the same comparison.`
+              : ` The repaired search tested the same ${previewResult.testedDisruptions} sets.`}
+            {previewResult.breakingDisruptionCount > 0 ? " The repair can still leave another legal break." : " No tested disruption broke the repaired plan."}
+          </p>
           <button type="button" className="mt-2 text-xs font-semibold text-cyan-ink underline" onClick={() => setPreview(null)}>
             Close preview
           </button>

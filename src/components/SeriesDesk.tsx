@@ -19,6 +19,7 @@ import { recommendWithModel } from "@/lib/analytics/models";
 import { championRestriction, createEmptySeries, hasPlanContent } from "@/lib/fearless/engine";
 import { applyChampionSelection } from "@/lib/fearless/actions";
 import { applyChampionScenario, championRolePools, illustrativeC9RolePools } from "@/lib/scenario/simulate";
+import { rolePoolsCoverAllRoles } from "@/lib/scenario/feasibility";
 import { championName } from "@/lib/data/champions";
 import type { SeriesFormat, SeriesState } from "@/lib/types";
 import { DemoGuide } from "./DemoGuide";
@@ -26,6 +27,7 @@ import { OnePager } from "./OnePager";
 import { PlayerScoutPanel } from "./PlayerScoutPanel";
 import { PoolStress } from "./PoolStress";
 import { selectCoachingDecision } from "@/lib/coaching/decision";
+import { stressTestPlan } from "@/lib/strategy/stress";
 import { PrepOverview } from "./PrepOverview";
 import { RightNowPanel } from "./RightNowPanel";
 import { ScenarioSimulator } from "./ScenarioSimulator";
@@ -60,6 +62,7 @@ export function SeriesDesk() {
   const [tradeoffDemo, setTradeoffDemo] = useState(false);
   const [stressBudget, setStressBudget] = useState<0 | 1 | 2>(1);
   const [undoState, setUndoState] = useState<SeriesState | null>(null);
+  const [scenarioOrigin, setScenarioOrigin] = useState<SeriesState | null>(null);
   const [focusChampionId, setFocusChampionId] = useState<string | undefined>();
   const [controlsOpen, setControlsOpen] = useState(false);
   const [completionNote, setCompletionNote] = useState<string | null>(null);
@@ -173,6 +176,7 @@ export function SeriesDesk() {
     setPatch("all");
     setTradeoffDemo(false);
     setUndoState(null);
+    setScenarioOrigin(null);
     setCompletionNote(null);
     setFocusChampionId(undefined);
     setWorkspace("overview");
@@ -194,6 +198,7 @@ export function SeriesDesk() {
     setState(createFlyQuestDemoPlan());
     setTradeoffDemo(false);
     setUndoState(null);
+    setScenarioOrigin(null);
     setCompletionNote(null);
     setWorkspace("draft");
   }
@@ -205,7 +210,9 @@ export function SeriesDesk() {
     setFormat("Bo5");
     setPatch("all");
     setWorkspace("overview");
-    setState(createBo5TradeoffPlan());
+    const next = createBo5TradeoffPlan();
+    setState(next);
+    setScenarioOrigin(next);
     setTradeoffDemo(true);
     setUndoState(null);
     setCompletionNote(null);
@@ -228,17 +235,23 @@ export function SeriesDesk() {
     ? undefined
     : demoComparison.mode === "locked"
       ? formatGame5Outlook(demoComparison)
-      : `Keep Sejuani or use Kindred. Game 5 jungle if Sejuani stays: ${demoComparison.keep.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}. Game 5 jungle if Kindred is used: ${demoComparison.alternative.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}.`;
-  const lockPools = tradeoffDemo
-    ? bo5TradeoffRolePools()
-    : {
-        c9: illustrativeC9RolePools(),
-        opponent: championRolePools([
-          ...state.games.flatMap((game) => game.opponentPicks),
-          ...opponentObservedPickIds,
-        ]),
-        label: "Illustrative C9 tags and curated opponent champion roles.",
-      };
+      : state.games[0].plannedPicks.includes(BO5_TRADEOFF_ALTERNATE_ID)
+        ? `Kindred is planned in Game 1. Game 5 jungle if this plan holds: ${demoComparison.alternative.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}. Keeping Sejuani leaves Game 5 jungle ${demoComparison.keep.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}.`
+        : `Keep Sejuani or use Kindred. Game 5 jungle if Sejuani stays: ${demoComparison.keep.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}. Game 5 jungle if Kindred is used: ${demoComparison.alternative.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}.`;
+  const lockPools = useMemo(() => {
+    if (tradeoffDemo) return bo5TradeoffRolePools();
+    const observedOpponent = championRolePools([
+      ...state.games.flatMap((game) => game.opponentPicks),
+      ...opponentObservedPickIds,
+    ]);
+    return {
+      c9: illustrativeC9RolePools(),
+      opponent: rolePoolsCoverAllRoles(observedOpponent) ? observedOpponent : null,
+      label: "Illustrative C9 tags. Opponent roles stay unknown unless every role has observed evidence.",
+    };
+  }, [tradeoffDemo, state.games, opponentObservedPickIds]);
+  const stressPools = useMemo(() => ({ c9: lockPools.c9, opponent: lockPools.opponent }), [lockPools]);
+  const stressResult = useMemo(() => stressTestPlan(state, stressPools, stressBudget), [state, stressPools, stressBudget]);
   const selectClass =
     "touch-target w-full rounded-sm border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-medium normal-case tracking-normal text-ink";
   const patchLabel = patch === "all" ? "All patches" : `Patch ${patch}`;
@@ -562,12 +575,20 @@ export function SeriesDesk() {
           />
           <SeriesStressPanel
             state={state}
-            pools={{ c9: lockPools.c9, opponent: lockPools.opponent }}
+            pools={stressPools}
+            result={stressResult}
             hypothetical={tradeoffDemo}
             onApply={commitPlan}
             canUndo={undoState !== null}
+            canRestore={scenarioOrigin !== null}
             budget={stressBudget}
             onBudgetChange={setStressBudget}
+            onRestore={() => {
+              if (!scenarioOrigin) return;
+              setState(scenarioOrigin);
+              setUndoState(null);
+              setCompletionNote(null);
+            }}
             onUndo={() => {
               if (!undoState) return;
               setState(undoState);
@@ -658,8 +679,11 @@ export function SeriesDesk() {
             patchFilter={patch}
             playerIntelligence={snapshot?.playerIntelligence}
             exercisePools={tradeoffDemo}
-            stressPools={{ c9: lockPools.c9, opponent: lockPools.opponent }}
+            stressPools={stressPools}
             stressBudget={stressBudget}
+            stressResult={stressResult}
+            recommendation={tradeoffDemo && exerciseCall ? exerciseCall : decision.headline}
+            recommendationDetail={tradeoffDemo ? "Hypothetical Game 5 exercise. Survival counts are not win probabilities." : decision.explanation}
           />
         </div>
       </main>
@@ -675,8 +699,11 @@ export function SeriesDesk() {
           patchFilter={patch}
           playerIntelligence={snapshot?.playerIntelligence}
           exercisePools={tradeoffDemo}
-          stressPools={{ c9: lockPools.c9, opponent: lockPools.opponent }}
+          stressPools={stressPools}
           stressBudget={stressBudget}
+          stressResult={stressResult}
+          recommendation={tradeoffDemo && exerciseCall ? exerciseCall : decision.headline}
+          recommendationDetail={tradeoffDemo ? "Hypothetical Game 5 exercise. Survival counts are not win probabilities." : decision.explanation}
           sheetId="series-one-pager-print"
         />
       </div>

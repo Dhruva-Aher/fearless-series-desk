@@ -94,7 +94,12 @@ export function HistoricalReplayPanel() {
       <p className="eyebrow">Historical time travel</p>
       <h2 id="replay-heading" className="mt-1 text-base font-semibold text-ink">Inspect a series before the next game</h2>
       {available === false ? (
-        <p className="mt-2 text-sm text-muted">{reason || "Public mode does not load restricted match reconstructions."}</p>
+        <div className="mt-2 space-y-1 text-sm text-muted">
+          <p>{reason || "Public mode does not load restricted match reconstructions."}</p>
+          <p>
+            Use the labelled Game 5 exercise to inspect a series before the next game. That demonstration is hypothetical. It is not a professional match reconstruction.
+          </p>
+        </div>
       ) : null}
       {quality ? (
         <p className="mt-2 text-xs text-muted">

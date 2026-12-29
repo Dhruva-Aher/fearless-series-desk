@@ -1,7 +1,8 @@
 import { championName } from "@/lib/data/champions";
 import { assessComposition } from "@/lib/draft/composition";
+import { evaluateJointFeasibility } from "@/lib/draft/joint-feasibility";
 import { analyzeGame5Outlook } from "@/lib/data/tradeoff-comparison";
-import { spentForGame } from "@/lib/fearless/locks";
+import { isGameLocked, spentForGame } from "@/lib/fearless/locks";
 import { maxGames } from "@/lib/fearless/engine";
 import { confidenceFor } from "@/lib/insights/confidence";
 import { illustrativeC9RolePools } from "@/lib/scenario/simulate";
@@ -49,9 +50,14 @@ function activeGame(state: SeriesState) {
   return state.games.find((game) => game.gameIndex === state.activeGameIndex) ?? state.games[0];
 }
 
+function analyticalGame(state: SeriesState) {
+  return state.games.find((game) => !isGameLocked(state, game.gameIndex)) ?? activeGame(state);
+}
+
 export function selectCoachingDecision(input: DecisionInput): CoachingDecision {
   const { state, pack, opponentName } = input;
-  const game = activeGame(state);
+  const viewed = activeGame(state);
+  const game = analyticalGame(state);
   const pools = input.exercisePools?.c9 ?? illustrativeC9RolePools();
   const spent = new Set(spentForGame(state, game.gameIndex));
   const banned = new Set(game.priorityBans);
@@ -91,31 +97,6 @@ export function selectCoachingDecision(input: DecisionInput): CoachingDecision {
       destination: "draft",
       championId,
     };
-  }
-
-  if (game.plannedPicks.length > 0) {
-    const assessment = assessComposition({
-      championIds: game.plannedPicks,
-      pools,
-      unavailableChampionIds: [...spent, ...game.opponentPicks],
-      bannedChampionIds: game.priorityBans,
-      label: "The current C9 composition",
-    });
-    if (game.plannedPicks.length === 5 && !assessment.feasible) {
-      return {
-        category: "role-conflict",
-        headline: `Game ${game.gameIndex} cannot cover five roles.`,
-        explanation: assessment.explanations[0] ?? "The current picks do not assign five distinct roles.",
-        evidence: assessment.uncoveredRoles,
-        championIds: game.plannedPicks,
-        role: assessment.uncoveredRoles[0] ?? null,
-        gameIndex: game.gameIndex,
-        source: input.exercisePools ? "Game 5 exercise pools" : "Illustrative role tags",
-        uncertainty: "Role tags are coaching assumptions, not a roster.",
-        actionLabel: "Open the draft board",
-        destination: "draft",
-      };
-    }
   }
 
   if (state.format === "Bo5" && input.exercisePools && (state.lockedGames ?? []).includes(4)) {
@@ -183,6 +164,58 @@ export function selectCoachingDecision(input: DecisionInput): CoachingDecision {
     }
   }
 
+  if (game.plannedPicks.length > 0 || game.opponentPicks.length > 0 || input.exercisePools) {
+    const joint = evaluateJointFeasibility({
+      c9Picks: game.plannedPicks,
+      opponentPicks: game.opponentPicks,
+      c9Pools: pools,
+      opponentPools: input.exercisePools?.opponent ?? null,
+      unavailableChampionIds: [...spent],
+      bannedChampionIds: game.priorityBans,
+      requireComplete: isGameLocked(state, game.gameIndex),
+      label: `Game ${game.gameIndex}`,
+    });
+    if (!joint.feasible && joint.status === "infeasible") {
+      return {
+        category: "role-conflict",
+        headline: `Game ${game.gameIndex} cannot cover the required roles.`,
+        explanation: joint.explanation,
+        evidence: joint.roles,
+        championIds: joint.championIds,
+        role: joint.roles[0] ?? null,
+        gameIndex: game.gameIndex,
+        source: input.exercisePools ? "Game 5 exercise pools" : "Illustrative role tags",
+        uncertainty: input.exercisePools
+          ? "Joint coverage uses both configured pools. Viewing another game tab does not change this open-game check."
+          : "Opponent pools are unavailable, so this check is C9-only.",
+        actionLabel: "Open the draft board",
+        destination: "draft",
+      };
+    }
+    const assessment = assessComposition({
+      championIds: game.plannedPicks,
+      pools,
+      unavailableChampionIds: [...spent, ...game.opponentPicks],
+      bannedChampionIds: game.priorityBans,
+      label: "The current C9 composition",
+    });
+    if (game.plannedPicks.length === 5 && !assessment.feasible) {
+      return {
+        category: "role-conflict",
+        headline: `Game ${game.gameIndex} cannot cover five roles.`,
+        explanation: assessment.explanations[0] ?? "The current picks do not assign five distinct roles.",
+        evidence: assessment.uncoveredRoles,
+        championIds: game.plannedPicks,
+        role: assessment.uncoveredRoles[0] ?? null,
+        gameIndex: game.gameIndex,
+        source: input.exercisePools ? "Game 5 exercise pools" : "Illustrative role tags",
+        uncertainty: "Role tags are coaching assumptions, not a roster.",
+        actionLabel: "Open the draft board",
+        destination: "draft",
+      };
+    }
+  }
+
   const topBan = pack.topBans[0];
   const topPick = pack.topPicks[0];
   const banConfidence = topBan ? confidenceFor(topBan.count, topBan.sampleSize) : "hidden";
@@ -199,7 +232,7 @@ export function selectCoachingDecision(input: DecisionInput): CoachingDecision {
       evidence: [`${topBan.count}/${topBan.sampleSize}`, input.patchLabel],
       championIds: [topBan.championId],
       role: null,
-      gameIndex: game.gameIndex,
+      gameIndex: viewed.gameIndex,
       source: "Opponent aggregate snapshot",
       uncertainty: "Counts describe the selected sample only.",
       actionLabel: unavailable ? "Open scouting evidence" : `Explore ${championName(topBan.championId)}`,
