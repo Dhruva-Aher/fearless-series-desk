@@ -375,6 +375,36 @@ function survivesFullObservedSet(
   return evaluatePlanFeasibility(mergedState, { c9: pools.c9, opponent: null }).feasible;
 }
 
+/**
+ * Compute the exact worst-case uncovered-role deficit across breaking scenarios
+ * via bipartite role matching (never relying on witness.roles, which is empty for
+ * legality-collision witnesses).
+ */
+export function computeMaxUncoveredRoleDeficit(
+  poolsC9: RolePools,
+  spent: ReadonlySet<string>,
+  targetGameIndex: 1 | 2 | 3 | 4 | 5,
+  breakingSets: ReadonlyArray<{ disruptions: readonly Disruption[] }>,
+  existingGameBans: readonly string[] = [],
+  existingGameOppPicks: readonly string[] = [],
+): number {
+  let maxDeficit = 0;
+  for (const entry of breakingSets) {
+    const blocked = new Set([...spent, ...existingGameBans, ...existingGameOppPicks]);
+    for (const d of entry.disruptions) {
+      if (d.gameIndex === targetGameIndex) blocked.add(d.championId);
+    }
+    const result = analyzeRoleFeasibility({
+      gamesRemaining: 1,
+      rolePools: poolsC9,
+      unavailableChampionIds: [...blocked],
+    });
+    const deficit = COMPETITIVE_ROLES.reduce((sum, role) => sum + result.perRole[role].shortage, 0);
+    if (deficit > maxDeficit) maxDeficit = deficit;
+  }
+  return maxDeficit;
+}
+
 function emptyHindsight(): HindsightReferenceSummary {
   return { decisionsEvaluated: 0, survivedWithHindsight: 0 };
 }
@@ -654,10 +684,15 @@ function runProtocol(
             }, 0);
             return setSum + setWeight;
           }, 0);
-          // Genuine worst-case severity: maximum uncovered roles across all breaking scenarios.
-          const worstCaseUncoveredRoles = reStress.breakingSets.reduce(
-            (maxRoles, entry) => Math.max(maxRoles, entry.witness?.roles.length ?? 0),
-            0,
+          // Genuine worst-case severity: recompute exact bipartite role-coverage deficit under
+          // each breaking disruption (never rely on witness.roles, which is empty for direct blocks).
+          const worstCaseUncoveredRoles = computeMaxUncoveredRoleDeficit(
+            pools.c9,
+            spent,
+            target.seriesGameIndex,
+            reStress.breakingSets,
+            targetGame?.priorityBans ?? [],
+            targetGame?.opponentPicks ?? [],
           );
           return {
             idx,

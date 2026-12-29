@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GridPlayerGameRecord } from "@/lib/grid/players";
 import type { CompetitiveRole, HistoricalDraft } from "@/lib/types";
-import { evaluateRetrospectiveStressUtility } from "./stress-utility-eval";
+import { computeMaxUncoveredRoleDeficit, evaluateRetrospectiveStressUtility } from "./stress-utility-eval";
 
 function makePlayerRows(
   seriesId: string,
@@ -258,5 +258,31 @@ describe("retrospective stress-utility evaluation", () => {
     expect(result.abstentions.initialPlanInfeasible).toBe(1);
     expect(result.decisionsFlaggedVulnerable).toBe(0);
     expect(result.decisionsBrokenByObserved).toBe(0);
+  });
+
+  it("computes exact uncovered-role deficit even when conflict witness has empty roles", () => {
+    const pools = {
+      top: ["ksante"],
+      jungle: ["vi"],
+      mid: ["azir"],
+      bot: ["jinx"],
+      support: ["lulu"],
+    };
+    const spent = new Set<string>();
+    for (const champ of ["ksante", "vi", "azir", "jinx", "lulu"]) {
+      const deficit = computeMaxUncoveredRoleDeficit(pools, spent, 3, [
+        { disruptions: [{ kind: "ban", championId: champ, gameIndex: 3 }] },
+      ]);
+      expect(deficit, `banning ${champ} must leave 1 uncovered role`).toBe(1);
+    }
+    const doubleDeficit = computeMaxUncoveredRoleDeficit(pools, spent, 3, [
+      {
+        disruptions: [
+          { kind: "ban", championId: "ksante", gameIndex: 3 },
+          { kind: "ban", championId: "vi", gameIndex: 3 },
+        ],
+      },
+    ]);
+    expect(doubleDeficit).toBe(2);
   });
 });
