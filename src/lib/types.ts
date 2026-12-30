@@ -77,6 +77,8 @@ export interface GamePlan {
   plannedPicks: string[];
   /** Opponent picks this game — spent with ours under Fearless. */
   opponentPicks: string[];
+  /** Bans the opponent actually made in this game. Coach-recorded; never inferred from priorityBans. */
+  opponentBans?: string[];
   winCondition: string;
   notes: string;
   /** Contingency: if key champ is banned/spent, use these instead */

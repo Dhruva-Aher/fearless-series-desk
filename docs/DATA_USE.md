@@ -28,6 +28,7 @@ Before this hardening pass, `src/lib/data/scout-snapshot.json` contained 57 oppo
 
 `src/lib/data/scout-snapshot.ts` now enforces `MIN_PUBLIC_GAMES = SOLID_SAMPLE` (5) in both snapshot generation (`buildOpponentScoutSummaries`, `buildScoutSnapshot`) and runtime payload construction (`scoutSnapshotApiPayload`):
 
+- Inside those sub-tables, a champion count from 1 to 4 is withheld with its dependants (opportunities, series counts, decayed weights). It is suppressed per opponent before population sums, and child scopes are withheld where subtraction from a parent would recover a small value. Small "unavailable" tallies are rounded to zero. `scripts/sanitize-committed-snapshot.ts` applies the same rules to the committed file. Commits made before this change still contain the unsuppressed cells.
 - Any opponent+patch summary or `recommendationDataset` sub-table (`populationByOpponent`, `opponentAll`, `recent`, `byPatch`, `byGameIndex`, `byPatchAndGame`) with fewer than 5 games is omitted, including all-patch opponent scopes (LOUD has 2 games).
 - Public payloads are constructed from explicit field allowlists rather than copying internal objects.
 - Exact `YYYY-MM-DD` match dates are stripped from `dateRange` and `trainedThrough` and reduced to a coarse 4-digit year only (or empty string). `snapshotDate` remains generation metadata, not a match date.

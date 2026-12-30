@@ -1,6 +1,6 @@
 import { completeJointComposition } from "@/lib/draft/joint-completion";
 import { createEmptySeries, updateGamePlan } from "@/lib/fearless/engine";
-import { isGameLocked, spentForGame } from "@/lib/fearless/locks";
+import { isGameLocked, lockGame, spentForGame, withDerivedSpent } from "@/lib/fearless/locks";
 import type { RolePools } from "@/lib/scenario/feasibility";
 import type { SeriesState } from "@/lib/types";
 
@@ -259,17 +259,19 @@ export function createReserveResiliencePlan(
     winCondition: "Game 5 left open to measure remaining role-valid coverage under budget-1 opponent disruptions.",
     branchIfDenied: [],
   });
-  return { ...s, lockedGames: [1, 2, 3, 4], activeGameIndex: 5 };
+  // Lock through the engine so Games 1–4 spend their 40 champions.
+  return ([1, 2, 3, 4] as const).reduce<SeriesState>((next, gameIndex) => lockGame(next, gameIndex), s);
 }
 
 /** Swap only Game 1 support between Karma and Milio while keeping all other picks and pools identical. */
 export function applyReserveResilienceSwap(state: SeriesState, nextGame1Support: string): SeriesState {
   const g1 = state.games.find((game) => game.gameIndex === 1);
   if (!g1) return state;
-  const unlocked = { ...state, lockedGames: (state.lockedGames ?? []).filter((g) => g !== 1) };
   const nextPicks = g1.plannedPicks.map((id) =>
     id === RESERVE_RESILIENCE_ORIGINAL_ID || id === RESERVE_RESILIENCE_REPAIR_ID ? nextGame1Support : id,
   );
-  const updated = updateGamePlan(unlocked, 1, { plannedPicks: nextPicks });
-  return { ...updated, lockedGames: state.lockedGames };
+  return withDerivedSpent({
+    ...state,
+    games: state.games.map((g) => (g.gameIndex === 1 ? { ...g, plannedPicks: nextPicks } : g)),
+  });
 }

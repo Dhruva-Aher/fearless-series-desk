@@ -214,6 +214,7 @@ export function SeriesDesk() {
     setFormat(nextFormat);
     setPatch("all");
     setTradeoffDemo(false);
+    setResilienceDemo(false);
     setUndoState(null);
     setScenarioOrigin(null);
     setCompletionNote(null);
@@ -516,16 +517,25 @@ export function SeriesDesk() {
         </div>
       </header>
 
-      {resilienceDemo ? (
+      {resilienceDemo && scenarioOrigin ? (
         <div className="no-print mx-auto flex w-full max-w-[110rem] flex-col gap-2 px-4 py-2 sm:px-6">
           <ResilienceComparisonCard
+            key={seriesKey}
             state={state}
             baselineState={scenarioOrigin}
             pools={stressPools}
             budget={stressBudget}
             opponentName={opponentName}
             opponentTendencies={pack ? { topBans: pack.topBans, topPicks: pack.topPicks } : undefined}
+            evidenceLoading={loadingScout}
             onApply={commitPlan}
+            onUndo={() => {
+              if (!undoState) return;
+              setState(undoState);
+              setUndoState(null);
+              setCompletionNote(null);
+            }}
+            canUndo={undoState !== null}
             onReset={seedResilienceDemo}
           />
         </div>

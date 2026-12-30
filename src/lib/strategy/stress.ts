@@ -1,7 +1,7 @@
 import { championName } from "@/lib/data/champions";
 import { diagnoseRoleConflict } from "@/lib/draft/conflict";
 import { evaluateJointFeasibility } from "@/lib/draft/joint-feasibility";
-import { isGameLocked } from "@/lib/fearless/locks";
+import { isGameLocked, withDerivedSpent } from "@/lib/fearless/locks";
 import { COMPETITIVE_ROLES, type RolePools } from "@/lib/scenario/feasibility";
 import type { CompetitiveRole, SeriesState } from "@/lib/types";
 
@@ -1078,7 +1078,7 @@ export function discoverEarlierGameCounterfactuals(
           beforeTested: before.testedDisruptions,
           afterTested: after.testedDisruptions,
           reduction: before.breakingDisruptionCount - after.breakingDisruptionCount,
-          state: candidateState,
+          state: withDerivedSpent(candidateState),
         });
       }
     }

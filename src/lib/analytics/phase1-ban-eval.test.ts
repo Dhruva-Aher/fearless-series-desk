@@ -134,3 +134,33 @@ describe("phase-one opponent ban prediction benchmark", () => {
     expect(report.models.sameSeriesBanSheet.top1Coverage).toBeGreaterThan(0);
   });
 });
+
+describe("phase-one benchmark never reads unfinished, same-day or future series", () => {
+  const match = (key: string, date: string, gameIndex: number, tag: string) =>
+    makeOrderedGame(
+      key, date, gameIndex,
+      "T1", [`${tag}1`, `${tag}2`, `${tag}3`, `${tag}x`, `${tag}y`], [`${key}${gameIndex}a`],
+      "T2", [`${tag}4`, `${tag}5`, `${tag}6`, `${tag}w`, `${tag}z`], [`${key}${gameIndex}b`],
+    );
+  // With no legitimately earlier series, history-based rankings have no candidates.
+  const coverage = (games: RawLeagueGame[]) => {
+    const { models } = runPhase1BanEval(games);
+    return [models.historicalOppBanFreq.top5Coverage, models.recentMeta30d.top5Coverage];
+  };
+
+  it("excludes another series played the same day", () => {
+    expect(coverage([match("a", "2026-02-01", 1, "u"), match("b", "2026-02-01", 1, "u")])).toEqual([0, 0]);
+  });
+
+  it("excludes a series that started earlier but has not finished", () => {
+    expect(coverage([
+      match("a", "2026-02-01", 1, "u"),
+      match("a", "2026-02-03", 2, "u"),
+      match("b", "2026-02-02", 1, "u"),
+    ])).toEqual([0, 0]);
+  });
+
+  it("excludes later series", () => {
+    expect(coverage([match("a", "2026-02-01", 1, "u"), match("b", "2026-02-05", 1, "v")])).toEqual([0, 0]);
+  });
+});

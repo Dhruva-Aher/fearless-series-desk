@@ -35,6 +35,18 @@ export function isGameLocked(state: SeriesState, gameIndex: GameIndex): boolean 
 }
 
 /**
+ * Re-derive the spent pool from the picks of every locked game. Use after any
+ * transition that rewrites a locked game (for example a counterfactual repair),
+ * so `spentChampions` never drifts from the draft it describes.
+ */
+export function withDerivedSpent(state: SeriesState): SeriesState {
+  const spent = state.games
+    .filter((g) => isGameLocked(state, g.gameIndex))
+    .flatMap((g) => [...g.plannedPicks, ...g.opponentPicks]);
+  return { ...state, spentChampions: Array.from(new Set(spent)) };
+}
+
+/**
  * Champions unavailable from one game's point of view. A locked game must not
  * count its own picks (or later games') against itself.
  */

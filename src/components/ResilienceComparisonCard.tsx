@@ -3,39 +3,26 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { championName } from "@/lib/data/champions";
 import {
-  applyReserveResilienceSwap,
   createReserveResiliencePlan,
   RESERVE_RESILIENCE_ORIGINAL_ID,
   RESERVE_RESILIENCE_REPAIR_ID,
 } from "@/lib/data/demo-plan";
+import { opponentBanWatchlist } from "@/lib/analytics/ban-watchlist";
 import type { RolePools } from "@/lib/scenario/feasibility";
-import {
-  compareMatchedDisruptions,
-  discoverEarlierGameCounterfactuals,
-  disruptionSetKey,
-  stressTestPlan,
-  type CounterfactualSwap,
-} from "@/lib/strategy/stress";
+import { appliedRepair, sameRepair, setRepair, type RepairEdit } from "@/lib/strategy/apply-repair";
+import { computeExposure } from "@/lib/strategy/exposure";
+import { openTargetGame, rankRepairs, type RankedRepair } from "@/lib/strategy/rank-repairs";
+import { compareMatchedDisruptions, disruptionSetKey, stressTestPlan } from "@/lib/strategy/stress";
 import type { SeriesState } from "@/lib/types";
 import type { CounterfactualWorkerResponse } from "@/workers/counterfactual.worker";
-import { paretoFrontier } from "@/lib/strategy/pareto";
-import { COMPETITIVE_ROLES } from "@/lib/scenario/feasibility";
-import { computeMaxUncoveredRoleDeficit } from "@/lib/analytics/stress-utility-eval";
-import { predictPhase1BansLive } from "@/lib/analytics/live-phase1-predictor";
 import { ChampionMark } from "./ChampionMark";
 
 type TendencyRow = { championId: string; count: number; sampleSize: number };
 
-function g1KeyDiffer(a: SeriesState, b: SeriesState): boolean {
-  const ga = a.games.find((g) => g.gameIndex === 1)?.plannedPicks ?? [];
-  const gb = b.games.find((g) => g.gameIndex === 1)?.plannedPicks ?? [];
-  return ga.join(",") !== gb.join(",");
-}
+const DISPLAY_LIMIT = 5;
 
-function g1ReplacementChampion(baseline: SeriesState, current: SeriesState): string | null {
-  const baseG1 = baseline.games.find((g) => g.gameIndex === 1)?.plannedPicks ?? [];
-  const curG1 = current.games.find((g) => g.gameIndex === 1)?.plannedPicks ?? [];
-  return curG1.find((id) => !baseG1.includes(id)) ?? null;
+function editLabel(edit: RepairEdit): string {
+  return `G${edit.gameIndex} ${championName(edit.outgoingChampionId)} → ${championName(edit.incomingChampionId)}`;
 }
 
 export function ResilienceComparisonCard({
@@ -45,7 +32,10 @@ export function ResilienceComparisonCard({
   budget,
   opponentName,
   opponentTendencies,
+  evidenceLoading = false,
   onApply,
+  onUndo,
+  canUndo = false,
   onReset,
 }: {
   state: SeriesState;
@@ -55,40 +45,50 @@ export function ResilienceComparisonCard({
   budget: 0 | 1 | 2;
   opponentName: string;
   opponentTendencies?: { topBans: TendencyRow[]; topPicks: TendencyRow[] };
+  evidenceLoading?: boolean;
   onApply: (next: SeriesState) => void;
+  onUndo?: () => void;
+  canUndo?: boolean;
   onReset: () => void;
 }) {
-  // Always anchor the "Before" column to the immutable baseline, regardless of which
-  // alternative (Bard, Milio, etc.) the user applies.
   const baselineState = useMemo(
     () => providedBaseline ?? createReserveResiliencePlan(RESERVE_RESILIENCE_ORIGINAL_ID, state.opponentId),
     [providedBaseline, state.opponentId],
   );
-  const defaultAfterState = useMemo(
-    () => applyReserveResilienceSwap(baselineState, RESERVE_RESILIENCE_REPAIR_ID),
-    [baselineState],
+  // The current draft with the original earlier-game picks: the coach's later
+  // edits are kept, so "Before" and the search describe today's draft.
+  const restored = useMemo(() => setRepair(state, baselineState, null), [state, baselineState]);
+  const originalState = restored.state;
+  const applied = appliedRepair(state, baselineState);
+  const targetGame = openTargetGame(originalState);
+  const tendencies = useMemo(
+    () => (opponentTendencies ? { topBans: opponentTendencies.topBans } : undefined),
+    [opponentTendencies],
   );
 
-  // Full cache key covering ALL draft inputs, locks, active game, budget, and role pools.
+  // Every input of the search. A change drops cached results and stops the worker.
   const searchKey = useMemo(
     () =>
       JSON.stringify({
         budget,
-        activeGameIndex: baselineState.activeGameIndex,
-        lockedGames: baselineState.lockedGames ?? [],
-        games: baselineState.games.map((g) => ({
+        opponentId: originalState.opponentId,
+        lockedGames: originalState.lockedGames ?? [],
+        games: originalState.games.map((g) => ({
           i: g.gameIndex,
           p: g.plannedPicks,
           o: g.opponentPicks,
           b: g.priorityBans,
+          ob: g.opponentBans ?? [],
         })),
+        bans: tendencies?.topBans ?? [],
         pools,
       }),
-    [baselineState, budget, pools],
+    [originalState, budget, pools, tendencies],
   );
 
-  const [discoveredCache, setDiscoveredCache] = useState<{ key: string; swaps: CounterfactualSwap[] } | null>(null);
+  const [cache, setCache] = useState<{ key: string; repairs: RankedRepair[] } | null>(null);
   const [searching, setSearching] = useState(false);
+  const [rejection, setRejection] = useState<string | null>(null);
   const workerRef = useRef<Worker | null>(null);
   const requestIdRef = useRef(0);
 
@@ -99,112 +99,46 @@ export function ResilienceComparisonCard({
     };
   }, []);
 
-  // Cancel stale in-flight searches whenever any draft input changes.
   useEffect(() => {
     requestIdRef.current += 1;
     setSearching(false);
+    setRejection(null);
     if (workerRef.current) {
       workerRef.current.terminate();
       workerRef.current = null;
     }
   }, [searchKey]);
 
-  const discovered = discoveredCache?.key === searchKey ? discoveredCache.swaps : null;
+  const discovered = cache?.key === searchKey ? cache.repairs : null;
 
-  const paretoSwaps = useMemo(() => {
-    if (!discovered || discovered.length === 0) return [];
-    const mapped = discovered.map((swap) => {
-      // Anchor to the open/target game (never activeGameIndex) so switching tabs cannot alter metrics.
-      const openTarget = swap.state.games.find((g) => !(swap.state.lockedGames ?? []).includes(g.gameIndex));
-      const targetIdx = (openTarget?.gameIndex ?? 5) as 1 | 2 | 3 | 4 | 5;
-      const spentAfter = new Set(
-        swap.state.games
-          .filter((g) => g.gameIndex < targetIdx)
-          .flatMap((g) => [...g.plannedPicks, ...g.opponentPicks]),
-      );
-      const targetGame = swap.state.games.find((g) => g.gameIndex === targetIdx);
-      const afterStress = stressTestPlan(swap.state, pools, budget);
-      // Real exact bipartite-matching worst-case uncovered role deficit (never binary approximation).
-      const worstCaseUncoveredRoles = computeMaxUncoveredRoleDeficit(
-        pools.c9,
-        spentAfter,
-        targetIdx,
-        afterStress.breakingSets,
-        targetGame?.priorityBans ?? [],
-        targetGame?.opponentPicks ?? [],
-      );
-      // Real live unspent role-pool option depth across all 5 competitive roles.
-      const liveByRole = Object.fromEntries(
-        COMPETITIVE_ROLES.map((role) => [role, pools.c9[role].filter((id) => !spentAfter.has(id))]),
-      ) as Record<(typeof COMPETITIVE_ROLES)[number], string[]>;
-      const remainingFlexibility = COMPETITIVE_ROLES.reduce(
-        (sum, role) => sum + liveByRole[role].length,
-        0,
-      );
-      const breakingChamps = new Set(
-        afterStress.breakingSets.flatMap((s) => s.disruptions.map((d) => d.championId)),
-      );
-      // Consequence-weighted predicted exposure: ONLY scores predicted bans that belong to C9's
-      // unspent pool, weighted by structural impact (1.0 if breaking, else 1 / tightest role depth).
-      // Missing forecast stays null (NEVER 0) so unknown evidence cannot outrank real data.
-      const swapForecast = predictPhase1BansLive(
-        swap.state,
-        targetIdx,
-        opponentTendencies,
-        COMPETITIVE_ROLES.flatMap((r) => pools.c9[r]),
-        5,
-      );
-      const predictedExposure: number | null =
-        swapForecast.status === "ready"
-          ? swapForecast.predictions.reduce((sum, p) => {
-              const roleDepths = COMPETITIVE_ROLES
-                .filter((role) => liveByRole[role].includes(p.championId))
-                .map((role) => liveByRole[role].length);
-              if (roleDepths.length === 0) return sum; // ignore off-pool bans like Yone/Gwen
-              const minDepth = Math.min(...roleDepths);
-              const impact = breakingChamps.has(p.championId) ? 1 : 1 / Math.max(1, minDepth);
-              return sum + p.ensembleScore * impact;
-            }, 0)
-          : null;
-      return {
-        id: `g${swap.gameIndex}-${swap.outgoingChampionId}-${swap.incomingChampionId}`,
-        breakingScenarios: swap.afterBroken,
-        changedSelections: 1,
-        worstCaseUncoveredRoles,
-        remainingFlexibility,
-        predictedExposure,
-        swap,
-      };
-    });
-    return paretoFrontier(mapped).sort((a, b) => {
-      if (a.breakingScenarios !== b.breakingScenarios) return a.breakingScenarios - b.breakingScenarios;
-      if (a.worstCaseUncoveredRoles !== b.worstCaseUncoveredRoles) return a.worstCaseUncoveredRoles - b.worstCaseUncoveredRoles;
-      if (a.predictedExposure !== null && b.predictedExposure !== null && a.predictedExposure !== b.predictedExposure) {
-        return a.predictedExposure - b.predictedExposure;
-      }
-      if (b.remainingFlexibility !== a.remainingFlexibility) return b.remainingFlexibility - a.remainingFlexibility;
-      return a.id.localeCompare(b.id);
-    });
-  }, [discovered, pools, budget, opponentTendencies]);
+  const defaultRepair: RepairEdit = {
+    gameIndex: 1,
+    outgoingChampionId: RESERVE_RESILIENCE_ORIGINAL_ID,
+    incomingChampionId: RESERVE_RESILIENCE_REPAIR_ID,
+  };
+  // One primary recommendation: the top ranked search result, or the worked
+  // example until a search has run.
+  const primary = discovered === null ? defaultRepair : (discovered[0]?.edit ?? null);
+  const shown = applied ?? primary;
+  const preview = shown && !applied ? setRepair(state, baselineState, shown, pools) : null;
+  const afterState = applied ? state : preview && preview.problems.length === 0 ? preview.state : originalState;
+  const afterEdit = applied ?? (preview && preview.problems.length === 0 ? shown : null);
+  const primaryProblems = primary && !sameRepair(primary, applied)
+    ? setRepair(state, baselineState, primary, pools).problems
+    : [];
 
-  // One consistent forecast-ranked primary recommendation across the entire card.
-  const topDiscovered = paretoSwaps[0]?.swap ?? null;
-
-  const isModifiedFromBaseline = g1KeyDiffer(baselineState, state);
-  const appliedChampionId = isModifiedFromBaseline
-    ? g1ReplacementChampion(baselineState, state)
-    : null;
-  const afterState = isModifiedFromBaseline
-    ? state
-    : topDiscovered
-      ? topDiscovered.state
-      : defaultAfterState;
-  const afterChampionId = appliedChampionId
-    ?? topDiscovered?.incomingChampionId
-    ?? RESERVE_RESILIENCE_REPAIR_ID;
+  const apply = (edit: RepairEdit | null) => {
+    const result = setRepair(state, baselineState, edit, pools);
+    if (result.problems.length > 0) {
+      setRejection(result.problems.join(" "));
+      return;
+    }
+    setRejection(null);
+    onApply(result.state);
+  };
 
   const analysis = useMemo(() => {
-    const before = stressTestPlan(baselineState, pools, budget);
+    const before = stressTestPlan(originalState, pools, budget);
     const after = stressTestPlan(afterState, pools, budget);
     const matched = compareMatchedDisruptions(afterState, before.evaluatedSets, pools, after);
     const afterKeys = new Set(after.breakingSets.map((s) => disruptionSetKey(s.disruptions)));
@@ -212,14 +146,16 @@ export function ResilienceComparisonCard({
     const removed = before.breakingSets.filter((s) => !afterKeys.has(disruptionSetKey(s.disruptions)));
     const added = after.breakingSets.filter((s) => !beforeKeys.has(disruptionSetKey(s.disruptions)));
     return { before, after, matched, removed, added };
-  }, [baselineState, afterState, pools, budget]);
+  }, [originalState, afterState, pools, budget]);
+
+  const searchNow = () =>
+    setCache({ key: searchKey, repairs: rankRepairs(originalState, pools, budget, tendencies) });
 
   const runSearchInWorker = () => {
     const nextId = requestIdRef.current + 1;
     requestIdRef.current = nextId;
     if (typeof Worker === "undefined") {
-      const swaps = discoverEarlierGameCounterfactuals(baselineState, pools, budget, 5);
-      setDiscoveredCache({ key: searchKey, swaps });
+      searchNow();
       return;
     }
     workerRef.current?.terminate();
@@ -229,7 +165,7 @@ export function ResilienceComparisonCard({
       workerRef.current = worker;
       worker.onmessage = (event: MessageEvent<CounterfactualWorkerResponse>) => {
         if (event.data.requestId !== requestIdRef.current) return;
-        setDiscoveredCache({ key: searchKey, swaps: event.data.swaps });
+        setCache({ key: searchKey, repairs: event.data.repairs });
         setSearching(false);
         worker.terminate();
         if (workerRef.current === worker) workerRef.current = null;
@@ -237,22 +173,34 @@ export function ResilienceComparisonCard({
       worker.onerror = () => {
         if (requestIdRef.current !== nextId) return;
         setSearching(false);
+        setRejection("The background search failed. Run it again.");
         worker.terminate();
         if (workerRef.current === worker) workerRef.current = null;
       };
-      worker.postMessage({
-        requestId: nextId,
-        state: baselineState,
-        pools,
-        budget,
-        maxResults: 5,
-      });
+      worker.postMessage({ requestId: nextId, state: originalState, pools, budget, tendencies });
     } catch {
-      const swaps = discoverEarlierGameCounterfactuals(baselineState, pools, budget, 5);
-      setDiscoveredCache({ key: searchKey, swaps });
+      searchNow();
       setSearching(false);
     }
   };
+
+  const watchlist = useMemo(
+    () => opponentBanWatchlist(state, targetGame, tendencies),
+    [state, targetGame, tendencies],
+  );
+  const exposure = useMemo(
+    () => computeExposure(afterState, pools, targetGame, opponentBanWatchlist(afterState, targetGame, tendencies)),
+    [afterState, pools, targetGame, tendencies],
+  );
+  const fatal = exposure.items.filter((i) => i.kind === "fatal");
+  const conditional = exposure.items.filter((i) => i.kind === "conditional" && i.impact > 0);
+
+  const primaryIsApplied = primary !== null && sameRepair(primary, applied);
+  const primaryLabel = !primary
+    ? "No improving swap found"
+    : primaryIsApplied
+      ? `Applied: ${editLabel(primary)}`
+      : `${applied ? "Switch to" : "Apply"} ${editLabel(primary)}`;
 
   const beforeThreatSets = analysis.before.breakingSets.map((s) => {
     const key = disruptionSetKey(s.disruptions);
@@ -262,35 +210,20 @@ export function ResilienceComparisonCard({
       return {
         championId: d.championId,
         label: `${d.kind} ${championName(d.championId)}`,
-        evidence: hit ? `${opponentName} ${d.kind} ${hit.count}/${hit.sampleSize}` : "No snapshot entry",
+        evidence: hit
+          ? `${opponentName} ${d.kind} ${hit.count}/${hit.sampleSize}`
+          : evidenceLoading ? "Snapshot loading" : "No snapshot entry",
       };
     });
     return {
       key,
       championId: items[0]?.championId ?? "",
       label: items.map((i) => i.label).join(" + "),
-      hasEvidence: items.some((i) => i.evidence !== "No snapshot entry"),
+      hasEvidence: items.some((i) => !["No snapshot entry", "Snapshot loading"].includes(i.evidence)),
       evidence: items.map((i) => i.evidence).join(" · "),
     };
   });
   const matchedThreatsCount = beforeThreatSets.filter((t) => t.hasEvidence).length;
-  const openTargetGameIdx = (
-    baselineState.games.find((g) => !(baselineState.lockedGames ?? []).includes(g.gameIndex))?.gameIndex ?? 5
-  ) as 1 | 2 | 3 | 4 | 5;
-  // Evaluate live forecast on the CURRENT state (not frozen baselineState) so applying
-  // a swap like G1 Karma -> Bard immediately removes Bard from predicted G5 bans.
-  const liveForecast = useMemo(
-    () =>
-      predictPhase1BansLive(
-        state,
-        openTargetGameIdx,
-        opponentTendencies,
-        COMPETITIVE_ROLES.flatMap((r) => pools.c9[r]),
-        5,
-      ),
-    [state, openTargetGameIdx, opponentTendencies, pools.c9],
-  );
-
   return (
     <section
       className="desk-decision border border-cyan/40 bg-surface-raised px-4 py-3"
@@ -310,9 +243,11 @@ export function ResilienceComparisonCard({
               ? ` Searching earlier-game counterfactuals off the main thread (budget-${budget})…`
               : discovered === null
                 ? " Click “Run counterfactual search” to discover earlier-game swaps in a background worker."
-                : topDiscovered
-                  ? ` Discovered ${discovered.length} beneficial earlier-game swap${discovered.length === 1 ? "" : "s"} (budget-${budget}; top: G${topDiscovered.gameIndex} ${championName(topDiscovered.outgoingChampionId)} → ${championName(topDiscovered.incomingChampionId)}, ${topDiscovered.beforeBroken} → ${topDiscovered.afterBroken}).`
-                  : ` No automatic single-pick swap reduced vulnerabilities under budget-${budget}.`}
+                : discovered.length > 0
+                  ? ` Discovered ${discovered.length} beneficial earlier-game swap${discovered.length === 1 ? "" : "s"} (budget-${budget}; top: ${editLabel(discovered[0].edit)}, ${discovered[0].beforeBroken} → ${discovered[0].breakingScenarios}).`
+                  : analysis.before.status === "already-impossible"
+                    ? " The current draft is already infeasible, so there is nothing to repair by search."
+                    : ` No automatic single-pick swap reduced breaking scenarios under budget-${budget}.`}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -327,23 +262,29 @@ export function ResilienceComparisonCard({
           <button
             type="button"
             className="touch-target bg-cyan px-3 py-1.5 text-xs font-semibold text-paper disabled:opacity-40"
-            disabled={isModifiedFromBaseline && (!topDiscovered || appliedChampionId === topDiscovered.incomingChampionId)}
-            onClick={() => onApply(topDiscovered ? topDiscovered.state : defaultAfterState)}
+            disabled={!primary || primaryIsApplied || primaryProblems.length > 0}
+            onClick={() => primary && apply(primary)}
           >
-            {isModifiedFromBaseline && appliedChampionId
-              ? `Repair applied (G1 ${championName(appliedChampionId)})`
-              : topDiscovered
-                ? `Apply G${topDiscovered.gameIndex} ${championName(topDiscovered.outgoingChampionId)} → ${championName(topDiscovered.incomingChampionId)}`
-                : "Apply G1 Karma → Milio"}
+            {primaryLabel}
           </button>
           <button
             type="button"
             className="touch-target border border-line-strong px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-40"
-            disabled={!isModifiedFromBaseline}
-            onClick={() => onApply(baselineState)}
+            disabled={!applied}
+            onClick={() => apply(null)}
           >
             Restore G1 Karma
           </button>
+          {onUndo ? (
+            <button
+              type="button"
+              className="touch-target border border-line-strong px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-40"
+              disabled={!canUndo}
+              onClick={onUndo}
+            >
+              Undo last plan change
+            </button>
+          ) : null}
           <button
             type="button"
             className="touch-target border border-line-strong px-3 py-1.5 text-xs font-semibold text-ink"
@@ -354,23 +295,37 @@ export function ResilienceComparisonCard({
         </div>
       </div>
 
+      {rejection || primaryProblems.length > 0 || restored.problems.length > 0 ? (
+        <p role="alert" className="mt-2 border border-line-strong px-2.5 py-1.5 text-xs font-semibold text-ink">
+          {rejection
+            ?? (primaryProblems.length > 0
+              ? `Cannot apply this swap to your current draft. ${primaryProblems.join(" ")}`
+              : `Your later edits are not compatible with the original Game 1 pick. ${restored.problems.join(" ")}`)}
+        </p>
+      ) : null}
+
       <ol className="mt-3 grid gap-2 text-xs sm:grid-cols-4" aria-label="Coaching workflow steps">
         <li className="border border-line px-2.5 py-1.5">
-          <span className="font-semibold uppercase tracking-wider text-cyan-ink">
-            1. Predict {isModifiedFromBaseline ? "(repaired plan)" : "(live approx.)"}
-          </span>
+          <span className="font-semibold uppercase tracking-wider text-cyan-ink">1. Ban watchlist</span>
           <p className="mt-0.5 text-ink">
-            {liveForecast.status === "insufficient-evidence"
-              ? `Waiting for ${opponentName} ban snapshot…`
-              : liveForecast.predictions.length > 0
-                ? `Top-5: ${liveForecast.predictions.map((p) => championName(p.championId)).join(", ")}.`
-                : `No live ban candidates for ${opponentName}.`}
+            {evidenceLoading
+              ? `Loading ${opponentName} ban snapshot…`
+              : watchlist.status === "ready"
+                ? watchlist.entries
+                    .map((e) => `${championName(e.championId)} (${[
+                      e.seriesBans > 0 ? `banned ${e.seriesBans}× this series` : null,
+                      e.historyLabel,
+                    ].filter(Boolean).join(", ")})`)
+                    .join(", ")
+                : `No supported ban evidence for ${opponentName}.`}
           </p>
         </li>
         <li className="border border-line px-2.5 py-1.5">
           <span className="font-semibold uppercase tracking-wider text-cyan-ink">2. Expose</span>
           <p className="mt-0.5 text-ink">
-            {analysis.before.breakingDisruptionCount}/{analysis.before.testedDisruptions} valid sets break ({matchedThreatsCount} hit snapshot).
+            {budget === 0
+              ? "Budget 0 tests no opponent actions."
+              : `${analysis.before.breakingDisruptionCount}/${analysis.before.testedDisruptions} valid sets break${evidenceLoading ? "" : ` (${matchedThreatsCount} hit snapshot)`}.`}
           </p>
         </li>
         <li className="border border-line px-2.5 py-1.5">
@@ -378,40 +333,58 @@ export function ResilienceComparisonCard({
           <p className="mt-0.5 text-ink">
             {searching
               ? "Searching off-thread…"
-              : paretoSwaps.length > 0
-                ? `${paretoSwaps.length} Pareto-efficient swap${paretoSwaps.length === 1 ? "" : "s"} found.`
-                : discovered === null
-                  ? "Ready to run Web Worker search."
+              : discovered === null
+                ? "Ready to run Web Worker search."
+                : discovered.length > 0
+                  ? `${discovered.length} Pareto-efficient swap${discovered.length === 1 ? "" : "s"} found.`
                   : "No improving swap found."}
           </p>
         </li>
         <li className="border border-line px-2.5 py-1.5">
           <span className="font-semibold uppercase tracking-wider text-cyan-ink">4. Verify</span>
           <p className="mt-0.5 text-ink">
-            {analysis.before.breakingDisruptionCount} → {analysis.after.breakingDisruptionCount} breaks ({analysis.matched.matchedSurvived}/{analysis.matched.matchedTested} matched survive).
+            {budget === 0
+              ? "Nothing to verify at budget 0."
+              : `${analysis.before.breakingDisruptionCount} → ${analysis.after.breakingDisruptionCount} breaks (${analysis.matched.matchedSurvived}/${analysis.matched.matchedTested} matched survive).`}
           </p>
         </li>
       </ol>
 
-      {paretoSwaps.length > 0 ? (
+      <p className="mt-2 text-xs text-muted">
+        {exposure.score === null
+          ? "Exposure score: unknown (no supported ban evidence). Unknown is not zero."
+          : `Exposure score ${exposure.score.toFixed(3)}${fatal.length > 0 ? `; a single ban breaks the plan: ${fatal.map((i) => championName(i.championId)).join(", ")}` : "; no watched ban breaks the plan alone"}${conditional.length > 0 ? `; only with a further action: ${conditional.map((i) => `${championName(i.championId)} (${i.followUpBreaks}/${i.followUpTested})`).join(", ")}` : ""}.`}
+        {" "}A heuristic weighting of observed ban counts and role consequences, not a probability. The watchlist has no validated accuracy on this app’s inputs.
+      </p>
+
+      {discovered && discovered.length > 0 ? (
         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="font-semibold text-muted">Pareto-efficient alternatives (forecast-ranked):</span>
-          {paretoSwaps.map(({ id, swap, predictedExposure }, idx) => (
-            <button
-              key={id}
-              type="button"
-              className={`touch-target border px-2 py-0.5 font-semibold text-ink hover:bg-cyan/10 ${idx === 0 ? "border-cyan bg-cyan/5" : "border-cyan/50"}`}
-              onClick={() => onApply(swap.state)}
-            >
-              G{swap.gameIndex} {championName(swap.outgoingChampionId)} → {championName(swap.incomingChampionId)} ({swap.beforeBroken} → {swap.afterBroken}
-              {predictedExposure !== null ? ` · risk ${predictedExposure.toFixed(3)}` : " · no forecast"})
-            </button>
-          ))}
+          <span className="font-semibold text-muted">Pareto-efficient alternatives (ranked):</span>
+          {discovered.slice(0, DISPLAY_LIMIT).map((repair) => {
+            const isApplied = sameRepair(repair.edit, applied);
+            return (
+              <button
+                key={repair.id}
+                type="button"
+                aria-pressed={isApplied}
+                disabled={isApplied}
+                className={`touch-target border px-2 py-0.5 font-semibold text-ink hover:bg-cyan/10 ${isApplied ? "border-cyan bg-cyan/10" : "border-cyan/50"}`}
+                onClick={() => apply(repair.edit)}
+              >
+                {isApplied ? "Applied: " : applied ? "Switch to " : "Apply "}
+                {editLabel(repair.edit)} ({repair.beforeBroken} → {repair.breakingScenarios}
+                {repair.predictedExposure !== null ? ` · exposure score ${repair.predictedExposure.toFixed(3)}` : " · exposure unknown"})
+              </button>
+            );
+          })}
+          {discovered.length > DISPLAY_LIMIT ? (
+            <span className="text-muted">+{discovered.length - DISPLAY_LIMIT} lower-ranked</span>
+          ) : null}
         </div>
       ) : null}
 
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <div className={`border px-3 py-2 ${!isModifiedFromBaseline ? "border-cyan" : "border-line"}`}>
+        <div className={`border px-3 py-2 ${!applied ? "border-cyan" : "border-line"}`}>
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <ChampionMark championId={RESERVE_RESILIENCE_ORIGINAL_ID} size="md" />
@@ -441,13 +414,13 @@ export function ResilienceComparisonCard({
           ) : null}
         </div>
 
-        <div className={`border px-3 py-2 ${isModifiedFromBaseline ? "border-cyan" : "border-line"}`}>
+        <div className={`border px-3 py-2 ${applied ? "border-cyan" : "border-line"}`}>
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <ChampionMark championId={afterChampionId} size="md" />
+              <ChampionMark championId={afterEdit?.incomingChampionId ?? RESERVE_RESILIENCE_ORIGINAL_ID} size="md" />
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-muted">
-                  After · G1 {championName(afterChampionId)}
+                  {afterEdit ? `After · ${editLabel(afterEdit)} (${applied ? "applied" : "preview"})` : "After · no repair selected"}
                 </p>
                 <p className="text-sm font-semibold text-ink">
                   {analysis.after.breakingDisruptionCount} breaking / {analysis.after.testedDisruptions} valid sets
@@ -459,15 +432,21 @@ export function ResilienceComparisonCard({
             </span>
           </div>
           <p className="mt-2 text-xs text-ink">
-            <span className="font-semibold">Why it works:</span> keeping {championName(RESERVE_RESILIENCE_ORIGINAL_ID)} unspent leaves a multi-role backup entering Game 5, neutralizing {analysis.removed.length} threat{analysis.removed.length === 1 ? "" : "s"}
-            {analysis.added.length > 0 ? ` while exposing ${analysis.added.length} new threat${analysis.added.length === 1 ? "" : "s"}` : " with 0 newly exposed threats"}
-            {` (matched survival: ${analysis.matched.matchedSurvived}/${analysis.matched.matchedTested}`}{analysis.matched.noLongerLegal > 0 ? `; ${analysis.matched.noLongerLegal} invalidated` : ""}).
+            {budget === 0 || !afterEdit ? (
+              "No comparison to explain."
+            ) : (
+              <>
+                <span className="font-semibold">What changes:</span> using {championName(afterEdit.incomingChampionId)} instead of {championName(afterEdit.outgoingChampionId)} in Game {afterEdit.gameIndex} removes {analysis.removed.length} breaking set{analysis.removed.length === 1 ? "" : "s"}
+                {analysis.added.length > 0 ? ` and exposes ${analysis.added.length} new one${analysis.added.length === 1 ? "" : "s"}` : " and exposes no new ones"}
+                {` (matched survival: ${analysis.matched.matchedSurvived}/${analysis.matched.matchedTested}`}{analysis.matched.noLongerLegal > 0 ? `; ${analysis.matched.noLongerLegal} invalidated` : ""}).
+              </>
+            )}
           </p>
         </div>
       </div>
 
       <p className="mt-2 text-xs text-muted">
-        Historical evidence ({opponentName}): {matchedThreatsCount} of {beforeThreatSets.length} Game 5 breaking scenario{beforeThreatSets.length === 1 ? "" : "s"} include{matchedThreatsCount === 1 ? "s" : ""} a threat in the published {opponentName} aggregate snapshot (observed counts, not calibrated probabilities). Missing entries mean no repeated entry in the snapshot — never zero risk.
+        Historical evidence ({opponentName}): {evidenceLoading ? "loading" : matchedThreatsCount} of {beforeThreatSets.length} Game {targetGame} breaking scenario{beforeThreatSets.length === 1 ? "" : "s"} include{matchedThreatsCount === 1 ? "s" : ""} a threat in the published {opponentName} aggregate snapshot (observed counts, not calibrated probabilities). Missing entries mean no repeated entry in the snapshot — never zero risk.
       </p>
     </section>
   );

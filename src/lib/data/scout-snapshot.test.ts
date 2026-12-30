@@ -409,3 +409,72 @@ describe("aggregate GRID snapshot", () => {
     expect(findSmallSampleText(committedSnapshot.recommendationModelConfig)).toEqual([]);
   });
 });
+describe("public evidence cell suppression", () => {
+  const snapshot = committedSnapshot as unknown as import("./scout-snapshot").ScoutSnapshot;
+  // Tuple: pick, unavailable, ban, unavailable, preDraft, pickSeries, unavail, banSeries, unavail.
+  const tables = () =>
+    Object.keys(snapshot.opponents).flatMap((opponent) => {
+      const evidence = scoutSnapshotApiPayload(snapshot, opponent)?.recommendationEvidence;
+      if (!evidence) return [];
+      return [
+        evidence.population,
+        evidence.recent,
+        evidence.opponentAll,
+        ...Object.values(evidence.byPatch),
+        ...Object.values(evidence.byGameIndex),
+        ...Object.values(evidence.byPatchAndGame).flatMap((games) => Object.values(games)),
+      ];
+    });
+
+  it("publishes no count between 1 and 4 in any nested table", () => {
+    const leaked = tables()
+      .flatMap((table) => Object.values(table!.byChampion))
+      .flatMap((tuple) => [...tuple])
+      .filter((value) => value > 0 && value < MIN_PUBLIC_GAMES);
+    expect(tables().length).toBeGreaterThan(8);
+    expect(leaked).toEqual([]);
+  });
+
+  it("gives withheld counts no opportunities, including decayed dependants", () => {
+    const evidence = scoutSnapshotApiPayload(snapshot, "tl")!.recommendationEvidence;
+    for (const [championId, tuple] of Object.entries(evidence.opponentAll.byChampion)) {
+      const decayed = evidence.decayed.byChampion[championId];
+      if (tuple[1] === evidence.opponentAll.draftCount) {
+        expect([tuple[0], tuple[5], decayed?.picks ?? 0, decayed?.pickOpportunities ?? 0]).toEqual([0, 0, 0, 0]);
+      }
+      if (tuple[3] === evidence.opponentAll.draftCount) {
+        expect([tuple[2], tuple[7], decayed?.bans ?? 0, decayed?.banOpportunities ?? 0]).toEqual([0, 0, 0, 0]);
+      }
+    }
+  });
+
+  it("cannot be undone by subtracting child scopes from the parent", () => {
+    for (const opponent of Object.keys(snapshot.opponents)) {
+      const evidence = scoutSnapshotApiPayload(snapshot, opponent)?.recommendationEvidence;
+      if (!evidence) continue;
+      for (const [championId, parent] of Object.entries(evidence.opponentAll.byChampion)) {
+        for (const [countAt, unavailableAt] of [[0, 1], [2, 3]]) {
+          if (parent[unavailableAt] === evidence.opponentAll.draftCount) continue;
+          for (const scopes of [Object.values(evidence.byPatch), Object.values(evidence.byGameIndex)]) {
+            const published = scopes.reduce((sum, t) => sum + (t!.byChampion[championId]?.[countAt] ?? 0), 0);
+            const residual = parent[countAt] - published;
+            expect(residual === 0 || residual >= MIN_PUBLIC_GAMES).toBe(true);
+          }
+        }
+      }
+    }
+  });
+
+  it("keeps the committed snapshot free of small cells", () => {
+    const dataset = snapshot.recommendationDataset!;
+    const committed = [
+      ...Object.values(dataset.populationByOpponent),
+      ...Object.values(dataset.byOpponent).flatMap((b) => [b.opponentAll, b.recent, ...Object.values(b.byPatch)]),
+    ];
+    const leaked = committed
+      .flatMap((table) => Object.values(table.byChampion))
+      .flatMap((tuple) => [...tuple])
+      .filter((value) => value > 0 && value < MIN_PUBLIC_GAMES);
+    expect(leaked).toEqual([]);
+  });
+});
