@@ -110,7 +110,85 @@ export function ResilienceComparisonCard({
   }, [searchKey]);
 
   const discovered = discoveredCache?.key === searchKey ? discoveredCache.swaps : null;
-  const topDiscovered = discovered?.[0] ?? null;
+
+  const paretoSwaps = useMemo(() => {
+    if (!discovered || discovered.length === 0) return [];
+    const mapped = discovered.map((swap) => {
+      // Anchor to the open/target game (never activeGameIndex) so switching tabs cannot alter metrics.
+      const openTarget = swap.state.games.find((g) => !(swap.state.lockedGames ?? []).includes(g.gameIndex));
+      const targetIdx = (openTarget?.gameIndex ?? 5) as 1 | 2 | 3 | 4 | 5;
+      const spentAfter = new Set(
+        swap.state.games
+          .filter((g) => g.gameIndex < targetIdx)
+          .flatMap((g) => [...g.plannedPicks, ...g.opponentPicks]),
+      );
+      const targetGame = swap.state.games.find((g) => g.gameIndex === targetIdx);
+      const afterStress = stressTestPlan(swap.state, pools, budget);
+      // Real exact bipartite-matching worst-case uncovered role deficit (never binary approximation).
+      const worstCaseUncoveredRoles = computeMaxUncoveredRoleDeficit(
+        pools.c9,
+        spentAfter,
+        targetIdx,
+        afterStress.breakingSets,
+        targetGame?.priorityBans ?? [],
+        targetGame?.opponentPicks ?? [],
+      );
+      // Real live unspent role-pool option depth across all 5 competitive roles.
+      const liveByRole = Object.fromEntries(
+        COMPETITIVE_ROLES.map((role) => [role, pools.c9[role].filter((id) => !spentAfter.has(id))]),
+      ) as Record<(typeof COMPETITIVE_ROLES)[number], string[]>;
+      const remainingFlexibility = COMPETITIVE_ROLES.reduce(
+        (sum, role) => sum + liveByRole[role].length,
+        0,
+      );
+      const breakingChamps = new Set(
+        afterStress.breakingSets.flatMap((s) => s.disruptions.map((d) => d.championId)),
+      );
+      // Consequence-weighted predicted exposure: ONLY scores predicted bans that belong to C9's
+      // unspent pool, weighted by structural impact (1.0 if breaking, else 1 / tightest role depth).
+      // Missing forecast stays null (NEVER 0) so unknown evidence cannot outrank real data.
+      const swapForecast = predictPhase1BansLive(
+        swap.state,
+        targetIdx,
+        opponentTendencies,
+        COMPETITIVE_ROLES.flatMap((r) => pools.c9[r]),
+        5,
+      );
+      const predictedExposure: number | null =
+        swapForecast.status === "ready"
+          ? swapForecast.predictions.reduce((sum, p) => {
+              const roleDepths = COMPETITIVE_ROLES
+                .filter((role) => liveByRole[role].includes(p.championId))
+                .map((role) => liveByRole[role].length);
+              if (roleDepths.length === 0) return sum; // ignore off-pool bans like Yone/Gwen
+              const minDepth = Math.min(...roleDepths);
+              const impact = breakingChamps.has(p.championId) ? 1 : 1 / Math.max(1, minDepth);
+              return sum + p.ensembleScore * impact;
+            }, 0)
+          : null;
+      return {
+        id: `g${swap.gameIndex}-${swap.outgoingChampionId}-${swap.incomingChampionId}`,
+        breakingScenarios: swap.afterBroken,
+        changedSelections: 1,
+        worstCaseUncoveredRoles,
+        remainingFlexibility,
+        predictedExposure,
+        swap,
+      };
+    });
+    return paretoFrontier(mapped).sort((a, b) => {
+      if (a.breakingScenarios !== b.breakingScenarios) return a.breakingScenarios - b.breakingScenarios;
+      if (a.worstCaseUncoveredRoles !== b.worstCaseUncoveredRoles) return a.worstCaseUncoveredRoles - b.worstCaseUncoveredRoles;
+      if (a.predictedExposure !== null && b.predictedExposure !== null && a.predictedExposure !== b.predictedExposure) {
+        return a.predictedExposure - b.predictedExposure;
+      }
+      if (b.remainingFlexibility !== a.remainingFlexibility) return b.remainingFlexibility - a.remainingFlexibility;
+      return a.id.localeCompare(b.id);
+    });
+  }, [discovered, pools, budget, opponentTendencies]);
+
+  // One consistent forecast-ranked primary recommendation across the entire card.
+  const topDiscovered = paretoSwaps[0]?.swap ?? null;
 
   const isModifiedFromBaseline = g1KeyDiffer(baselineState, state);
   const appliedChampionId = isModifiedFromBaseline
@@ -212,58 +290,6 @@ export function ResilienceComparisonCard({
       ),
     [state, openTargetGameIdx, opponentTendencies, pools.c9],
   );
-  const paretoSwaps = useMemo(() => {
-    if (!discovered || discovered.length === 0) return [];
-    const mapped = discovered.map((swap) => {
-      // Anchor to the open/target game (never activeGameIndex) so switching tabs cannot alter metrics.
-      const openTarget = swap.state.games.find((g) => !(swap.state.lockedGames ?? []).includes(g.gameIndex));
-      const targetIdx = (openTarget?.gameIndex ?? 5) as 1 | 2 | 3 | 4 | 5;
-      const spentAfter = new Set(
-        swap.state.games
-          .filter((g) => g.gameIndex < targetIdx)
-          .flatMap((g) => [...g.plannedPicks, ...g.opponentPicks]),
-      );
-      const targetGame = swap.state.games.find((g) => g.gameIndex === targetIdx);
-      const afterStress = stressTestPlan(swap.state, pools, budget);
-      // Real exact bipartite-matching worst-case uncovered role deficit (never binary approximation).
-      const worstCaseUncoveredRoles = computeMaxUncoveredRoleDeficit(
-        pools.c9,
-        spentAfter,
-        targetIdx,
-        afterStress.breakingSets,
-        targetGame?.priorityBans ?? [],
-        targetGame?.opponentPicks ?? [],
-      );
-      // Real live unspent role-pool option depth across all 5 competitive roles.
-      const remainingFlexibility = COMPETITIVE_ROLES.reduce(
-        (sum, role) => sum + pools.c9[role].filter((id) => !spentAfter.has(id)).length,
-        0,
-      );
-      // Live prediction-driven exposure: sum ensemble scores of top predicted opponent bans
-      // that remain live (unspent) under this swap so forecasts break structural ties.
-      const swapForecast = predictPhase1BansLive(swap.state, targetIdx, opponentTendencies, COMPETITIVE_ROLES.flatMap((r) => pools.c9[r]), 5);
-      const predictedExposure = swapForecast.status === "ready"
-        ? swapForecast.predictions.reduce((sum, p) => sum + p.ensembleScore, 0)
-        : 0;
-      return {
-        id: `g${swap.gameIndex}-${swap.outgoingChampionId}-${swap.incomingChampionId}`,
-        breakingScenarios: swap.afterBroken,
-        changedSelections: 1,
-        worstCaseUncoveredRoles,
-        remainingFlexibility,
-        predictedExposure,
-        swap,
-      };
-    });
-    return paretoFrontier(mapped).sort(
-      (a, b) =>
-        a.breakingScenarios - b.breakingScenarios
-        || a.worstCaseUncoveredRoles - b.worstCaseUncoveredRoles
-        || a.predictedExposure - b.predictedExposure
-        || b.remainingFlexibility - a.remainingFlexibility
-        || a.id.localeCompare(b.id),
-    );
-  }, [discovered, pools, budget, opponentTendencies]);
 
   return (
     <section
@@ -378,7 +404,7 @@ export function ResilienceComparisonCard({
               onClick={() => onApply(swap.state)}
             >
               G{swap.gameIndex} {championName(swap.outgoingChampionId)} → {championName(swap.incomingChampionId)} ({swap.beforeBroken} → {swap.afterBroken}
-              {predictedExposure > 0 ? ` · risk ${predictedExposure.toFixed(2)}` : ""})
+              {predictedExposure !== null ? ` · risk ${predictedExposure.toFixed(3)}` : " · no forecast"})
             </button>
           ))}
         </div>
