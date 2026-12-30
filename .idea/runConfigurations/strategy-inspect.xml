@@ -1,0 +1,10 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="strategy-inspect" type="js.build_tools.npm">
+    <package-json value="$PROJECT_DIR$/package.json" />
+    <command value="exec" />
+    <arguments value="-- vite-node --config vitest.config.ts scripts/strategy-inspect.ts --demo tl-resilience --counterfactuals" />
+    <node-interpreter value="project" />
+    <envs />
+    <method v="2" />
+  </configuration>
+</component>

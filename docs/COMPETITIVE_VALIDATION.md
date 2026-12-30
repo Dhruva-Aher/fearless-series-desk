@@ -1,0 +1,62 @@
+# Competitive validation report — Fearless Series Desk
+
+**Branch:** `competitive-engineering-pass` (branched from `study/league-wide-validation` at `1d99b31`; production `main` remains frozen at `caea389`).  
+**Scope:** Independent, leakage-free benchmarks against real authorized GRID corpora. Raw data remains strictly local (gitignored).
+
+## 1. Phase-one opponent ban prediction (`2025` train → `2026` held-out)
+
+Implemented in [`src/lib/analytics/phase1-ban-eval.ts`](../src/lib/analytics/phase1-ban-eval.ts), reproduced by [`scripts/run-phase1-ban-eval.ts`](../scripts/run-phase1-ban-eval.ts), verified by [`src/lib/analytics/phase1-ban-eval.test.ts`](../src/lib/analytics/phase1-ban-eval.test.ts).
+
+- **Verified phase-one ordering:** `1,682 / 1,695` (`99.2%`) games contain exact `actions[0..5]` ban ordering (`3` phase-one bans per side).
+- **Training split (`2025`):** `1,241` games, `524` series.
+- **Held-out evaluation split (`2026`):** `441` games, `201` series, **`882` team-games**, **`2,646` phase-one bans**.
+- **Chronology:** strictly series-closed (`endDate(T) < startDate(S)`), zero future-game or target-game leakage; candidate universe = previously observed champions minus Fearless-spent picks.
+
+| Model | Top-1 | Top-3 | Top-5 (95% cluster CI) | MRR | Brier |
+|---|---:|---:|---:|---:|---:|
+| Historical opponent ban frequency | `9.64%` | `21.84%` | `31.82%` `[30.10%, 33.56%]` | `0.469` | `0.0187` |
+| Recent 30-day meta | `12.09%` | `31.37%` | `45.80%` `[43.75%, 47.89%]` | `0.560` | `0.0173` |
+| Same-series opponent ban sheet | `10.88%` | `29.78%` | `47.66%` `[45.53%, 49.85%]` | `0.542` | `0.0283` |
+| Recency-weighted opponent (`30d` half-life) | `12.93%` | `33.37%` | `48.94%` `[46.83%, 51.05%]` | `0.586` | `0.0179` |
+| Regularized logistic regression (`2025` only) | `14.85%` | `40.93%` | `54.31%` `[52.36%, 56.14%]` | `0.638` | `0.0184` |
+| **Chronological ensemble** | **`15.23%`** | **`41.65%`** | **`55.59%` `[53.62%, 57.53%]`** | **`0.645`** | **`0.0165`** |
+
+**Paired improvements (`chronologicalEnsemble` minus baseline, whole-series cluster bootstrap `95%` CI, `2,000` samples):**
+- vs `sameSeriesBanSheet`: **`+7.94 pp` `[+6.33 pp, +9.52 pp]`**
+- vs `recentMeta30d`: **`+9.79 pp` `[+7.85 pp, +11.76 pp]`**
+- vs `historicalOppBanFreq`: **`+23.77 pp` `[+21.63 pp, +25.82 pp]`**
+
+**By game number (ensemble Top-5 coverage):**
+- `G1` (`n = 402`, cold-start no same-series sheet): `46.10%`
+- `G2` (`n = 268`): **`65.42%`**
+- `G3` (`n = 162`): **`61.52%`**
+- `G4` (`n = 36`): **`58.33%`**
+- `G5` (`n = 14`): **`64.29%`**
+
+## 2. Honest comparison with competitor-reported benchmarks
+
+| Metric | Fearless Forecast (competitor-reported) | Fearless Series Desk (this study) | Comparable? |
+|---|---|---|---|
+| Evaluation population | `494` LCS/LEC team-games (`139` series, `1,482` bans) | **`882` all-league team-games (`201` series, `2,646` bans)** | **No — different leagues & cold-start share** |
+| Top-5 ban coverage | `65.2%` | `55.59%` overall (`65.4%` G2, `64.3%` G5) | No (overall includes cold-start G1s across 53 teams) |
+| Lift over same-series ban-sheet baseline | **`+8.2 pp`** (`[+6.3, +10.0]`) | **`+7.94 pp`** (`[+6.33, +9.52]`) | Closely comparable metric definition, different population |
+| Deterministic 10-player joint verification + brute-force verifier | Not reported | **Yes** (`stress-reference.test-helper.ts`) | Our primary engineering differentiation |
+| Automatic earlier-game counterfactual search (Web Worker) | Not reported | **Yes** (`discoverEarlierGameCounterfactuals`) | Our primary coaching differentiation |
+
+We do **not** claim superiority over Fearless Forecast's `65.2%` across non-identical populations.
+
+## 3. Summary of all other verified evidence
+
+1. **League-wide champion depletion (`docs/LEAGUE_WIDE_VALIDATION.md`, `v2`):** across `636` series (`1,217` team-series), pre-series Top-3 share drops **`9.48%` (G1) → `2.41%` (G5)** (`−74.6%` relative); cluster-paired **`G5 − G1: −10.34 pp`** (`95% [−13.79, −7.12]`, `Bonferroni 98.33% [−14.74, −6.55]`). All sensitivity checks exclude zero.
+2. **Retrospective repair limitations (preserved honestly):**
+   - C9 player-game 5-role evaluation (`docs/HISTORICAL_UTILITY.md`): `3/44` initially feasible (`28.2%` unknown lane roles), `0/3` full-set repair survival.
+   - League-wide standalone G1 jungle swap heuristic (`docs/LEAGUE_WIDE_VALIDATION.md`, `v2`): `0/168` strict pool-size increases (`149/168` 1-for-1 swaps), `0/168` unblocked expansions against fixed observed Game `g` actions, `25/168` invalidated opponent actions.
+3. **Pareto-efficient alternative selection:** implemented and tested in [`src/lib/strategy/pareto.ts`](../src/lib/strategy/pareto.ts).
+4. **JetBrains Strategy Inspector CLI + WebStorm run configuration:** [`scripts/strategy-inspect.ts`](../scripts/strategy-inspect.ts) and [`.idea/runConfigurations/strategy-inspect.xml`](../.idea/runConfigurations/strategy-inspect.xml) reuse the exact verified production engine (`stressTestPlan`, `discoverEarlierGameCounterfactuals`). Note: this is a **JetBrains-integrated CLI / run configuration**, not a packaged native IntelliJ plugin.
+5. **Authentic Junie independent audit:** logged verbatim in [`docs/JETBRAINS_EVIDENCE.md`](JETBRAINS_EVIDENCE.md) (discovered real public snapshot small-count leak fixed in `8f019ea`).
+
+## 4. Known limitations & next steps
+
+- **No Python/LightGBM GBDT reranker yet:** adding a tuned gradient-boosted tree model and explicit LCS/LEC region filtering could directly narrow the gap on the held-out Top-5 ban-prediction target.
+- **No explicit Riot lane labels for `top/mid/bot/support` in `league-games.json`:** restricts full 5-role historical replay without fabricating lane assignments.
+- **Native IntelliJ plugin not built:** delivered a working WebStorm run-configuration CLI (`strategy-inspect`) reusing the exact TypeScript engine instead of claiming an untested native plugin.
