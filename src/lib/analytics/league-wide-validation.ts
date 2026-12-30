@@ -25,10 +25,15 @@ export interface BootstrapCI {
   mean: number;
   low: number;
   high: number;
+  /** Bonferroni-adjusted CI (alpha = 0.05 / 3) for the 3 primary paired depletion comparisons. */
+  bonferroniLow?: number;
+  bonferroniHigh?: number;
+  bonferroniExcludesZero?: boolean;
   seriesCount: number;
+  pairCount: number;
   samples: number;
   seed: number;
-  /** True iff the 95% CI (or Bonferroni-adjusted threshold check) excludes zero. */
+  /** True iff the 95% cluster-bootstrap CI excludes zero. */
   excludesZero: boolean;
 }
 
@@ -100,8 +105,11 @@ export interface CounterfactualJungleResult {
   minPriorSeries: number;
   evaluatedOffPoolCrises: number;
   swapsAttempted: number;
-  /** Original Game 1 pick swapped to a strictly pre-series legal alternative where it frees a pre-series jungler that was actually live & unblocked in Game g. */
-  repairedLivePoolExpanded: number;
+  /** STRICT increase: liveAfterSwap.length > livePreSeriesJunglers.length (true pool-size gain). */
+  repairedPoolSizeStrictlyIncreased: number;
+  /** 1-for-1 swap where pool size stayed equal (g1 freed, another pre-series jungler consumed). */
+  repairedPoolSizeUnchangedSwap: number;
+  /** Strictly increased unblocked options under exact observed Game g opponent actions (no action invalidated). */
   repairedSurvivedExactObservedGameG: number;
   opponentActionInvalidated: number;
   noAlternativeAvailable: number;
@@ -204,35 +212,61 @@ function buildSeriesBuckets(records: readonly LeagueGameRecord[]): {
   return { buckets, invalidDateGamesExcluded };
 }
 
-function deterministicBootstrapCI(
-  values: readonly number[],
-  seriesCount: number,
+/**
+ * Whole-series cluster bootstrap: resamples series keys with replacement so BOTH teams
+ * participating in the same series remain grouped together.
+ */
+function deterministicSeriesClusterBootstrapCI(
+  rows: ReadonlyArray<{ seriesKey: string; value: number }>,
   seed = 20261230,
   samples = 2000,
+  bonferroniComparisons = 3,
 ): BootstrapCI | null {
-  if (values.length < 5) return null;
+  const bySeries = new Map<string, { sum: number; count: number }>();
+  for (const r of rows) {
+    const entry = bySeries.get(r.seriesKey) ?? { sum: 0, count: 0 };
+    entry.sum += r.value;
+    entry.count += 1;
+    bySeries.set(r.seriesKey, entry);
+  }
+  const clusters = [...bySeries.values()];
+  if (clusters.length < 5) return null;
+
   let state = seed >>> 0;
   const rand = () => {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
     return state / 0x100000000;
   };
-  const mean = values.reduce((a, b) => a + b, 0) / values.length;
+  const totalSum = clusters.reduce((a, c) => a + c.sum, 0);
+  const totalCount = clusters.reduce((a, c) => a + c.count, 0);
+  const mean = totalSum / totalCount;
+
   const bootMeans: number[] = [];
   for (let s = 0; s < samples; s += 1) {
-    let sum = 0;
-    for (let i = 0; i < values.length; i += 1) {
-      sum += values[Math.floor(rand() * values.length)];
+    let bSum = 0;
+    let bCount = 0;
+    for (let i = 0; i < clusters.length; i += 1) {
+      const c = clusters[Math.floor(rand() * clusters.length)];
+      bSum += c.sum;
+      bCount += c.count;
     }
-    bootMeans.push(sum / values.length);
+    bootMeans.push(bSum / bCount);
   }
   bootMeans.sort((a, b) => a - b);
   const low = bootMeans[Math.floor(0.025 * (bootMeans.length - 1))];
   const high = bootMeans[Math.floor(0.975 * (bootMeans.length - 1))];
+  const bAlpha = 0.05 / bonferroniComparisons / 2;
+  const bonferroniLow = bootMeans[Math.floor(bAlpha * (bootMeans.length - 1))];
+  const bonferroniHigh = bootMeans[Math.ceil((1 - bAlpha) * (bootMeans.length - 1))];
   return {
     mean,
     low,
     high,
-    seriesCount,
+    bonferroniLow,
+    bonferroniHigh,
+    bonferroniExcludesZero: bonferroniLow > 0 || bonferroniHigh < 0,
+    seriesCount: clusters.length,
+    pairCount: totalCount,
     samples,
     seed,
     excludesZero: low > 0 || high < 0,
@@ -437,10 +471,11 @@ function runDepletion(
         teamSeriesPairs: pairs.length,
         meanGame1Share: pairs.reduce((a, b) => a + b.g1, 0) / pairs.length,
         meanLaterShare: pairs.reduce((a, b) => a + b.gl, 0) / pairs.length,
-        pairedDiff: deterministicBootstrapCI(
-          pairs.map((p) => p.diff),
-          uniqueSeries,
+        pairedDiff: deterministicSeriesClusterBootstrapCI(
+          pairs.map((p) => ({ seriesKey: p.seriesKey, value: p.diff })),
           20261230 + gameIndex,
+          2000,
+          3,
         ),
       };
     }),
@@ -463,13 +498,17 @@ function runJungleVulnerabilityAndCounterfactual(
   const samples: Array<{
     jungleLiveCount: number;
     totalLiveCount: number;
+    /** Strictly online (no look-ahead) Q25 threshold computed from prior series only, or null if insufficient history. */
+    priorTotalDepthQ25: number | null;
     leagueBanOverlap: boolean;
     offPool: boolean;
   }> = [];
+  const priorTotalDepthHistory: Array<{ endDate: string; totalLiveCount: number }> = [];
 
   let evaluatedOffPoolCrises = 0;
   let swapsAttempted = 0;
-  let repairedLivePoolExpanded = 0;
+  let repairedPoolSizeStrictlyIncreased = 0;
+  let repairedPoolSizeUnchangedSwap = 0;
   let repairedSurvivedExactObservedGameG = 0;
   let opponentActionInvalidated = 0;
   let noAlternativeAvailable = 0;
@@ -505,14 +544,26 @@ function runJungleVulnerabilityAndCounterfactual(
         if (offPool) offPoolCount += 1;
         if (targetedLive) targetedLivePoolCount += 1;
 
+        // Strictly online Q25 threshold using ONLY completed prior series (endDate < bucket.startDate).
+        const eligiblePriorTotals = priorTotalDepthHistory
+          .filter((h) => h.endDate < bucket.startDate)
+          .map((h) => h.totalLiveCount)
+          .sort((a, b) => a - b);
+        const priorTotalDepthQ25 = eligiblePriorTotals.length >= 20
+          ? eligiblePriorTotals[Math.floor(0.25 * (eligiblePriorTotals.length - 1))]
+          : null;
+
         samples.push({
           jungleLiveCount: livePreSeriesJunglers.length,
           totalLiveCount: livePreSeriesTotal.length,
+          priorTotalDepthQ25,
           leagueBanOverlap: livePreSeriesJunglers.some((id) => topLeagueBannedJunglers.has(id)),
           offPool,
         });
+        priorTotalDepthHistory.push({ endDate: bucket.endDate, totalLiveCount: livePreSeriesTotal.length });
 
-        // Evaluation C: Fixed-opponent retrospective counterfactual for Game 1 jungle swap.
+        // Evaluation C: Fixed-opponent retrospective heuristic for Game 1 jungle swap.
+        // Standalone single-role heuristic (not the 5-role production counterfactual solver).
         if (offPool) {
           evaluatedOffPoolCrises += 1;
           const g1 = bucket.games.find((pg) => pg.gameIndex === 1);
@@ -523,15 +574,16 @@ function runJungleVulnerabilityAndCounterfactual(
             noAlternativeAvailable += 1;
             continue;
           }
-          const g1Blocked = new Set([
+          // Fearless legality: exclude Game 1 bans AND ALL picks across intervening games 1..g-1 (spent)
+          // so swapping G1 never illegally duplicates a pick made in Game 2..g-1.
+          const illegalForG1 = new Set([
             ...g1Team.bans,
             ...g1Opp.bans,
-            ...g1Opp.picks,
-            ...g1Team.picks,
+            ...spent,
           ]);
           // Strictly pre-series legal alternatives for Game 1 (never seeing Game g!).
           const alternatives = [...hist.jungleCounts.entries()]
-            .filter(([id]) => id !== g1Jungler && !g1Blocked.has(id))
+            .filter(([id]) => id !== g1Jungler && !illegalForG1.has(id))
             .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
 
           if (alternatives.length === 0) {
@@ -539,8 +591,6 @@ function runJungleVulnerabilityAndCounterfactual(
             continue;
           }
           swapsAttempted += 1;
-          // Lowest-prior-frequency swap reserves the more-common comfort jungler? Actually:
-          // swap OUT g1Jungler (if it is in the pre-series pool and wasn't banned/picked in Game g).
           const g1StillInPreSeries = hist.jungleCounts.has(g1Jungler);
           const g1InvalidatesOppPick = opp.picks.includes(g1Jungler);
           const chosenAlt = alternatives[0][0];
@@ -548,17 +598,21 @@ function runJungleVulnerabilityAndCounterfactual(
           spentAfterSwap.delete(g1Jungler);
           spentAfterSwap.add(chosenAlt);
           const liveAfterSwap = [...hist.jungleCounts.keys()].filter((id) => !spentAfterSwap.has(id));
+          const unblockedBeforeSwap = livePreSeriesJunglers.filter((id) => !oppActions.has(id));
           const unblockedAfterSwap = liveAfterSwap.filter((id) => !oppActions.has(id));
 
-          if (liveAfterSwap.length > livePreSeriesJunglers.length || (g1StillInPreSeries && !spentAfterSwap.has(g1Jungler))) {
-            repairedLivePoolExpanded += 1;
+          // Strict pool-size increase ONLY (1-for-1 swaps are counted separately, never as expansions).
+          if (liveAfterSwap.length > livePreSeriesJunglers.length) {
+            repairedPoolSizeStrictlyIncreased += 1;
+          } else if (g1StillInPreSeries && liveAfterSwap.length === livePreSeriesJunglers.length) {
+            repairedPoolSizeUnchangedSwap += 1;
           }
           // Distinguish genuine survival against unblocked observed Game g actions from
           // invalidating an observed opponent action.
           const g1BecameUnavailableToOpp = opp.picks.includes(chosenAlt) || opp.bans.includes(chosenAlt);
           if (g1BecameUnavailableToOpp || g1InvalidatesOppPick) {
             opponentActionInvalidated += 1;
-          } else if (unblockedAfterSwap.length > livePreSeriesJunglers.filter((id) => !oppActions.has(id)).length) {
+          } else if (unblockedAfterSwap.length > unblockedBeforeSwap.length) {
             repairedSurvivedExactObservedGameG += 1;
           }
         }
@@ -566,8 +620,7 @@ function runJungleVulnerabilityAndCounterfactual(
     }
   }
 
-  const sortedTotals = samples.map((s) => s.totalLiveCount).sort((a, b) => a - b);
-  const q25 = sortedTotals.length === 0 ? 0 : sortedTotals[Math.floor(0.25 * (sortedTotals.length - 1))];
+  const onlineQ25Samples = samples.filter((s) => s.priorTotalDepthQ25 !== null);
 
   return {
     vulnerability: {
@@ -581,18 +634,21 @@ function runJungleVulnerabilityAndCounterfactual(
       jungleDepthLe2VsOffPool: computeDetector(samples.map((s) => ({ flagged: s.jungleLiveCount <= 2, positive: s.offPool }))),
       jungleDepthLe1VsOffPool: computeDetector(samples.map((s) => ({ flagged: s.jungleLiveCount <= 1, positive: s.offPool }))),
       baselineNoneVsOffPool: computeDetector(samples.map((s) => ({ flagged: false, positive: s.offPool }))),
-      baselineLowTotalDepthVsOffPool: computeDetector(samples.map((s) => ({ flagged: s.totalLiveCount <= q25, positive: s.offPool }))),
+      baselineLowTotalDepthVsOffPool: computeDetector(
+        onlineQ25Samples.map((s) => ({ flagged: s.totalLiveCount <= s.priorTotalDepthQ25!, positive: s.offPool })),
+      ),
       baselineLeagueBanOverlapVsOffPool: computeDetector(samples.map((s) => ({ flagged: s.leagueBanOverlap, positive: s.offPool }))),
     },
     counterfactual: {
       minPriorSeries,
       evaluatedOffPoolCrises,
       swapsAttempted,
-      repairedLivePoolExpanded,
+      repairedPoolSizeStrictlyIncreased,
+      repairedPoolSizeUnchangedSwap,
       repairedSurvivedExactObservedGameG,
       opponentActionInvalidated,
       noAlternativeAvailable,
-      caveat: "Fixed-opponent retrospective simulation only. Does NOT assume opponents would behave identically after a hypothetical Game 1 change or establish match-win causality.",
+      caveat: "Standalone single-role fixed-opponent retrospective heuristic (NOT the 5-role production counterfactual solver). Excludes all intervening-game picks for Fearless legality. Does NOT assume opponents behave identically or prove match-win causality.",
     },
   };
 }
@@ -615,10 +671,10 @@ function runPlayerVsTeamComfort(
 
   const byGame = new Map<number, { pElig: number; pHits: number; tElig: number; tHits: number }>();
   for (let g = 1; g <= 5; g += 1) byGame.set(g, { pElig: 0, pHits: 0, tElig: 0, tHits: 0 });
-  const pairedG3MinusG1: number[] = [];
+  const pairedG3MinusG1: Array<{ seriesKey: string; value: number }> = [];
 
   for (let si = 0; si < ordered.length; si += 1) {
-    const [, target] = ordered[si];
+    const [targetSeriesId, target] = ordered[si];
     const playerCounts = new Map<string, Map<string, number>>();
     const playerSeries = new Map<string, Set<string>>();
     const teamCounts = new Map<string, number>();
@@ -671,7 +727,7 @@ function runPlayerVsTeamComfort(
     if (g1Diffs?.length && g3Diffs?.length) {
       const m1 = g1Diffs.reduce((a, b) => a + b, 0) / g1Diffs.length;
       const m3 = g3Diffs.reduce((a, b) => a + b, 0) / g3Diffs.length;
-      pairedG3MinusG1.push(m3 - m1);
+      pairedG3MinusG1.push({ seriesKey: targetSeriesId, value: m3 - m1 });
     }
   }
 
@@ -691,7 +747,7 @@ function runPlayerVsTeamComfort(
         teamTop3Share: r.tElig === 0 ? null : r.tHits / r.tElig,
       };
     }),
-    pairedPlayerVsTeamG3MinusG1: deterministicBootstrapCI(pairedG3MinusG1, pairedG3MinusG1.length, 20261235),
+    pairedPlayerVsTeamG3MinusG1: deterministicSeriesClusterBootstrapCI(pairedG3MinusG1, 20261235, 2000, 1),
   };
 }
 

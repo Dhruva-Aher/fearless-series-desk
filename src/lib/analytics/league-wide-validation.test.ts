@@ -111,7 +111,7 @@ describe("league-wide historical validation (strict chronology & independent che
     expect(vuln.baselineNoneVsOffPool.tp).toBe(0);
   });
 
-  it("distinguishes fixed-opponent counterfactual survival vs invalidated opponent action", () => {
+  it("rejects counterfactual Game 1 swaps that illegally repeat an intervening Game 2 pick", () => {
     // 5 prior series giving Team A two pre-series junglers: j_common (5x), j_alt (1x)
     const records: LeagueGameRecord[] = [];
     for (let i = 1; i <= 5; i += 1) {
@@ -122,18 +122,41 @@ describe("league-wide historical validation (strict chronology & independent che
     records.push(
       game("p6", "2025-01-06", 1, "A", ["c1", "j_alt", "c3", "c4", "c5"], "j_alt", "X", ["x1", "x2", "x3", "x4", "x5"], "x2"),
     );
-    // Eval Bo3: G1 picks j_common, G2 spends j_alt, G3 forces Team A onto j_new.
-    // Opponent B in G3 bans j_alt (doesn't touch j_common) -> swapping G1 j_common->j_alt invalidates B's G3 ban!
+    // Eval Bo3: G1 picks j_common, G2 picks j_alt, G3 forces Team A onto j_new.
+    // Swapping G1 j_common -> j_alt would ILLEGALLY duplicate G2's j_alt pick -> must NOT be attempted!
     records.push(
       game("e1", "2025-02-01", 1, "A", ["c1", "j_common", "c3", "c4", "c5"], "j_common", "B", ["b1", "b2", "b3", "b4", "b5"], "b2"),
       game("e1", "2025-02-01", 2, "A", ["c6", "j_alt", "c8", "c9", "c10"], "j_alt", "B", ["b6", "b7", "b8", "b9", "b10"], "b7"),
-      game("e1", "2025-02-01", 3, "A", ["c11", "j_new", "c13", "c14", "c15"], "j_new", "B", ["b11", "b12", "b13", "b14", "b15"], "b12", [], ["j_alt"]),
+      game("e1", "2025-02-01", 3, "A", ["c11", "j_new", "c13", "c14", "c15"], "j_new", "B", ["b11", "b12", "b13", "b14", "b15"], "b12"),
     );
     const report = runLeagueWideValidation(records, []);
     const cf = report.evaluationC_fixedOpponentCounterfactual.primaryMin5;
     expect(cf.evaluatedOffPoolCrises).toBe(1);
-    expect(cf.swapsAttempted).toBe(1);
-    expect(cf.opponentActionInvalidated).toBe(1);
+    expect(cf.swapsAttempted).toBe(0);
+    expect(cf.noAlternativeAvailable).toBe(1);
+    expect(cf.repairedPoolSizeStrictlyIncreased).toBe(0);
     expect(cf.repairedSurvivedExactObservedGameG).toBe(0);
+  });
+
+  it("counts 1-for-1 swaps separately from strict pool-size increases", () => {
+    // Team A has j_common (5x), j_alt (1x). G1 picks j_common, G2 picks unrelated, G3 picks j_new.
+    // Swapping G1 j_common -> j_alt keeps live pre-series pool size equal (1 -> 1), NOT strictly increased!
+    const records: LeagueGameRecord[] = [];
+    for (let i = 1; i <= 5; i += 1) {
+      records.push(
+        game(`p${i}`, `2025-01-0${i}`, 1, "A", ["c1", "j_common", "c3", "c4", "c5"], "j_common", "X", ["x1", "x2", "x3", "x4", "x5"], "x2"),
+      );
+    }
+    records.push(
+      game("p6", "2025-01-06", 1, "A", ["c1", "j_alt", "c3", "c4", "c5"], "j_alt", "X", ["x1", "x2", "x3", "x4", "x5"], "x2"),
+      game("e1", "2025-02-01", 1, "A", ["c1", "j_common", "c3", "c4", "c5"], "j_common", "B", ["b1", "b2", "b3", "b4", "b5"], "b2"),
+      game("e1", "2025-02-01", 2, "A", ["c6", "c7", "c8", "c9", "c10"], "c7", "B", ["b6", "b7", "b8", "b9", "b10"], "b7"),
+      game("e1", "2025-02-01", 3, "A", ["c11", "j_new", "c13", "c14", "c15"], "j_new", "B", ["b11", "b12", "b13", "b14", "b15"], "b12"),
+    );
+    const report = runLeagueWideValidation(records, []);
+    const cf = report.evaluationC_fixedOpponentCounterfactual.primaryMin5;
+    expect(cf.swapsAttempted).toBe(1);
+    expect(cf.repairedPoolSizeStrictlyIncreased).toBe(0);
+    expect(cf.repairedPoolSizeUnchangedSwap).toBe(1);
   });
 });
