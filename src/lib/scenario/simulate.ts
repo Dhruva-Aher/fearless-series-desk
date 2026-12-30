@@ -1,3 +1,4 @@
+import { gameBans } from "@/lib/fearless/bans";
 import type { CompetitiveRole, GamePlan, SeriesState } from "@/lib/types";
 import { CHAMPIONS, championName } from "@/lib/data/champions";
 import { C9_POOL } from "@/lib/data/c9-pool";
@@ -416,7 +417,7 @@ export function simulateChampionScenario(input: ScenarioInput): ScenarioResult {
   const futureBans = (scenarioState: SeriesState) =>
     scenarioState.games.flatMap((game) =>
       futureGameIndexes.includes(game.gameIndex)
-        ? game.priorityBans.map((championId) => ({ gameIndex: game.gameIndex, championId }))
+        ? gameBans(game).map((championId) => ({ gameIndex: game.gameIndex, championId }))
         : [],
     );
   const baselineJoint = analyzeJointFeasibility({
@@ -465,7 +466,8 @@ export function simulateChampionScenario(input: ScenarioInput): ScenarioResult {
   const futurePlanConflicts = conflictChanges(beforeProjected, afterProjected);
   const terminalGameIndex = futureGameIndexes.at(-1) ?? gameIndex;
   const reservedIds = reserved(result.state).map((pick) => pick.championId);
-  const terminalBans = result.state.games.find((game) => game.gameIndex === terminalGameIndex)?.priorityBans ?? [];
+  const terminalGame = result.state.games.find((game) => game.gameIndex === terminalGameIndex);
+  const terminalBans = terminalGame ? gameBans(terminalGame) : [];
   const terminalResilience = futureGames > 0
     ? analyzeTerminalResilience({
         gameIndex: terminalGameIndex,
@@ -486,14 +488,14 @@ export function simulateChampionScenario(input: ScenarioInput): ScenarioResult {
     championIds: activeAfter?.plannedPicks ?? [],
     pools: c9RolePools,
     unavailableChampionIds: state.spentChampions,
-    bannedChampionIds: activeAfter?.priorityBans ?? [],
+    bannedChampionIds: activeAfter ? gameBans(activeAfter) : [],
     label: `C9 Game ${gameIndex}`,
   });
   const opponentComposition = assessComposition({
     championIds: activeAfter?.opponentPicks ?? [],
     pools: opponentRolePools,
     unavailableChampionIds: state.spentChampions,
-    bannedChampionIds: activeAfter?.priorityBans ?? [],
+    bannedChampionIds: activeAfter ? gameBans(activeAfter) : [],
     label: `Opponent Game ${gameIndex}`,
   });
 

@@ -1,3 +1,4 @@
+import { gameBans } from "@/lib/fearless/bans";
 import { championName } from "@/lib/data/champions";
 import { validateGamePlan, type PlanIssue } from "@/lib/fearless/locks";
 import { maxGames } from "@/lib/fearless/engine";
@@ -52,7 +53,7 @@ export function assessGameDraft(
         championIds: game.plannedPicks,
         pools: context.c9Pools ?? null,
         unavailableChampionIds: unavailable,
-        bannedChampionIds: game.priorityBans,
+        bannedChampionIds: gameBans(game),
         label: `C9 Game ${gameIndex}`,
       })
     : null;
@@ -61,7 +62,7 @@ export function assessGameDraft(
         championIds: game.opponentPicks,
         pools: context.opponentPools ?? null,
         unavailableChampionIds: unavailable,
-        bannedChampionIds: game.priorityBans,
+        bannedChampionIds: gameBans(game),
         label: `Opponent Game ${gameIndex}`,
       })
     : null;
@@ -96,7 +97,7 @@ export function assessGameDraft(
       c9Pools: context.c9Pools,
       opponentPools: context.opponentPools,
       unavailableChampionIds: unavailable,
-      bannedChampionIds: game.priorityBans,
+      bannedChampionIds: gameBans(game),
       requireComplete: complete,
       label: `Game ${gameIndex}`,
     });

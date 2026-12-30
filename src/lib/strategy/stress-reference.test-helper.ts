@@ -50,6 +50,15 @@ function firstOpenGame(state: SeriesState): SeriesState["games"][number] | null 
   return null;
 }
 
+function bannedIn(game: SeriesState["games"][number]): string[] {
+  return dedupe([...game.priorityBans, ...(game.opponentBans ?? [])]);
+}
+
+function opponentCanStillBan(game: SeriesState["games"][number]): boolean {
+  const recorded = game.opponentBans?.length ?? 0;
+  return recorded > 0 ? recorded < 5 : game.priorityBans.length < 5;
+}
+
 function listsAreFull(game: SeriesState["games"][number]): boolean {
   return game.plannedPicks.length >= 5 && game.opponentPicks.length >= 5 && game.priorityBans.length >= 5;
 }
@@ -168,17 +177,19 @@ function applyOne(state: SeriesState, disruption: Disruption): SeriesState | nul
   const spent = new Set(spentBeforeGame(state, game.gameIndex));
   if (spent.has(disruption.championId)) return null;
   if (disruption.kind === "ban") {
-    if (game.priorityBans.includes(disruption.championId) || game.priorityBans.length >= 5) return null;
+    if (bannedIn(game).includes(disruption.championId) || !opponentCanStillBan(game)) return null;
     if (game.opponentPicks.includes(disruption.championId)) return null;
     return {
       ...state,
       games: state.games.map((g) =>
-        g.gameIndex === game.gameIndex ? { ...g, priorityBans: [...g.priorityBans, disruption.championId] } : g,
+        g.gameIndex !== game.gameIndex ? g : g.opponentBans?.length
+          ? { ...g, opponentBans: [...g.opponentBans, disruption.championId] }
+          : { ...g, priorityBans: [...g.priorityBans, disruption.championId] },
       ),
     };
   }
   if (game.opponentPicks.includes(disruption.championId) || game.opponentPicks.length >= 5) return null;
-  if (game.priorityBans.includes(disruption.championId)) return null;
+  if (bannedIn(game).includes(disruption.championId)) return null;
   return {
     ...state,
     games: state.games.map((g) =>
@@ -204,7 +215,7 @@ function seriesIsStructurallyLegal(state: SeriesState): boolean {
       if (spent.has(id) || seen.has(id)) return false;
       seen.add(id);
     }
-    for (const ban of game.priorityBans) {
+    for (const ban of bannedIn(game)) {
       if (game.plannedPicks.includes(ban) || game.opponentPicks.includes(ban)) return false;
     }
     for (const id of [...game.plannedPicks, ...game.opponentPicks]) spent.add(id);
@@ -220,7 +231,7 @@ export function referencePlanFeasible(
   for (const gameIndex of gamesInScope(state)) {
     const game = state.games.find((g) => g.gameIndex === gameIndex)!;
     const spent = spentBeforeGame(state, gameIndex);
-    const blocked = new Set([...spent, ...game.priorityBans]);
+    const blocked = new Set([...spent, ...bannedIn(game)]);
     if (isLocked(state, gameIndex) && (game.plannedPicks.length !== 5 || game.opponentPicks.length !== 5)) {
       return false;
     }
@@ -247,7 +258,7 @@ export function referenceClassify(
     const touched = Array.from(new Set(disruptions.map((d) => d.gameIndex)));
     for (const gameIndex of touched) {
       const game = next.games.find((g) => g.gameIndex === gameIndex)!;
-      const blocked = new Set([...spentBeforeGame(next, gameIndex), ...game.priorityBans]);
+      const blocked = new Set([...spentBeforeGame(next, gameIndex), ...bannedIn(game)]);
       // Opponent-only check intentionally does NOT block unlocked C9 plannedPicks.
       if (bruteForceAssignments(pools.opponent, game.opponentPicks, blocked, 1).length === 0) {
         return "opponent-infeasible";
@@ -278,11 +289,11 @@ function referenceCandidates(
     const denyIds = dedupe([...poolList(pools.c9), ...game.plannedPicks]).sort((a, b) => a.localeCompare(b));
     const pickIds = pools.opponent ? poolList(pools.opponent) : denyIds;
     for (const championId of denyIds) {
-      if (spent.has(championId) || game.opponentPicks.includes(championId) || game.priorityBans.includes(championId)) continue;
-      if (game.priorityBans.length < 5) out.push({ kind: "ban", championId, gameIndex: game.gameIndex });
+      if (spent.has(championId) || game.opponentPicks.includes(championId) || bannedIn(game).includes(championId)) continue;
+      if (opponentCanStillBan(game)) out.push({ kind: "ban", championId, gameIndex: game.gameIndex });
     }
     for (const championId of pickIds) {
-      if (spent.has(championId) || game.opponentPicks.includes(championId) || game.priorityBans.includes(championId)) continue;
+      if (spent.has(championId) || game.opponentPicks.includes(championId) || bannedIn(game).includes(championId)) continue;
       if (game.opponentPicks.length < 5) out.push({ kind: "pick", championId, gameIndex: game.gameIndex });
     }
   }

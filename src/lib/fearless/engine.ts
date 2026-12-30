@@ -1,7 +1,10 @@
+import { gameBans } from "@/lib/fearless/bans";
 import type { GamePlan, SeriesFormat, SeriesState } from "@/lib/types";
 
 type GameIndex = GamePlan["gameIndex"];
 export type ChampionListKey = "plannedPicks" | "opponentPicks" | "priorityBans";
+/** Lists the draft board edits, including the observed (historical) opponent bans. */
+export type BoardListKey = ChampionListKey | "opponentBans";
 export type RecommendationAction = "ban" | "expect-pick" | "expect-ban";
 
 export type ChampionRestriction =
@@ -71,15 +74,29 @@ function isLocked(state: SeriesState, gameIndex: GameIndex): boolean {
 export function championRestriction(
   state: SeriesState,
   gameIndex: GameIndex,
-  key: ChampionListKey,
+  key: BoardListKey,
   championId: string,
 ): ChampionRestriction {
   const game = state.games.find((candidate) => candidate.gameIndex === gameIndex);
   if (!game) return { kind: "not-in-series" };
-  if (game[key].includes(championId)) return { kind: "selected" };
+  const list = game[key] ?? [];
+  if (list.includes(championId)) return { kind: "selected" };
+  if (key === "opponentBans") {
+    // An observation, so locked games stay editable; only earlier picks and this game's picks block it.
+    const usedEarlier = state.games
+      .filter((g) => g.gameIndex < gameIndex && isLocked(state, g.gameIndex))
+      .some((g) => [...g.plannedPicks, ...g.opponentPicks].includes(championId));
+    if (usedEarlier) return { kind: "spent" };
+    if (game.plannedPicks.includes(championId)) return { kind: "picked-by-c9" };
+    if (game.opponentPicks.includes(championId)) return { kind: "picked-by-opponent" };
+    if (list.length >= MAX_PRIORITY_BANS) return { kind: "list-full", current: list.length, max: MAX_PRIORITY_BANS };
+    return { kind: "available" };
+  }
   if (isLocked(state, gameIndex)) return { kind: "locked" };
   if (!isChampionAvailable(championId, state.spentChampions)) return { kind: "spent" };
-  if (key !== "priorityBans" && game.priorityBans.includes(championId)) {
+  // A recorded opponent ban removes the champion from every list, including ours to ban.
+  if ((game.opponentBans ?? []).includes(championId)
+    || (key !== "priorityBans" && game.priorityBans.includes(championId))) {
     return { kind: "banned" };
   }
   if (key !== "plannedPicks" && game.plannedPicks.includes(championId)) {
@@ -90,8 +107,8 @@ export function championRestriction(
   }
 
   const max = key === "priorityBans" ? MAX_PRIORITY_BANS : PICKS_PER_TEAM;
-  if (game[key].length >= max) {
-    return { kind: "list-full", current: game[key].length, max };
+  if (list.length >= max) {
+    return { kind: "list-full", current: list.length, max };
   }
   return { kind: "available" };
 }
@@ -151,6 +168,19 @@ export function lockGamePicks(
     throw new Error(
       `Draft collision in G${gameIndex}: ${overlap.join(", ")} cannot be picked by both sides`,
     );
+  }
+
+  const observed = state.games.find((g) => g.gameIndex === gameIndex)?.opponentBans ?? [];
+  const observedPicked = [...uniqueOurs, ...uniqueTheirs].filter((id) => observed.includes(id));
+  if (observedPicked.length > 0) {
+    throw new Error(
+      `Draft collision in G${gameIndex}: ${observedPicked.join(", ")} was banned by the opponent and cannot be picked`,
+    );
+  }
+
+  const bannedTwice = priorityBans.filter((id) => observed.includes(id));
+  if (bannedTwice.length > 0) {
+    throw new Error(`Draft collision in G${gameIndex}: ${bannedTwice.join(", ")} cannot be banned by both teams`);
   }
 
   const banSet = new Set(priorityBans.filter(Boolean));
@@ -219,10 +249,11 @@ export function updateGamePlan(
 export function toggleGameChampion(
   state: SeriesState,
   gameIndex: GameIndex,
-  key: ChampionListKey,
+  key: BoardListKey,
   championId: string,
 ): SeriesState {
   const game = state.games.find((g) => g.gameIndex === gameIndex);
+  if (key === "opponentBans") return toggleObservedOpponentBan(state, gameIndex, championId);
   if (!game || !championId || isLocked(state, gameIndex)) return state;
 
   const current = game[key];
@@ -233,6 +264,34 @@ export function toggleGameChampion(
   }
   if (championRestriction(state, gameIndex, key, championId).kind !== "available") return state;
   return updateGamePlan(state, gameIndex, { [key]: [...current, championId] });
+}
+
+/**
+ * Record or remove a ban the opponent actually made. This is an observation, so
+ * it stays editable after a game is locked; it never spends a champion.
+ */
+export function toggleObservedOpponentBan(
+  state: SeriesState,
+  gameIndex: GameIndex,
+  championId: string,
+): SeriesState {
+  const game = state.games.find((g) => g.gameIndex === gameIndex);
+  if (!game || !championId) return state;
+  const current = game.opponentBans ?? [];
+  let next: string[];
+  if (current.includes(championId)) {
+    next = current.filter((id) => id !== championId);
+  } else {
+    if (championRestriction(state, gameIndex, "opponentBans", championId).kind !== "available") return state;
+    next = [...current, championId];
+  }
+  return {
+    ...state,
+    // A champion is banned once per game: what the opponent actually did replaces our plan to ban it.
+    games: state.games.map((g) => (g.gameIndex === gameIndex
+      ? { ...g, opponentBans: next, priorityBans: g.priorityBans.filter((id) => !next.includes(id)) }
+      : g)),
+  };
 }
 
 /**
@@ -252,7 +311,7 @@ export function addDenialBranch(
   if (!game.plannedPicks.includes(denied)) return state;
   if (game.branchIfDenied.some((b) => b.denied === denied)) return state;
   if (game.branchIfDenied.some((b) => b.replaceWith === replaceWith)) return state;
-  const usedInGame = [...game.plannedPicks, ...game.opponentPicks, ...game.priorityBans];
+  const usedInGame = [...game.plannedPicks, ...game.opponentPicks, ...gameBans(game)];
   if (usedInGame.includes(replaceWith)) return state;
   if (!isChampionAvailable(replaceWith, state.spentChampions)) return state;
   return updateGamePlan(state, gameIndex, {
@@ -282,6 +341,7 @@ export function hasPlanContent(state: SeriesState): boolean {
     state.games.some(
       (g) =>
         g.priorityBans.length > 0 ||
+        (g.opponentBans?.length ?? 0) > 0 ||
         g.plannedPicks.length > 0 ||
         g.opponentPicks.length > 0 ||
         g.branchIfDenied.length > 0 ||

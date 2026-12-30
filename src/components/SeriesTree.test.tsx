@@ -63,7 +63,7 @@ describe("SeriesTree champion choices", () => {
     expect(markup.indexOf(">Aatrox</option>")).toBeLessThan(
       markup.indexOf(">Aatroxian Backup</option>"),
     );
-    expect((markup.match(/type="search"/g) ?? [])).toHaveLength(3);
+    expect((markup.match(/type="search"/g) ?? [])).toHaveLength(4);
     expect(markup).toContain('aria-label="Search Game 1 priority bans"');
     expect(markup).toContain('aria-label="Search Game 1 C9 picks"');
     expect(markup).toContain('aria-label="Search Game 1 opponent picks"');

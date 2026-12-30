@@ -39,6 +39,21 @@ Implemented in [`src/lib/analytics/phase1-ban-eval.ts`](../src/lib/analytics/pha
 - `G4` (`n = 36`): **`58.33%`**
 - `G5` (`n = 14`): **`64.29%`**
 
+### The browser does not run the offline ensemble
+
+The 63.54% figure belongs to the offline ensemble only. It uses rolling meta windows, target-team history and phase-one labels that the public app does not have.
+
+An audit ran the earlier browser approximation of that ensemble on the same 480 held-out team-games with public-like inputs. It covered **52.50%** of phase-one bans, **below** the 57.22% ban-sheet baseline. It was removed.
+
+The app now shows a ban watchlist: opponent bans the coach records for earlier games of the series first, then published ban counts. The ordering was chosen on 2025 games 2–5 (50.05%, against 49.77% for a recency-first ordering). Reproduce with `npx vite-node --config vitest.config.ts scripts/evaluate-ban-watchlist.ts`.
+
+| Games 2–5, proxy inputs | 2025 (design) | 2026 (check) |
+|---|---:|---:|
+| Published-style history only | 29.20% | 23.47% |
+| With observed same-series bans | 50.05% | 53.68% |
+
+These are proxy inputs: opponent history over all earlier league games, while the app publishes only Cloud9-versus-opponent counts. **No accuracy is claimed for the on-screen watchlist.** It is still below the offline ban sheet (57.22%), and without recorded opponent bans it is history only, which is weak. 2026 had already been inspected during earlier work, so treat its column as a check, not a fresh holdout.
+
 ## 2. Honest comparison with competitor-reported benchmarks
 
 | Metric | Fearless Forecast (competitor-reported) | Fearless Series Desk (this study, Games 2–5 / Overall) | Comparable? |

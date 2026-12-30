@@ -22,3 +22,13 @@
 - Series stress-test survival counts are scenario counts. A bounded two-action search is labelled as bounded.
 - When the open game lists are full and earlier games are still unlocked, later games are tested as a projection that treats earlier planned picks as spent. A repair that makes a disruption structurally invalid or opponent-infeasible is labelled as preventing that disruption rather than counted as an ordinary survival.
 - No Junie, JetBrains Air, or WebStorm inspection session was executed during this overhaul or the follow-up correctness and release pass.
+
+## Ban watchlist and exposure score
+
+- The on-screen watchlist has no validated accuracy on the app's inputs. It does nothing with same-series behaviour unless the coach records the opponent's actual bans.
+- The exposure score weights observed ban counts by role consequences. It is not calibrated and is not a probability.
+
+## Small-count suppression
+
+- Champion selection counts from 1 to 4 are withheld, so the deployed history models see those cells as unknown. The committed backtest summary was computed before this suppression and has not been recomputed.
+- Earlier commits of the public snapshot still contain the unsuppressed cells.

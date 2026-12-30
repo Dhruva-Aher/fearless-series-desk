@@ -54,17 +54,20 @@ export function PublicBaselinePanel({
       const oppBanCount = opp.bans.rawCount;
       const oppPickCount = opp.picks.rawCount;
       const oppAvail = opp.picks.preDraftOpportunities;
-      const popBanCount = pop?.bans.rawCount ?? 0;
+      // Cells under the public minimum are withheld (no opportunities): unknown, not zero.
+      if (opp.bans.opportunities <= 0 || !pop || pop.bans.opportunities <= 0) return null;
+      const popBanCount = pop.bans.rawCount;
       const oppBanRate = oppGames > 0 ? oppBanCount / oppGames : 0;
-      const popBanRate = popGames > 0 ? popBanCount / popGames : 0;
+      const popBanRate = popBanCount / pop.bans.opportunities;
       return {
         championId,
         oppBanCount,
-        oppPickCount,
+        oppPickCount: opp.picks.opportunities > 0 ? oppPickCount : null,
         oppAvail,
         oppBanSeries: opp.bans.seriesCount,
         oppBanEst: estimateRate(oppBanCount, oppGames),
         popBanCount,
+        popAvail: pop.bans.opportunities,
         popBanRate,
         diffPp: (oppBanRate - popBanRate) * 100,
       };
@@ -113,7 +116,7 @@ export function PublicBaselinePanel({
                 {row.oppBanEst.interval ? ` · 95% CI ${pct(row.oppBanEst.interval.lower)}–${pct(row.oppBanEst.interval.upper)}` : ""}
               </p>
               <p className="text-faint tabular-nums">
-                Baseline {row.popBanCount}/{popGames} ({pct(row.popBanRate)}) · {row.oppBanSeries} series · Pick {row.oppPickCount}/{row.oppAvail} pre-draft available
+                Baseline {row.popBanCount}/{row.popAvail} ({pct(row.popBanRate)}) · {row.oppBanSeries > 0 ? `${row.oppBanSeries} series` : "series count withheld"} · {row.oppPickCount === null ? "Picks withheld (small count)" : `Pick ${row.oppPickCount}/${row.oppAvail} pre-draft available`}
               </p>
             </li>
           ))}

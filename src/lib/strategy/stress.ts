@@ -1,7 +1,8 @@
+import { gameBans } from "@/lib/fearless/bans";
 import { championName } from "@/lib/data/champions";
 import { diagnoseRoleConflict } from "@/lib/draft/conflict";
 import { evaluateJointFeasibility } from "@/lib/draft/joint-feasibility";
-import { isGameLocked } from "@/lib/fearless/locks";
+import { isGameLocked, withDerivedSpent } from "@/lib/fearless/locks";
 import { COMPETITIVE_ROLES, type RolePools } from "@/lib/scenario/feasibility";
 import type { CompetitiveRole, SeriesState } from "@/lib/types";
 
@@ -114,6 +115,11 @@ function openGame(state: SeriesState) {
   return state.games.find((game) => !isGameLocked(state, game.gameIndex)) ?? null;
 }
 
+function hasBanSlot(game: SeriesState["games"][number]): boolean {
+  const recorded = game.opponentBans?.length ?? 0;
+  return (recorded > 0 ? recorded : game.priorityBans.length) < 5;
+}
+
 function gameListsFull(game: SeriesState["games"][number]): boolean {
   return game.plannedPicks.length >= 5 && game.opponentPicks.length >= 5 && game.priorityBans.length >= 5;
 }
@@ -145,7 +151,7 @@ function diagnoseGame(
     return { feasible: false, roles: [...COMPETITIVE_ROLES], explanation: `Game ${gameIndex} is missing.`, championIds: [] as string[] };
   }
   const spent = projectedSpent(state, gameIndex);
-  const blockedPlan = game.plannedPicks.filter((id) => spent.includes(id) || game.priorityBans.includes(id) || game.opponentPicks.includes(id));
+  const blockedPlan = game.plannedPicks.filter((id) => spent.includes(id) || gameBans(game).includes(id) || game.opponentPicks.includes(id));
   if (blockedPlan.length > 0) {
     return {
       feasible: false,
@@ -161,7 +167,7 @@ function diagnoseGame(
     c9Pools: pools.c9,
     opponentPools: pools.opponent,
     unavailableChampionIds: spent,
-    bannedChampionIds: game.priorityBans,
+    bannedChampionIds: gameBans(game),
     requireComplete: locked,
     label: `Game ${gameIndex}`,
   });
@@ -197,7 +203,7 @@ function seriesLegalityWitness(state: SeriesState): StressWitness | null {
       }
       seen.add(championId);
     }
-    for (const championId of game.priorityBans) {
+    for (const championId of gameBans(game)) {
       if (game.plannedPicks.includes(championId) || game.opponentPicks.includes(championId)) {
         return {
           gameIndex: game.gameIndex,
@@ -242,17 +248,20 @@ function applyDisruption(state: SeriesState, disruption: Disruption): SeriesStat
   const spent = new Set(projectedSpent(state, game.gameIndex));
   if (spent.has(disruption.championId)) return null;
   if (disruption.kind === "ban") {
-    if (game.priorityBans.includes(disruption.championId) || game.priorityBans.length >= 5) return null;
+    if (gameBans(game).includes(disruption.championId) || !hasBanSlot(game)) return null;
     if (game.opponentPicks.includes(disruption.championId)) return null;
     return {
       ...state,
       games: state.games.map((candidate) => candidate.gameIndex === game.gameIndex
-        ? { ...candidate, priorityBans: [...candidate.priorityBans, disruption.championId] }
+        // With recorded bans, a hypothetical one takes one of the opponent's remaining slots.
+        ? (candidate.opponentBans?.length
+          ? { ...candidate, opponentBans: [...candidate.opponentBans, disruption.championId] }
+          : { ...candidate, priorityBans: [...candidate.priorityBans, disruption.championId] })
         : candidate),
     };
   }
   if (game.opponentPicks.includes(disruption.championId) || game.opponentPicks.length >= 5) return null;
-  if (game.priorityBans.includes(disruption.championId)) return null;
+  if (gameBans(game).includes(disruption.championId)) return null;
   return {
     ...state,
     games: state.games.map((candidate) => candidate.gameIndex === game.gameIndex
@@ -278,11 +287,11 @@ function candidateDisruptions(
       ? poolIds(pools.opponent)
       : denyIds;
     for (const championId of denyIds) {
-      if (spent.has(championId) || game.opponentPicks.includes(championId) || game.priorityBans.includes(championId)) continue;
-      if (game.priorityBans.length < 5) disruptions.push({ kind: "ban", championId, gameIndex: game.gameIndex });
+      if (spent.has(championId) || game.opponentPicks.includes(championId) || gameBans(game).includes(championId)) continue;
+      if (hasBanSlot(game)) disruptions.push({ kind: "ban", championId, gameIndex: game.gameIndex });
     }
     for (const championId of pickIds) {
-      if (spent.has(championId) || game.opponentPicks.includes(championId) || game.priorityBans.includes(championId)) continue;
+      if (spent.has(championId) || game.opponentPicks.includes(championId) || gameBans(game).includes(championId)) continue;
       if (game.opponentPicks.length < 5) disruptions.push({ kind: "pick", championId, gameIndex: game.gameIndex });
     }
   }
@@ -313,7 +322,7 @@ function opponentOnlyConflictWitness(
     pools,
     assignedChampionIds: game.opponentPicks,
     unavailableChampionIds: spent,
-    bannedChampionIds: game.priorityBans,
+    bannedChampionIds: gameBans(game),
     label: `Game ${gameIndex} opponent`,
   });
   if (diagnosis.feasible) return null;
@@ -443,7 +452,7 @@ function repairsForGame(
   const spent = new Set([
     ...projectedSpent(broken, game.gameIndex),
     ...game.opponentPicks,
-    ...game.priorityBans,
+    ...gameBans(game),
   ]);
   const witnessRoles = new Set(
     evaluatePlanFeasibility(broken, pools).witness?.roles ?? [],
@@ -1054,7 +1063,7 @@ export function discoverEarlierGameCounterfactuals(
     if (game.gameIndex > maxGame || game.plannedPicks.length === 0) continue;
     // Under Fearless rules, only THAT game's bans block picks in that game;
     // previous-game bans never permanently spend champions.
-    const sameGameBans = new Set(game.priorityBans);
+    const sameGameBans = new Set(gameBans(game));
     for (const outgoing of game.plannedPicks) {
       for (const incoming of allC9) {
         if (incoming === outgoing || pickedAnywhere.has(incoming) || sameGameBans.has(incoming)) continue;
@@ -1078,7 +1087,7 @@ export function discoverEarlierGameCounterfactuals(
           beforeTested: before.testedDisruptions,
           afterTested: after.testedDisruptions,
           reduction: before.breakingDisruptionCount - after.breakingDisruptionCount,
-          state: candidateState,
+          state: withDerivedSpent(candidateState),
         });
       }
     }

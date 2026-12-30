@@ -1,5 +1,6 @@
 "use client";
 
+import { gameBans } from "@/lib/fearless/bans";
 import { useState } from "react";
 import {
   CHAMPIONS,
@@ -17,7 +18,7 @@ import {
   removeDenialBranch,
   toggleGameChampion,
   updateGamePlan,
-  type ChampionListKey,
+  type BoardListKey,
 } from "@/lib/fearless/engine";
 import {
   isGameLocked,
@@ -65,7 +66,7 @@ export function SeriesTree({
     sourceState: SeriesState;
     message: string;
   } | null>(null);
-  const [activeList, setActiveList] = useState<ChampionListKey>("plannedPicks");
+  const [activeList, setActiveList] = useState<BoardListKey>("plannedPicks");
   const [search, setSearch] = useState("");
   const [availableOnly, setAvailableOnly] = useState(false);
   const [roleFilter, setRoleFilter] = useState<(typeof ROLE_ORDER)[number] | "all">("all");
@@ -76,7 +77,7 @@ export function SeriesTree({
     onChange({ ...state, activeGameIndex: gameIndex });
   }
 
-  function toggleList(key: ChampionListKey, championId: string) {
+  function toggleList(key: BoardListKey, championId: string) {
     const next = toggleGameChampion(state, active.gameIndex, key, championId);
     if (next !== state) onChange(next);
   }
@@ -192,7 +193,7 @@ export function SeriesTree({
             max={PICKS_PER_TEAM}
             selected={active.plannedPicks}
             spent={spentBefore}
-            blockedBy={[...active.opponentPicks, ...active.priorityBans]}
+            blockedBy={[...active.opponentPicks, ...gameBans(active)]}
             readOnly={locked}
             tone="c9"
             active={activeList === "plannedPicks"}
@@ -207,7 +208,7 @@ export function SeriesTree({
             max={PICKS_PER_TEAM}
             selected={active.opponentPicks}
             spent={spentBefore}
-            blockedBy={[...active.plannedPicks, ...active.priorityBans]}
+            blockedBy={[...active.plannedPicks, ...gameBans(active)]}
             readOnly={locked}
             tone="opponent"
             active={activeList === "opponentPicks"}
@@ -232,10 +233,24 @@ export function SeriesTree({
           onActivate={() => setActiveList("priorityBans")}
           onToggle={(id) => toggleList("priorityBans", id)}
         />
+        <ChampionPicker
+          title={`Game ${active.gameIndex} observed opponent bans`}
+          meaning="Only bans they actually made. Removes the same champion from priority bans."
+          max={MAX_PRIORITY_BANS}
+          selected={active.opponentBans ?? []}
+          spent={spentBefore}
+          blockedBy={[...active.plannedPicks, ...active.opponentPicks]}
+          tone="opponent"
+          active={activeList === "opponentBans"}
+          search={search}
+          onSearch={setSearch}
+          onActivate={() => setActiveList("opponentBans")}
+          onToggle={(id) => toggleList("opponentBans", id)}
+        />
         <div className="rounded-md border border-line bg-surface-raised p-3">
           <div className="mb-2 flex flex-wrap items-end gap-2">
             <p className="mr-auto text-sm font-semibold text-ink">
-              Champion browser · {activeList === "plannedPicks" ? "C9 picks" : activeList === "opponentPicks" ? "opponent picks" : "priority bans"}
+              Champion browser · {activeList === "plannedPicks" ? "C9 picks" : activeList === "opponentPicks" ? "opponent picks" : activeList === "priorityBans" ? "priority bans" : "observed opponent bans"}
             </p>
             {onCompareDecision ? (
               <button
@@ -266,7 +281,7 @@ export function SeriesTree({
           <div
             className="max-h-72 space-y-3 overflow-y-auto rounded-sm border border-line bg-surface-sunken p-2.5 [scrollbar-width:thin]"
             onKeyDown={(event) => {
-              if (event.key !== "Enter" || locked) return;
+              if (event.key !== "Enter" || (locked && activeList !== "opponentBans")) return;
               const first = event.currentTarget.querySelector<HTMLButtonElement>("button:not(:disabled)");
               if (!first) return;
               event.preventDefault();
@@ -278,8 +293,8 @@ export function SeriesTree({
               state={state}
               gameIndex={active.gameIndex}
               listKey={activeList}
-              selected={active[activeList]}
-              readOnly={locked}
+              selected={active[activeList] ?? []}
+              readOnly={locked && activeList !== "opponentBans"}
               availableOnly={availableOnly}
               roleFilter={roleFilter}
               onToggle={(id) => toggleList(activeList, id)}
@@ -426,7 +441,7 @@ function BranchEditor({
   const usedInGame = new Set([
     ...plan.plannedPicks,
     ...plan.opponentPicks,
-    ...plan.priorityBans,
+    ...gameBans(plan),
   ]);
   const usedBackups = new Set(plan.branchIfDenied.map((branch) => branch.replaceWith));
   // Backups must be live: not spent earlier in the series and not already
@@ -539,7 +554,7 @@ export function ChampionPickerOptions({
   search: string;
   state: SeriesState;
   gameIndex: SeriesState["activeGameIndex"];
-  listKey: ChampionListKey;
+  listKey: BoardListKey;
   selected: string[];
   readOnly?: boolean;
   availableOnly?: boolean;

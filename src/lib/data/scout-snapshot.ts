@@ -5,6 +5,7 @@ import type {
 } from "@/lib/types";
 import { listPatches, computeTendencyPack } from "@/lib/tendencies/compute";
 import { SOLID_SAMPLE } from "@/lib/insights/confidence";
+import { suppressAgainstParent, suppressCells } from "@/lib/data/suppress-cells";
 import { buildSelfScout, type SelfScout } from "@/lib/insights/selfScout";
 import { buildWinImpact, type WinImpact } from "@/lib/insights/winImpact";
 import {
@@ -262,6 +263,16 @@ function emptyCompactTable(): CompactEvidenceTable {
   };
 }
 
+/** Apply parent/child differencing suppression to a keyed set of disjoint scopes. */
+function guardChildren<T extends CompactEvidenceTable>(
+  parent: CompactEvidenceTable,
+  children: Record<string, T>,
+): Record<string, CompactEvidenceTable> {
+  const keys = Object.keys(children);
+  const guarded = suppressAgainstParent(parent, keys.map((key) => children[key]), MIN_PUBLIC_GAMES);
+  return Object.fromEntries(keys.map((key, index) => [key, guarded[index]]));
+}
+
 function toPublicCompactTable(table: CompactEvidenceTable): CompactEvidenceTable {
   const suppressSeries = table.seriesCount > 0 && table.seriesCount < MIN_PUBLIC_GAMES;
   const byChampion: CompactEvidenceTable["byChampion"] = {};
@@ -270,12 +281,12 @@ function toPublicCompactTable(table: CompactEvidenceTable): CompactEvidenceTable
       ? [tuple[0], tuple[1], tuple[2], tuple[3], tuple[4], 0, 0, 0, 0]
       : [...tuple];
   }
-  return {
+  return suppressCells({
     draftCount: table.draftCount,
     seriesCount: suppressSeries ? 0 : table.seriesCount,
     dateRange: toPublicDateRange(table.dateRange),
     byChampion,
-  };
+  }, MIN_PUBLIC_GAMES);
 }
 
 function emptyDecayedTable(table: DecayedEvidenceTable): DecayedEvidenceTable {
@@ -294,14 +305,23 @@ function isAllowedChildWeight(parentTotal: number, childWeight: number): boolean
   return residual === 0 || residual >= MIN_PUBLIC_GAMES;
 }
 
-function toPublicDecayedTable(table: DecayedEvidenceTable): DecayedEvidenceTable {
+/** Decayed weights are dependent on the raw counts, so withheld counts withhold them too. */
+function toPublicDecayedTable(
+  table: DecayedEvidenceTable,
+  counts: CompactEvidenceTable | undefined,
+): DecayedEvidenceTable {
   const byChampion: DecayedEvidenceTable["byChampion"] = {};
   for (const [championId, entry] of Object.entries(table.byChampion ?? {})) {
+    const tuple = counts?.byChampion[championId];
+    const hidden = (value: number, unavailable: number) =>
+      !tuple || tuple[unavailable] === counts.draftCount || (value > 0 && value < MIN_PUBLIC_GAMES);
+    const hidePicks = hidden(entry.picks, 1);
+    const hideBans = hidden(entry.bans, 3);
     byChampion[championId] = {
-      picks: entry.picks,
-      pickOpportunities: entry.pickOpportunities,
-      bans: entry.bans,
-      banOpportunities: entry.banOpportunities,
+      picks: hidePicks ? 0 : entry.picks,
+      pickOpportunities: hidePicks ? 0 : entry.pickOpportunities,
+      bans: hideBans ? 0 : entry.bans,
+      banOpportunities: hideBans ? 0 : entry.banOpportunities,
       preDraftOpportunities: entry.preDraftOpportunities,
     };
   }
@@ -313,7 +333,7 @@ function toPublicDecayedTable(table: DecayedEvidenceTable): DecayedEvidenceTable
   };
 }
 
-function toPublicRecommendationDataset(dataset: RecommendationDataset): RecommendationDataset {
+export function toPublicRecommendationDataset(dataset: RecommendationDataset): RecommendationDataset {
   const populationByOpponent: RecommendationDataset["populationByOpponent"] = {};
   for (const [oppId, table] of Object.entries(dataset.populationByOpponent ?? {})) {
     if (table.draftCount < MIN_PUBLIC_GAMES) continue;
@@ -324,6 +344,7 @@ function toPublicRecommendationDataset(dataset: RecommendationDataset): Recommen
   for (const [oppId, bucket] of Object.entries(dataset.byOpponent ?? {})) {
     if (!bucket?.opponentAll || bucket.opponentAll.draftCount < MIN_PUBLIC_GAMES) continue;
     const parentCount = bucket.opponentAll.draftCount;
+    const opponentAll = toPublicCompactTable(bucket.opponentAll);
 
     const rawPatchEntries = Object.entries(bucket.byPatch ?? {}).map(
       ([patch, table]): [string, CompactEvidenceTable] => [patch, toPublicCompactTable(table)],
@@ -357,20 +378,26 @@ function toPublicRecommendationDataset(dataset: RecommendationDataset): Recommen
     }
 
     const recent = bucket.recent && isAllowedChildWeight(parentCount, bucket.recent.draftCount)
-      ? toPublicCompactTable(bucket.recent)
+      ? guardChildren(opponentAll, { recent: toPublicCompactTable(bucket.recent) }).recent
       : emptyCompactTable();
     const decayed = bucket.decayed && isAllowedChildWeight(parentCount, bucket.decayed.effectiveDraftWeight)
-      ? toPublicDecayedTable(bucket.decayed)
+      ? toPublicDecayedTable(bucket.decayed, opponentAll)
       : emptyDecayedTable(bucket.decayed);
+
+    const guardedByPatch = guardChildren(opponentAll, byPatch);
+    const guardedPatchAndGame: RecommendationEvidence["byPatchAndGame"] = {};
+    for (const [patch, games] of Object.entries(byPatchAndGame)) {
+      guardedPatchAndGame[patch] = guardChildren(guardedByPatch[patch], games as Record<string, CompactEvidenceTable>);
+    }
 
     byOpponent[oppId] = {
       seriesCount: bucket.seriesCount,
-      opponentAll: toPublicCompactTable(bucket.opponentAll),
+      opponentAll,
       recent,
       decayed,
-      byPatch,
-      byGameIndex,
-      byPatchAndGame,
+      byPatch: guardedByPatch,
+      byGameIndex: guardChildren(opponentAll, byGameIndex as Record<string, CompactEvidenceTable>),
+      byPatchAndGame: guardedPatchAndGame,
     };
   }
 
@@ -425,6 +452,13 @@ function toPublicRecommendationEvidence(evidence: RecommendationEvidence): Recom
     }
   }
 
+  const opponentAll = toPublicCompactTable(evidence.opponentAll);
+  const guardedPatchAndGame: RecommendationEvidence["byPatchAndGame"] = {};
+  const guardedByPatch = guardChildren(opponentAll, byPatch);
+  for (const [patch, games] of Object.entries(byPatchAndGame)) {
+    guardedPatchAndGame[patch] = guardChildren(guardedByPatch[patch], games as Record<string, CompactEvidenceTable>);
+  }
+
   return {
     method: evidence.method,
     opponentId: evidence.opponentId,
@@ -434,15 +468,15 @@ function toPublicRecommendationEvidence(evidence: RecommendationEvidence): Recom
         : evidence.opponentSeriesCount,
     population: toPublicCompactTable(evidence.population),
     recent: evidence.recent && isAllowedChildWeight(parentCount, evidence.recent.draftCount)
-      ? toPublicCompactTable(evidence.recent)
+      ? guardChildren(opponentAll, { recent: toPublicCompactTable(evidence.recent) }).recent
       : emptyCompactTable(),
     decayed: evidence.decayed && isAllowedChildWeight(parentCount, evidence.decayed.effectiveDraftWeight)
-      ? toPublicDecayedTable(evidence.decayed)
+      ? toPublicDecayedTable(evidence.decayed, opponentAll)
       : emptyDecayedTable(evidence.decayed),
-    opponentAll: toPublicCompactTable(evidence.opponentAll),
-    byPatch,
-    byGameIndex,
-    byPatchAndGame,
+    opponentAll,
+    byPatch: guardedByPatch,
+    byGameIndex: guardChildren(opponentAll, byGameIndex as Record<string, CompactEvidenceTable>),
+    byPatchAndGame: guardedPatchAndGame,
   };
 }
 
@@ -680,7 +714,8 @@ export function scoutSnapshotApiPayload(
   if (!summaries.all) return null;
 
   const rawEvidence = snapshot.recommendationDataset
-    ? recommendationEvidenceFromDataset(snapshot.recommendationDataset, opponentId)
+    // Suppress per opponent before population sums, so no payload difference recovers a cell.
+    ? recommendationEvidenceFromDataset(toPublicRecommendationDataset(snapshot.recommendationDataset), opponentId)
     : null;
   if (!rawEvidence || rawEvidence.opponentAll.draftCount < MIN_PUBLIC_GAMES) return null;
 

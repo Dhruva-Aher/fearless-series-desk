@@ -1,4 +1,5 @@
-import { discoverEarlierGameCounterfactuals, type CounterfactualSwap } from "@/lib/strategy/stress";
+import type { BanTendencyRow } from "@/lib/analytics/ban-watchlist";
+import { rankRepairs, type RankedRepair } from "@/lib/strategy/rank-repairs";
 import type { RolePools } from "@/lib/scenario/feasibility";
 import type { SeriesState } from "@/lib/types";
 
@@ -7,17 +8,19 @@ export interface CounterfactualWorkerRequest {
   state: SeriesState;
   pools: { c9: RolePools; opponent: RolePools | null };
   budget: 0 | 1 | 2;
-  maxResults: number;
+  tendencies?: { topBans: readonly BanTendencyRow[] };
 }
 
 export interface CounterfactualWorkerResponse {
   requestId: number;
-  swaps: CounterfactualSwap[];
+  repairs: RankedRepair[];
 }
 
 self.addEventListener("message", (event: MessageEvent<CounterfactualWorkerRequest>) => {
-  const { requestId, state, pools, budget, maxResults } = event.data;
-  const swaps = discoverEarlierGameCounterfactuals(state, pools, budget, maxResults);
-  const response: CounterfactualWorkerResponse = { requestId, swaps };
+  const { requestId, state, pools, budget, tendencies } = event.data;
+  const response: CounterfactualWorkerResponse = {
+    requestId,
+    repairs: rankRepairs(state, pools, budget, tendencies),
+  };
   self.postMessage(response);
 });

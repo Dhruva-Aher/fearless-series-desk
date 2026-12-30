@@ -6,6 +6,19 @@ Start from a fresh browser session at the public desk. The desk opens on **Overv
 
 Verified on the local production build at 1440×900. Counts below are scenario counts from that run, not stored slogans. If the coach changes a pick, ban, or budget, read the recalculated panel.
 
+## Team Liquid resilience workflow (about 60 seconds)
+
+The pools in this exercise are hypothetical coaching assumptions, not Cloud9 or Team Liquid rosters. Counts are scenario counts, not probabilities.
+
+1. Open **Series controls** and click **Compare resilience repair (TL)**. Games 1–4 are locked with 40 spent champions. Game 5 is open.
+2. Read the **Before** panel at budget one: 3 of 17 valid opponent actions break the plan (Gnar, Sylas or Varus banned).
+3. Click **Run counterfactual search**. Two Game 1 swaps remove all three breaks: Karma → Bard and Karma → Milio.
+4. Click **Apply G1 Karma → Bard**. The verify step reads 3 → 0 breaks, 16/16 matched scenarios surviving (one original action is no longer legal).
+5. Click **Switch to G1 Karma → Milio**, then **Restore G1 Karma**. Later-game edits are kept; a swap that would reuse a champion you placed later is refused with the reason.
+6. Set the budget to two and search again. Total breaking scenarios go from 50 to 11. Of those, breaks that need exactly two actions go from 47 to 11.
+
+The ban watchlist lists published Team Liquid ban counts, plus any opponent bans you record under **Draft → observed opponent bans**. It is not a validated forecast: do not quote an accuracy figure for it, and do not present the offline 63.54% benchmark as this screen's performance. The exposure score is a heuristic ordering aid, not a risk probability.
+
 ## 0:00–0:20 — The coaching problem
 
 Point at the opponent, format, and the primary coaching decision. On the fresh Bo3 desk the decision is the historical ban frequency: FlyQuest most often banned Ziggs, 14/32. Say this is a sample frequency, not a prediction of the next draft.
