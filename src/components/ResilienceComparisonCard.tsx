@@ -21,6 +21,7 @@ import type { CounterfactualWorkerResponse } from "@/workers/counterfactual.work
 import { paretoFrontier } from "@/lib/strategy/pareto";
 import { COMPETITIVE_ROLES } from "@/lib/scenario/feasibility";
 import { computeMaxUncoveredRoleDeficit } from "@/lib/analytics/stress-utility-eval";
+import { predictPhase1BansLive } from "@/lib/analytics/live-phase1-predictor";
 import { ChampionMark } from "./ChampionMark";
 
 type TendencyRow = { championId: string; count: number; sampleSize: number };
@@ -195,6 +196,20 @@ export function ResilienceComparisonCard({
     };
   });
   const matchedThreatsCount = beforeThreatSets.filter((t) => t.hasEvidence).length;
+  const openTargetGameIdx = (
+    baselineState.games.find((g) => !(baselineState.lockedGames ?? []).includes(g.gameIndex))?.gameIndex ?? 5
+  ) as 1 | 2 | 3 | 4 | 5;
+  const liveForecast = useMemo(
+    () =>
+      predictPhase1BansLive(
+        baselineState,
+        openTargetGameIdx,
+        opponentTendencies,
+        COMPETITIVE_ROLES.flatMap((r) => pools.c9[r]),
+        5,
+      ),
+    [baselineState, openTargetGameIdx, opponentTendencies, pools.c9],
+  );
   const paretoSwaps = useMemo(() => {
     if (!discovered || discovered.length === 0) return [];
     const mapped = discovered.map((swap) => {
@@ -299,11 +314,11 @@ export function ResilienceComparisonCard({
 
       <ol className="mt-3 grid gap-2 text-xs sm:grid-cols-4" aria-label="Coaching workflow steps">
         <li className="border border-line px-2.5 py-1.5">
-          <span className="font-semibold uppercase tracking-wider text-cyan-ink">1. Tendencies</span>
-          <p className="mt-0.5 text-muted">
-            {opponentTendencies && opponentTendencies.topBans.length > 0
-              ? `${opponentTendencies.topBans.length} published ${opponentName} ban counts loaded (offline ensemble benchmark is separate).`
-              : `No repeated ${opponentName} ban table loaded for this scope.`}
+          <span className="font-semibold uppercase tracking-wider text-cyan-ink">1. Predict (live model)</span>
+          <p className="mt-0.5 text-ink">
+            {liveForecast.predictions.length > 0
+              ? `Top-5: ${liveForecast.predictions.map((p) => championName(p.championId)).join(", ")}.`
+              : `No live ban candidates for ${opponentName}.`}
           </p>
         </li>
         <li className="border border-line px-2.5 py-1.5">
