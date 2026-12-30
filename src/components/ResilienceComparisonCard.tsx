@@ -198,7 +198,9 @@ export function ResilienceComparisonCard({
   const paretoSwaps = useMemo(() => {
     if (!discovered || discovered.length === 0) return [];
     const mapped = discovered.map((swap) => {
-      const targetIdx = (swap.state.activeGameIndex ?? 5) as 1 | 2 | 3 | 4 | 5;
+      // Anchor to the open/target game (never activeGameIndex) so switching tabs cannot alter metrics.
+      const openTarget = swap.state.games.find((g) => !(swap.state.lockedGames ?? []).includes(g.gameIndex));
+      const targetIdx = (openTarget?.gameIndex ?? 5) as 1 | 2 | 3 | 4 | 5;
       const spentAfter = new Set(
         swap.state.games
           .filter((g) => g.gameIndex < targetIdx)
