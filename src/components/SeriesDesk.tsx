@@ -670,6 +670,7 @@ export function SeriesDesk() {
             decision={decision}
             onDecision={tradeoffDemo ? () => openWorkspace("draft") : runDecision}
             onExploreTradeoff={seedBo5Tradeoff}
+            onExploreRepair={seedResilienceDemo}
             onOpenStress={() => {
               openWorkspace("overview");
               document.getElementById("stress-heading")?.scrollIntoView({ behavior: "smooth", block: "start" });

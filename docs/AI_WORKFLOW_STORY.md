@@ -38,7 +38,7 @@ Human gates that the product still enforces:
 - Junie guidance is committed at `.junie/guidelines.md`.
 - Air notes are committed at `.air/README.md`.
 
-No committed artifact shows a Junie or Air conversation, a debugger session, or an IDE inspection result. This document does not attribute later Cursor workspace edits to those tools.
+A read-only Junie audit in WebStorm (2026-12-29) found a small-count leak that was fixed after human review; it is summarized in `docs/JETBRAINS_EVIDENCE.md`. No committed artifact holds the Junie transcript, an Air conversation, a debugger session, or an IDE inspection export. This document does not attribute later Cursor workspace edits to those tools.
 
 The later completion and outlook corrections were made in this Cursor workspace:
 
