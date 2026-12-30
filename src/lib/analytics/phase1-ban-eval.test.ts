@@ -80,4 +80,56 @@ describe("phase-one opponent ban prediction benchmark", () => {
     expect(report.models.historicalOppBanFreq.top5Coverage).toBeGreaterThan(0.9);
     expect(report.models.chronologicalEnsemble.top5Coverage).toBeGreaterThan(0.9);
   });
+
+  it("preserves phase-one > phase-two > meta ordering in sameSeriesBanSheet without clamping to 0.99", () => {
+    const games: RawLeagueGame[] = [];
+    // Train history: "z_meta" is banned far more frequently than "a_p2", "m_p1", "z_p1".
+    for (let i = 1; i <= 30; i += 1) {
+      const day = String(i).padStart(2, "0");
+      games.push(
+        makeOrderedGame(
+          `tr-${i}`,
+          `2025-12-${day}`,
+          1,
+          "X",
+          ["z_p1", "m_p1", "z_meta", "x1", "x2"],
+          [`p${i}a`, `p${i}b`, `p${i}c`, `p${i}d`, `p${i}e`],
+          "Y",
+          ["q1", "q2", "q3", "y1", "y2"],
+          [`r${i}a`, `r${i}b`, `r${i}c`, `r${i}d`, `r${i}e`],
+        ),
+      );
+    }
+    // Eval Bo3 in 2026:
+    // G1: T1 bans "z_p1" (phase-1), "u1", "u2" in P1, and "a_p2" in P2.
+    // G2: T1 bans "z_p1", "u3", "u4" in P1. If scores were clamped to 0.99, alphabetical "a_p2"
+    //     would beat phase-1 "z_p1" for Top-1! Unclamped scores keep "z_p1" at rank 1.
+    games.push(
+      makeOrderedGame(
+        "ev-sheet",
+        "2026-01-10",
+        1,
+        "T1",
+        ["z_p1", "u1", "u2", "a_p2", "v1"],
+        ["ep1", "ep2", "ep3", "ep4", "ep5"],
+        "G2",
+        ["g1", "g2", "g3", "g4", "g5"],
+        ["eq1", "eq2", "eq3", "eq4", "eq5"],
+      ),
+      makeOrderedGame(
+        "ev-sheet",
+        "2026-01-10",
+        2,
+        "T1",
+        ["z_p1", "u3", "u4", "v2", "v3"],
+        ["ep6", "ep7", "ep8", "ep9", "ep10"],
+        "G2",
+        ["g6", "g7", "g8", "g9", "g10"],
+        ["eq6", "eq7", "eq8", "eq9", "eq10"],
+      ),
+    );
+    const report = runPhase1BanEval(games);
+    // Across 4 team-games, T1 G2 hits z_p1 at rank 1 (1/3 = 0.333), whereas alphabetical clamping gives 0.
+    expect(report.models.sameSeriesBanSheet.top1Coverage).toBeGreaterThan(0);
+  });
 });

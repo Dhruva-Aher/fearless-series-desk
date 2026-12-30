@@ -16,15 +16,21 @@ Implemented in [`src/lib/analytics/phase1-ban-eval.ts`](../src/lib/analytics/pha
 |---|---:|---:|---:|---:|---:|
 | Historical opponent ban frequency | `9.64%` | `21.84%` | `31.82%` `[30.10%, 33.56%]` | `0.469` | `0.0187` |
 | Recent 30-day meta | `12.09%` | `31.37%` | `45.80%` `[43.75%, 47.89%]` | `0.560` | `0.0173` |
-| Same-series opponent ban sheet | `10.88%` | `29.78%` | `47.66%` `[45.53%, 49.85%]` | `0.542` | `0.0283` |
 | Recency-weighted opponent (`30d` half-life) | `12.93%` | `33.37%` | `48.94%` `[46.83%, 51.05%]` | `0.586` | `0.0179` |
+| Same-series opponent ban sheet (corrected unclamped) | `13.79%` | `39.68%` | `51.13%` `[49.13%, 53.07%]` | `0.609` | `0.0283` |
 | Regularized logistic regression (`2025` only) | `14.85%` | `40.93%` | `54.31%` `[52.36%, 56.14%]` | `0.638` | `0.0184` |
 | **Chronological ensemble** | **`15.23%`** | **`41.65%`** | **`55.59%` `[53.62%, 57.53%]`** | **`0.645`** | **`0.0165`** |
 
+> **Correction note (`9074f62` → fixed):** the initial `sameSeriesBanSheet` clamped ranking scores to `0.99`, collapsing phase-one and phase-two ties alphabetically (`47.66%` / `+7.94 pp`). Ranking now uses unclamped scores separate from Brier probabilities; true baseline is **`51.13%`** and true paired lift is **`+4.46 pp`**.
+
 **Paired improvements (`chronologicalEnsemble` minus baseline, whole-series cluster bootstrap `95%` CI, `2,000` samples):**
-- vs `sameSeriesBanSheet`: **`+7.94 pp` `[+6.33 pp, +9.52 pp]`**
-- vs `recentMeta30d`: **`+9.79 pp` `[+7.85 pp, +11.76 pp]`**
-- vs `historicalOppBanFreq`: **`+23.77 pp` `[+21.63 pp, +25.82 pp]`**
+- vs `sameSeriesBanSheet` (corrected): **`+4.46 pp` `[+3.22 pp, +5.64 pp]`** (excludes zero)
+- vs `recentMeta30d`: **`+9.79 pp` `[+7.85 pp, +11.76 pp]`** (excludes zero)
+- vs `historicalOppBanFreq`: **`+23.77 pp` `[+21.63 pp, +25.82 pp]`** (excludes zero)
+
+**Games 2–5 combined (`n = 480` team-games with same-series history):**
+- `sameSeriesBanSheet` (corrected): **`57.22%`**
+- **`chronologicalEnsemble`**: **`63.54%`** (`+6.32 pp` over ban-sheet baseline)
 
 **By game number (ensemble Top-5 coverage):**
 - `G1` (`n = 402`, cold-start no same-series sheet): `46.10%`
@@ -35,11 +41,12 @@ Implemented in [`src/lib/analytics/phase1-ban-eval.ts`](../src/lib/analytics/pha
 
 ## 2. Honest comparison with competitor-reported benchmarks
 
-| Metric | Fearless Forecast (competitor-reported) | Fearless Series Desk (this study) | Comparable? |
+| Metric | Fearless Forecast (competitor-reported) | Fearless Series Desk (this study, Games 2–5 / Overall) | Comparable? |
 |---|---|---|---|
-| Evaluation population | `494` LCS/LEC team-games (`139` series, `1,482` bans) | **`882` all-league team-games (`201` series, `2,646` bans)** | **No — different leagues & cold-start share** |
-| Top-5 ban coverage | `65.2%` | `55.59%` overall (`65.4%` G2, `64.3%` G5) | No (overall includes cold-start G1s across 53 teams) |
-| Lift over same-series ban-sheet baseline | **`+8.2 pp`** (`[+6.3, +10.0]`) | **`+7.94 pp`** (`[+6.33, +9.52]`) | Closely comparable metric definition, different population |
+| Evaluation population | `494` LCS/LEC team-games (`139` series, `1,482` bans) | **`480` G2–5 / `882` all-league team-games (`201` series, `2,646` bans)** | **No — different leagues** |
+| Ban-sheet baseline Top-5 | `57.0%` | **`57.22%` (G2–5)** / `51.13%` (overall) | Similar target, different population |
+| Top-5 ban coverage | `65.2%` | **`63.54%` (G2–5)** / `55.59%` (overall) | No — different leagues |
+| Lift over same-series ban-sheet baseline | **`+8.2 pp`** (`[+6.3, +10.0]`) | **`+6.32 pp` (G2–5)** / **`+4.46 pp` (overall `[+3.22, +5.64]`)** | Similar target, different population |
 | Deterministic 10-player joint verification + brute-force verifier | Not reported | **Yes** (`stress-reference.test-helper.ts`) | Our primary engineering differentiation |
 | Automatic earlier-game counterfactual search (Web Worker) | Not reported | **Yes** (`discoverEarlierGameCounterfactuals`) | Our primary coaching differentiation |
 

@@ -696,12 +696,20 @@ export function runPhase1BanEval(records: readonly RawLeagueGame[]): Phase1BanEv
         const tTop5 = topNSet(stats.teamPickCounts.get(t.oppName), 5);
         const actual = new Set(t.phase1Bans);
 
-        const sSheet = new Map<string, number>();
-        const sOpp = new Map<string, number>();
-        const sMeta30 = new Map<string, number>();
-        const sRecency = new Map<string, number>();
-        const sLogReg = new Map<string, number>();
-        const sEns = new Map<string, number>();
+        // Keep UNCLAMPED ranking scores separate from Brier probabilities so ties are never collapsed to 0.99!
+        const sSheetRank = new Map<string, number>();
+        const sOppRank = new Map<string, number>();
+        const sMeta30Rank = new Map<string, number>();
+        const sRecencyRank = new Map<string, number>();
+        const sLogRegRank = new Map<string, number>();
+        const sEnsRank = new Map<string, number>();
+
+        const sSheetProb = new Map<string, number>();
+        const sOppProb = new Map<string, number>();
+        const sMeta30Prob = new Map<string, number>();
+        const sRecencyProb = new Map<string, number>();
+        const sLogRegProb = new Map<string, number>();
+        const sEnsProb = new Map<string, number>();
 
         const oppN = stats.teamGames.get(t.teamName) ?? 0;
 
@@ -715,7 +723,7 @@ export function runPhase1BanEval(records: readonly RawLeagueGame[]): Phase1BanEv
           const sameAllFlag = feats[1];
           const lrP = scoreLinear(weights, feats);
 
-          // A. Same-series ban sheet (prior bans in current series, tie-broken by meta30d).
+          // A. Same-series ban sheet (unclamped ranking preserves P1 > P2 > meta30d order!).
           const sheetVal = sameP1Flag * 2 + sameAllFlag * 1 + meta30p * 0.5;
           // B. Historical opponent ban frequency (smoothed, tie-broken lightly by meta30d).
           const oppVal = oppN > 0 ? oppRate * 0.9 + meta30p * 0.1 : meta30p;
@@ -726,20 +734,27 @@ export function runPhase1BanEval(records: readonly RawLeagueGame[]): Phase1BanEv
           // F. Interpretable ensemble combining logReg + ban-sheet + recency + target comfort + meta30d.
           const ensVal = 0.45 * lrP + 0.25 * recVal + 0.18 * (sameP1Flag * 0.35 + sameAllFlag * 0.15) + 0.12 * targetPick;
 
-          sSheet.set(c, Math.min(0.99, Math.max(0.001, sheetVal)));
-          sOpp.set(c, Math.min(0.99, Math.max(0.001, oppVal)));
-          sMeta30.set(c, Math.min(0.99, Math.max(0.001, metaVal)));
-          sRecency.set(c, Math.min(0.99, Math.max(0.001, recVal)));
-          sLogReg.set(c, lrP);
-          sEns.set(c, Math.min(0.99, Math.max(0.001, ensVal)));
+          sSheetRank.set(c, sheetVal);
+          sOppRank.set(c, oppVal);
+          sMeta30Rank.set(c, metaVal);
+          sRecencyRank.set(c, recVal);
+          sLogRegRank.set(c, lrP);
+          sEnsRank.set(c, ensVal);
+
+          sSheetProb.set(c, Math.min(0.99, Math.max(0.001, sheetVal)));
+          sOppProb.set(c, Math.min(0.99, Math.max(0.001, oppVal)));
+          sMeta30Prob.set(c, Math.min(0.99, Math.max(0.001, metaVal)));
+          sRecencyProb.set(c, Math.min(0.99, Math.max(0.001, recVal)));
+          sLogRegProb.set(c, lrP);
+          sEnsProb.set(c, Math.min(0.99, Math.max(0.001, ensVal)));
         }
 
-        accSheet.record(series.seriesKey, g.gameIndex, t.side, rankByScore(sSheet), sSheet, actual);
-        accOpp.record(series.seriesKey, g.gameIndex, t.side, rankByScore(sOpp), sOpp, actual);
-        accMeta30.record(series.seriesKey, g.gameIndex, t.side, rankByScore(sMeta30), sMeta30, actual);
-        accRecency.record(series.seriesKey, g.gameIndex, t.side, rankByScore(sRecency), sRecency, actual);
-        accLogReg.record(series.seriesKey, g.gameIndex, t.side, rankByScore(sLogReg), sLogReg, actual);
-        accEns.record(series.seriesKey, g.gameIndex, t.side, rankByScore(sEns), sEns, actual);
+        accSheet.record(series.seriesKey, g.gameIndex, t.side, rankByScore(sSheetRank), sSheetProb, actual);
+        accOpp.record(series.seriesKey, g.gameIndex, t.side, rankByScore(sOppRank), sOppProb, actual);
+        accMeta30.record(series.seriesKey, g.gameIndex, t.side, rankByScore(sMeta30Rank), sMeta30Prob, actual);
+        accRecency.record(series.seriesKey, g.gameIndex, t.side, rankByScore(sRecencyRank), sRecencyProb, actual);
+        accLogReg.record(series.seriesKey, g.gameIndex, t.side, rankByScore(sLogRegRank), sLogRegProb, actual);
+        accEns.record(series.seriesKey, g.gameIndex, t.side, rankByScore(sEnsRank), sEnsProb, actual);
       }
     }
     pendingQueue.push(series);
