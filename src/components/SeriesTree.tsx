@@ -1,5 +1,6 @@
 "use client";
 
+import { gameBans } from "@/lib/fearless/bans";
 import { useState } from "react";
 import {
   CHAMPIONS,
@@ -192,7 +193,7 @@ export function SeriesTree({
             max={PICKS_PER_TEAM}
             selected={active.plannedPicks}
             spent={spentBefore}
-            blockedBy={[...active.opponentPicks, ...active.priorityBans]}
+            blockedBy={[...active.opponentPicks, ...gameBans(active)]}
             readOnly={locked}
             tone="c9"
             active={activeList === "plannedPicks"}
@@ -207,7 +208,7 @@ export function SeriesTree({
             max={PICKS_PER_TEAM}
             selected={active.opponentPicks}
             spent={spentBefore}
-            blockedBy={[...active.plannedPicks, ...active.priorityBans]}
+            blockedBy={[...active.plannedPicks, ...gameBans(active)]}
             readOnly={locked}
             tone="opponent"
             active={activeList === "opponentPicks"}
@@ -440,7 +441,7 @@ function BranchEditor({
   const usedInGame = new Set([
     ...plan.plannedPicks,
     ...plan.opponentPicks,
-    ...plan.priorityBans,
+    ...gameBans(plan),
   ]);
   const usedBackups = new Set(plan.branchIfDenied.map((branch) => branch.replaceWith));
   // Backups must be live: not spent earlier in the series and not already

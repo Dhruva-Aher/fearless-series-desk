@@ -1,5 +1,6 @@
 "use client";
 
+import { gameBans } from "@/lib/fearless/bans";
 import { useEffect, useState } from "react";
 import { championDisplayNames, championName, resolveChampionId } from "@/lib/data/champions";
 import { C9_POOL } from "@/lib/data/c9-pool";
@@ -438,7 +439,7 @@ export function PlayerScoutPanel({
         const unavailable = state
           ? [
               ...spentForGame(state, state.activeGameIndex),
-              ...(state.games.find((game) => game.gameIndex === state.activeGameIndex)?.priorityBans ?? []),
+              ...state.games.filter((game) => game.gameIndex === state.activeGameIndex).flatMap(gameBans),
             ]
           : [];
         const remaining = remainingObservedOptions(opponentPlayers, unavailable);

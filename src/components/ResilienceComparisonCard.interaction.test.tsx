@@ -124,6 +124,16 @@ describe("resilience exercise, end to end", () => {
     expect(text()).toContain("Ban watchlistMaokai (banned 1× this series)");
   });
 
+  it("blocks a champion the opponent banned in Game 5 from every Game 5 list", async () => {
+    await openDraftGame5();
+    await click(await tile("Game 5 observed opponent bans", "Gnar"));
+    for (const list of ["C9 picks", "opponent picks", "priority bans"]) {
+      const champion = await tile(`Game 5 ${list}`, "Gnar");
+      expect(champion.getAttribute("aria-label")).toBe("Gnar, banned this game");
+      expect(champion.disabled).toBe(true);
+    }
+  });
+
   it("makes no comparison claim at budget zero", async () => {
     const budget = [...container.querySelectorAll("select")]
       .find((s) => [...s.options].some((o) => o.textContent === "No extra interference"))!;

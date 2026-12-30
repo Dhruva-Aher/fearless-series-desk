@@ -1,4 +1,3 @@
-import { championName } from "@/lib/data/champions";
 import { validateGamePlan, withDerivedSpent } from "@/lib/fearless/locks";
 import { evaluatePlanFeasibility } from "@/lib/strategy/stress";
 import type { RolePools } from "@/lib/scenario/feasibility";
@@ -41,17 +40,10 @@ export function appliedRepair(current: SeriesState, baseline: SeriesState): Repa
 
 function legalityProblems(state: SeriesState): string[] {
   const problems: string[] = [];
-  const spentEarlier = new Set<string>();
   for (const game of state.games) {
     for (const issue of validateGamePlan(state, game.gameIndex)) {
       if (issue.kind !== "incomplete") problems.push(`Game ${game.gameIndex}: ${issue.message}`);
     }
-    for (const id of game.opponentBans ?? []) {
-      if (spentEarlier.has(id)) {
-        problems.push(`Game ${game.gameIndex}: ${championName(id)} is recorded as banned but was picked earlier.`);
-      }
-    }
-    for (const id of [...game.plannedPicks, ...game.opponentPicks]) spentEarlier.add(id);
   }
   return problems;
 }

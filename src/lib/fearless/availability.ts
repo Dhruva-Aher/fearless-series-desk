@@ -1,3 +1,4 @@
+import { gameBans } from "@/lib/fearless/bans";
 import { allChampionIds, resolveChampionId } from "@/lib/data/champions";
 import type { SeriesState } from "@/lib/types";
 import { isGameLocked, spentForGame } from "./locks";
@@ -52,7 +53,7 @@ export function championAvailability(
   if (!game) status = "unknown-champion";
   else if (game.plannedPicks.includes(championId)) status = "selected-by-c9";
   else if (game.opponentPicks.includes(championId)) status = "selected-by-opponent";
-  else if (game.priorityBans.includes(championId)) status = "banned-this-game";
+  else if (gameBans(game).includes(championId)) status = "banned-this-game";
   else if (spent.has(championId)) status = "spent-earlier";
   else if (locked) status = "locked";
 

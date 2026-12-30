@@ -1,3 +1,4 @@
+import { gameBans } from "@/lib/fearless/bans";
 import { championName } from "@/lib/data/champions";
 import { assessComposition } from "@/lib/draft/composition";
 import { evaluateJointFeasibility } from "@/lib/draft/joint-feasibility";
@@ -60,7 +61,7 @@ export function selectCoachingDecision(input: DecisionInput): CoachingDecision {
   const game = analyticalGame(state);
   const pools = input.exercisePools?.c9 ?? illustrativeC9RolePools();
   const spent = new Set(spentForGame(state, game.gameIndex));
-  const banned = new Set(game.priorityBans);
+  const banned = new Set(gameBans(game));
   const lastGame = maxGames(state.format);
   const seriesComplete = (state.lockedGames ?? []).includes(lastGame as 1 | 2 | 3 | 4 | 5);
 
@@ -171,7 +172,7 @@ export function selectCoachingDecision(input: DecisionInput): CoachingDecision {
       c9Pools: pools,
       opponentPools: input.exercisePools?.opponent ?? null,
       unavailableChampionIds: [...spent],
-      bannedChampionIds: game.priorityBans,
+      bannedChampionIds: gameBans(game),
       requireComplete: isGameLocked(state, game.gameIndex),
       label: `Game ${game.gameIndex}`,
     });
@@ -196,7 +197,7 @@ export function selectCoachingDecision(input: DecisionInput): CoachingDecision {
       championIds: game.plannedPicks,
       pools,
       unavailableChampionIds: [...spent, ...game.opponentPicks],
-      bannedChampionIds: game.priorityBans,
+      bannedChampionIds: gameBans(game),
       label: "The current C9 composition",
     });
     if (game.plannedPicks.length === 5 && !assessment.feasible) {

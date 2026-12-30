@@ -1,3 +1,4 @@
+import { gameBans } from "@/lib/fearless/bans";
 import { championName } from "@/lib/data/champions";
 import { assessGameDraft, type DraftValidationContext } from "@/lib/draft/validate";
 import type { GamePlan, SeriesState } from "@/lib/types";
@@ -96,7 +97,7 @@ export function validateGamePlan(state: SeriesState, gameIndex: GameIndex): Plan
       });
     }
   }
-  for (const id of new Set(game.priorityBans)) {
+  for (const id of gameBans(game)) {
     if (spent.has(id)) {
       issues.push({
         kind: "spent-ban",
@@ -110,13 +111,13 @@ export function validateGamePlan(state: SeriesState, gameIndex: GameIndex): Plan
       issues.push({ kind: "both-sides", championId: id, message: `${name(id)} cannot be picked by both teams.` });
     }
   }
-  for (const id of new Set(game.priorityBans)) {
+  for (const id of gameBans(game)) {
     if (game.plannedPicks.includes(id) || game.opponentPicks.includes(id)) {
       issues.push({ kind: "ban-and-pick", championId: id, message: `${name(id)} cannot be both banned and picked.` });
     }
   }
 
-  const usedInGame = new Set([...game.plannedPicks, ...game.opponentPicks, ...game.priorityBans]);
+  const usedInGame = new Set([...game.plannedPicks, ...game.opponentPicks, ...gameBans(game)]);
   const branchDenied = new Set<string>();
   const branchReplacements = new Set<string>();
   for (const branch of game.branchIfDenied) {

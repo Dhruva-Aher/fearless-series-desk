@@ -1,3 +1,4 @@
+import { gameBans } from "@/lib/fearless/bans";
 import { championName } from "@/lib/data/champions";
 import { diagnoseRoleConflict } from "@/lib/draft/conflict";
 import { evaluateJointFeasibility } from "@/lib/draft/joint-feasibility";
@@ -48,7 +49,7 @@ export interface Game5Outlook {
 
 function planSignature(state: SeriesState): string {
   return state.games
-    .map((game) => [game.priorityBans.join(","), game.plannedPicks.join(","), game.opponentPicks.join(",")].join("|"))
+    .map((game) => [gameBans(game).join(","), game.plannedPicks.join(","), game.opponentPicks.join(",")].join("|"))
     .join("/");
 }
 
@@ -106,7 +107,7 @@ export function game5AnalysisContext(state: SeriesState): {
   return {
     assignedChampionIds: [...(game5?.plannedPicks ?? [])],
     unavailableChampionIds: [...earlierPicks, ...(game5?.opponentPicks ?? [])],
-    bannedChampionIds: [...(game5?.priorityBans ?? [])],
+    bannedChampionIds: game5 ? gameBans(game5) : [],
     projected,
   };
 }

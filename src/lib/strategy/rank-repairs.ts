@@ -1,3 +1,4 @@
+import { gameBans } from "@/lib/fearless/bans";
 import { opponentBanWatchlist, type BanTendencyRow } from "@/lib/analytics/ban-watchlist";
 import { computeMaxUncoveredRoleDeficit } from "@/lib/analytics/stress-utility-eval";
 import { COMPETITIVE_ROLES, type RolePools } from "@/lib/scenario/feasibility";
@@ -65,7 +66,7 @@ export function rankRepairs(
         spent,
         target,
         stressTestPlan(swap.state, pools, budget).breakingSets,
-        game?.priorityBans ?? [],
+        game ? gameBans(game) : [],
         game?.opponentPicks ?? [],
       ),
       // Distinct champions: a flex pick counts once however many roles it fills.

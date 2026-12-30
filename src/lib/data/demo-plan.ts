@@ -1,3 +1,4 @@
+import { gameBans } from "@/lib/fearless/bans";
 import { completeJointComposition } from "@/lib/draft/joint-completion";
 import { createEmptySeries, updateGamePlan } from "@/lib/fearless/engine";
 import { isGameLocked, lockGame, spentForGame, withDerivedSpent } from "@/lib/fearless/locks";
@@ -155,7 +156,7 @@ export function completeGame5Composition(state: SeriesState): Game5CompletionOut
     c9Pools: pools.c9,
     opponentPools: pools.opponent,
     unavailableChampionIds: spentForGame(state, 5),
-    bannedChampionIds: game5.priorityBans,
+    bannedChampionIds: gameBans(game5),
   });
   if (result.status === "conflict") {
     return {

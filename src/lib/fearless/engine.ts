@@ -1,3 +1,4 @@
+import { gameBans } from "@/lib/fearless/bans";
 import type { GamePlan, SeriesFormat, SeriesState } from "@/lib/types";
 
 type GameIndex = GamePlan["gameIndex"];
@@ -93,7 +94,9 @@ export function championRestriction(
   }
   if (isLocked(state, gameIndex)) return { kind: "locked" };
   if (!isChampionAvailable(championId, state.spentChampions)) return { kind: "spent" };
-  if (key !== "priorityBans" && game.priorityBans.includes(championId)) {
+  // A recorded opponent ban removes the champion from every list, including ours to ban.
+  if ((game.opponentBans ?? []).includes(championId)
+    || (key !== "priorityBans" && game.priorityBans.includes(championId))) {
     return { kind: "banned" };
   }
   if (key !== "plannedPicks" && game.plannedPicks.includes(championId)) {
@@ -164,6 +167,14 @@ export function lockGamePicks(
   if (overlap.length > 0) {
     throw new Error(
       `Draft collision in G${gameIndex}: ${overlap.join(", ")} cannot be picked by both sides`,
+    );
+  }
+
+  const observed = state.games.find((g) => g.gameIndex === gameIndex)?.opponentBans ?? [];
+  const observedPicked = [...uniqueOurs, ...uniqueTheirs].filter((id) => observed.includes(id));
+  if (observedPicked.length > 0) {
+    throw new Error(
+      `Draft collision in G${gameIndex}: ${observedPicked.join(", ")} was banned by the opponent and cannot be picked`,
     );
   }
 
@@ -292,7 +303,7 @@ export function addDenialBranch(
   if (!game.plannedPicks.includes(denied)) return state;
   if (game.branchIfDenied.some((b) => b.denied === denied)) return state;
   if (game.branchIfDenied.some((b) => b.replaceWith === replaceWith)) return state;
-  const usedInGame = [...game.plannedPicks, ...game.opponentPicks, ...game.priorityBans];
+  const usedInGame = [...game.plannedPicks, ...game.opponentPicks, ...gameBans(game)];
   if (usedInGame.includes(replaceWith)) return state;
   if (!isChampionAvailable(replaceWith, state.spentChampions)) return state;
   return updateGamePlan(state, gameIndex, {
