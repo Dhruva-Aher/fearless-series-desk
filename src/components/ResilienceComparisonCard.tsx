@@ -239,17 +239,31 @@ export function ResilienceComparisonCard({
         (sum, role) => sum + pools.c9[role].filter((id) => !spentAfter.has(id)).length,
         0,
       );
+      // Live prediction-driven exposure: sum ensemble scores of top predicted opponent bans
+      // that remain live (unspent) under this swap so forecasts break structural ties.
+      const swapForecast = predictPhase1BansLive(swap.state, targetIdx, opponentTendencies, COMPETITIVE_ROLES.flatMap((r) => pools.c9[r]), 5);
+      const predictedExposure = swapForecast.status === "ready"
+        ? swapForecast.predictions.reduce((sum, p) => sum + p.ensembleScore, 0)
+        : 0;
       return {
         id: `g${swap.gameIndex}-${swap.outgoingChampionId}-${swap.incomingChampionId}`,
         breakingScenarios: swap.afterBroken,
         changedSelections: 1,
         worstCaseUncoveredRoles,
         remainingFlexibility,
+        predictedExposure,
         swap,
       };
     });
-    return paretoFrontier(mapped);
-  }, [discovered, pools, budget]);
+    return paretoFrontier(mapped).sort(
+      (a, b) =>
+        a.breakingScenarios - b.breakingScenarios
+        || a.worstCaseUncoveredRoles - b.worstCaseUncoveredRoles
+        || a.predictedExposure - b.predictedExposure
+        || b.remainingFlexibility - a.remainingFlexibility
+        || a.id.localeCompare(b.id),
+    );
+  }, [discovered, pools, budget, opponentTendencies]);
 
   return (
     <section
@@ -355,15 +369,16 @@ export function ResilienceComparisonCard({
 
       {paretoSwaps.length > 0 ? (
         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="font-semibold text-muted">Pareto-efficient alternatives:</span>
-          {paretoSwaps.map(({ id, swap }) => (
+          <span className="font-semibold text-muted">Pareto-efficient alternatives (forecast-ranked):</span>
+          {paretoSwaps.map(({ id, swap, predictedExposure }, idx) => (
             <button
               key={id}
               type="button"
-              className="touch-target border border-cyan/50 px-2 py-0.5 font-semibold text-ink hover:bg-cyan/10"
+              className={`touch-target border px-2 py-0.5 font-semibold text-ink hover:bg-cyan/10 ${idx === 0 ? "border-cyan bg-cyan/5" : "border-cyan/50"}`}
               onClick={() => onApply(swap.state)}
             >
-              G{swap.gameIndex} {championName(swap.outgoingChampionId)} → {championName(swap.incomingChampionId)} ({swap.beforeBroken} → {swap.afterBroken})
+              G{swap.gameIndex} {championName(swap.outgoingChampionId)} → {championName(swap.incomingChampionId)} ({swap.beforeBroken} → {swap.afterBroken}
+              {predictedExposure > 0 ? ` · risk ${predictedExposure.toFixed(2)}` : ""})
             </button>
           ))}
         </div>

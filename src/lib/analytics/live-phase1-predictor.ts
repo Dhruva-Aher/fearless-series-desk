@@ -51,14 +51,17 @@ export function predictPhase1BansLive(
   const banMap = new Map<string, LiveTendencyRow>();
   for (const row of opponentTendencies?.topBans ?? []) banMap.set(row.championId, row);
 
-  // If neither published opponent ban evidence nor same-series bans exist yet,
-  // abstain rather than emitting arbitrary alphabetical tie-breaks during loading.
-  if (banMap.size === 0 && sameSeriesBans.size === 0) {
+  // Check for live (unspent) evidence BEFORE scoring so spent-only history never
+  // falls back to arbitrary alphabetical tie-breaks.
+  const hasLiveEvidence =
+    [...banMap.keys()].some((id) => !spent.has(id))
+    || [...sameSeriesBans].some((id) => !spent.has(id));
+  if (!hasLiveEvidence) {
     return {
       status: "insufficient-evidence",
       predictions: [],
       method: modelArtifact.method,
-      benchmarkNote: "Waiting for opponent tendency evidence (never emits unsupported alphabetical rankings).",
+      benchmarkNote: "No unspent opponent ban evidence available (never emits unsupported alphabetical rankings).",
       featureScopeNote: "Public browser approximation using live same-series bans + published opponent ban counts; offline 2025→2026 benchmark (63.54% G2–5) uses additional rolling meta and target-team history.",
     };
   }

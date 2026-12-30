@@ -41,7 +41,31 @@ describe("live browser phase-one ban predictor", () => {
 
   it("abstains with insufficient-evidence when no opponent ban or same-series evidence exists", () => {
     const empty = createEmptySeries({ format: "Bo5", opponentId: "tl", patch: "15.22" });
-    const result = predictPhase1BansLive(empty, 5, { topBans: [], topPicks: [{ championId: "rumble", count: 5, sampleSize: 24 }] }, ["gnar", "bard", "sylas"], 5);
+    const result = predictPhase1BansLive(
+      empty,
+      5,
+      { topBans: [], topPicks: [{ championId: "rumble", count: 5, sampleSize: 24 }] },
+      ["gnar", "bard", "sylas"],
+      5,
+    );
+    expect(result.status).toBe("insufficient-evidence");
+    expect(result.predictions).toEqual([]);
+  });
+
+  it("abstains when the only documented ban is already spent (no alphabetical fallback)", () => {
+    let state = createEmptySeries({ format: "Bo5", opponentId: "tl", patch: "15.22" });
+    state = updateGamePlan(state, 1, {
+      priorityBans: [],
+      plannedPicks: ["ksante", "vi", "azir", "jinx", "karma"],
+      opponentPicks: ["sion", "viego", "taliyah", "aphelios", "leona"],
+    });
+    const result = predictPhase1BansLive(
+      state,
+      5,
+      { topBans: [{ championId: "vi", count: 8, sampleSize: 24 }], topPicks: [] },
+      ["bard", "gnar", "maokai", "milio", "sejuani"],
+      5,
+    );
     expect(result.status).toBe("insufficient-evidence");
     expect(result.predictions).toEqual([]);
   });
