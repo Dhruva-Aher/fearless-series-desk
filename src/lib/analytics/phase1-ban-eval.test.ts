@@ -83,7 +83,8 @@ describe("phase-one opponent ban prediction benchmark", () => {
 
   it("preserves phase-one > phase-two > meta ordering in sameSeriesBanSheet without clamping to 0.99", () => {
     const games: RawLeagueGame[] = [];
-    // Train history: "z_meta" is banned far more frequently than "a_p2", "m_p1", "z_p1".
+    // Train history includes BOTH "z_p1" AND "a_p2" so both sit in the candidate universe!
+    // If scores were clamped to 0.99, alphabetical "a_p2" would beat phase-1 "z_p1" for Top-1.
     for (let i = 1; i <= 30; i += 1) {
       const day = String(i).padStart(2, "0");
       games.push(
@@ -92,7 +93,7 @@ describe("phase-one opponent ban prediction benchmark", () => {
           `2025-12-${day}`,
           1,
           "X",
-          ["z_p1", "m_p1", "z_meta", "x1", "x2"],
+          ["z_p1", "a_p2", "z_meta", "x1", "x2"],
           [`p${i}a`, `p${i}b`, `p${i}c`, `p${i}d`, `p${i}e`],
           "Y",
           ["q1", "q2", "q3", "y1", "y2"],

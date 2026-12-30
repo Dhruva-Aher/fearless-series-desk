@@ -72,6 +72,14 @@ export interface Phase1BanEvalReport {
   pairedDiffVsBanSheetTop5: ClusterCI | null;
   pairedDiffVsOppFreqTop5: ClusterCI | null;
   pairedDiffVsMeta30dTop5: ClusterCI | null;
+  /** Games 2-5 subset (team-games with same-series history), closest cohort to Fearless Forecast. */
+  games2to5Summary: {
+    teamGames: number;
+    seriesCount: number;
+    banSheetTop5: number;
+    ensembleTop5: number;
+    pairedDiffTop5: ClusterCI | null;
+  };
   logisticWeights: number[];
   featureNames: string[];
 }
@@ -545,7 +553,7 @@ function makeMetricsAccumulator(name: string) {
       });
     },
     getTop5Rows() {
-      return rows.map((r) => ({ seriesKey: r.seriesKey, value: r.cov5 }));
+      return rows.map((r) => ({ seriesKey: r.seriesKey, gameIndex: r.gameIndex, value: r.cov5 }));
     },
     finalize(): Phase1ModelMetrics {
       const n = Math.max(1, rows.length);
@@ -768,6 +776,12 @@ export function runPhase1BanEval(records: readonly RawLeagueGame[]): Phase1BanEv
   const pairDiff = (a: typeof ensRows, b: typeof ensRows) =>
     clusterBootstrapCI(a.map((r, i) => ({ seriesKey: r.seriesKey, value: r.value - b[i].value })));
 
+  const ensG25 = ensRows.filter((r) => r.gameIndex >= 2);
+  const sheetG25 = sheetRows.filter((r) => r.gameIndex >= 2);
+  const g25Series = new Set(ensG25.map((r) => r.seriesKey)).size;
+  const g25BanSheet = sheetG25.length === 0 ? 0 : sheetG25.reduce((s, r) => s + r.value, 0) / sheetG25.length;
+  const g25Ens = ensG25.length === 0 ? 0 : ensG25.reduce((s, r) => s + r.value, 0) / ensG25.length;
+
   return {
     method: "phase1-ban-eval-strict-chronological-v1",
     trainSplit: {
@@ -794,6 +808,13 @@ export function runPhase1BanEval(records: readonly RawLeagueGame[]): Phase1BanEv
     pairedDiffVsBanSheetTop5: pairDiff(ensRows, sheetRows),
     pairedDiffVsOppFreqTop5: pairDiff(ensRows, oppRows),
     pairedDiffVsMeta30dTop5: pairDiff(ensRows, metaRows),
+    games2to5Summary: {
+      teamGames: ensG25.length,
+      seriesCount: g25Series,
+      banSheetTop5: g25BanSheet,
+      ensembleTop5: g25Ens,
+      pairedDiffTop5: pairDiff(ensG25, sheetG25),
+    },
     logisticWeights: weights,
     featureNames: FEATURE_NAMES,
   };

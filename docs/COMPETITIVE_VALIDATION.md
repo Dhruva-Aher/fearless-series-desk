@@ -28,9 +28,9 @@ Implemented in [`src/lib/analytics/phase1-ban-eval.ts`](../src/lib/analytics/pha
 - vs `recentMeta30d`: **`+9.79 pp` `[+7.85 pp, +11.76 pp]`** (excludes zero)
 - vs `historicalOppBanFreq`: **`+23.77 pp` `[+21.63 pp, +25.82 pp]`** (excludes zero)
 
-**Games 2–5 combined (`n = 480` team-games with same-series history):**
+**Games 2–5 combined (`n = 480` team-games, `135` series with same-series history):**
 - `sameSeriesBanSheet` (corrected): **`57.22%`**
-- **`chronologicalEnsemble`**: **`63.54%`** (`+6.32 pp` over ban-sheet baseline)
+- **`chronologicalEnsemble`**: **`63.54%`** (**`+6.32 pp`**, cluster bootstrap 95% CI **`[+4.89 pp, +7.89 pp]`**, excludes zero)
 
 **By game number (ensemble Top-5 coverage):**
 - `G1` (`n = 402`, cold-start no same-series sheet): `46.10%`
@@ -46,7 +46,7 @@ Implemented in [`src/lib/analytics/phase1-ban-eval.ts`](../src/lib/analytics/pha
 | Evaluation population | `494` LCS/LEC team-games (`139` series, `1,482` bans) | **`480` G2–5 / `882` all-league team-games (`201` series, `2,646` bans)** | **No — different leagues** |
 | Ban-sheet baseline Top-5 | `57.0%` | **`57.22%` (G2–5)** / `51.13%` (overall) | Similar target, different population |
 | Top-5 ban coverage | `65.2%` | **`63.54%` (G2–5)** / `55.59%` (overall) | No — different leagues |
-| Lift over same-series ban-sheet baseline | **`+8.2 pp`** (`[+6.3, +10.0]`) | **`+6.32 pp` (G2–5)** / **`+4.46 pp` (overall `[+3.22, +5.64]`)** | Similar target, different population |
+| Lift over same-series ban-sheet baseline | **`+8.2 pp`** (`[+6.3, +10.0]`) | **`+6.32 pp` (G2–5 `[+4.89, +7.89]`)** / **`+4.46 pp` (overall `[+3.22, +5.64]`)** | Similar target, different population |
 | Deterministic 10-player joint verification + brute-force verifier | Not reported | **Yes** (`stress-reference.test-helper.ts`) | Our primary engineering differentiation |
 | Automatic earlier-game counterfactual search (Web Worker) | Not reported | **Yes** (`discoverEarlierGameCounterfactuals`) | Our primary coaching differentiation |
 
