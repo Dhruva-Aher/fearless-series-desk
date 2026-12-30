@@ -18,6 +18,7 @@ import {
 } from "@/lib/strategy/stress";
 import type { SeriesState } from "@/lib/types";
 import type { CounterfactualWorkerResponse } from "@/workers/counterfactual.worker";
+import { paretoFrontier } from "@/lib/strategy/pareto";
 import { ChampionMark } from "./ChampionMark";
 
 type TendencyRow = { championId: string; count: number; sampleSize: number };
@@ -192,6 +193,18 @@ export function ResilienceComparisonCard({
     };
   });
   const matchedThreatsCount = beforeThreatSets.filter((t) => t.hasEvidence).length;
+  const paretoSwaps = useMemo(() => {
+    if (!discovered || discovered.length === 0) return [];
+    const mapped = discovered.map((swap) => ({
+      id: `g${swap.gameIndex}-${swap.outgoingChampionId}-${swap.incomingChampionId}`,
+      breakingScenarios: swap.afterBroken,
+      changedSelections: 1,
+      worstCaseUncoveredRoles: swap.afterBroken === 0 ? 0 : 1,
+      remainingFlexibility: swap.afterTested - swap.afterBroken,
+      swap,
+    }));
+    return paretoFrontier(mapped);
+  }, [discovered]);
 
   return (
     <section
@@ -255,6 +268,57 @@ export function ResilienceComparisonCard({
           </button>
         </div>
       </div>
+
+      <ol className="mt-3 grid gap-2 text-xs sm:grid-cols-4" aria-label="Coaching workflow steps">
+        <li className="border border-line px-2.5 py-1.5">
+          <span className="font-semibold uppercase tracking-wider text-cyan-ink">1. Predict</span>
+          <p className="mt-0.5 text-muted">
+            {opponentTendencies && opponentTendencies.topBans.length > 0
+              ? `${opponentTendencies.topBans.length} published ${opponentName} ban tendencies loaded (observed counts).`
+              : `No repeated ${opponentName} ban table loaded for this scope.`}
+          </p>
+        </li>
+        <li className="border border-line px-2.5 py-1.5">
+          <span className="font-semibold uppercase tracking-wider text-cyan-ink">2. Expose</span>
+          <p className="mt-0.5 text-ink">
+            {analysis.before.breakingDisruptionCount}/{analysis.before.testedDisruptions} valid sets break ({matchedThreatsCount} hit snapshot).
+          </p>
+        </li>
+        <li className="border border-line px-2.5 py-1.5">
+          <span className="font-semibold uppercase tracking-wider text-cyan-ink">3. Repair</span>
+          <p className="mt-0.5 text-ink">
+            {searching
+              ? "Searching off-thread…"
+              : paretoSwaps.length > 0
+                ? `${paretoSwaps.length} Pareto-efficient swap${paretoSwaps.length === 1 ? "" : "s"} found.`
+                : discovered === null
+                  ? "Ready to run Web Worker search."
+                  : "No improving swap found."}
+          </p>
+        </li>
+        <li className="border border-line px-2.5 py-1.5">
+          <span className="font-semibold uppercase tracking-wider text-cyan-ink">4. Verify</span>
+          <p className="mt-0.5 text-ink">
+            {analysis.before.breakingDisruptionCount} → {analysis.after.breakingDisruptionCount} breaks ({analysis.matched.matchedSurvived}/{analysis.matched.matchedTested} matched survive).
+          </p>
+        </li>
+      </ol>
+
+      {paretoSwaps.length > 0 ? (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="font-semibold text-muted">Pareto-efficient alternatives:</span>
+          {paretoSwaps.map(({ id, swap }) => (
+            <button
+              key={id}
+              type="button"
+              className="touch-target border border-cyan/50 px-2 py-0.5 font-semibold text-ink hover:bg-cyan/10"
+              onClick={() => onApply(swap.state)}
+            >
+              G{swap.gameIndex} {championName(swap.outgoingChampionId)} → {championName(swap.incomingChampionId)} ({swap.beforeBroken} → {swap.afterBroken})
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <div className={`border px-3 py-2 ${!isModifiedFromBaseline ? "border-cyan" : "border-line"}`}>
