@@ -178,6 +178,11 @@ export function lockGamePicks(
     );
   }
 
+  const bannedTwice = priorityBans.filter((id) => observed.includes(id));
+  if (bannedTwice.length > 0) {
+    throw new Error(`Draft collision in G${gameIndex}: ${bannedTwice.join(", ")} cannot be banned by both teams`);
+  }
+
   const banSet = new Set(priorityBans.filter(Boolean));
   const bannedButPicked = [...uniqueOurs, ...uniqueTheirs].filter((id) => banSet.has(id));
   if (bannedButPicked.length > 0) {
@@ -282,7 +287,10 @@ export function toggleObservedOpponentBan(
   }
   return {
     ...state,
-    games: state.games.map((g) => (g.gameIndex === gameIndex ? { ...g, opponentBans: next } : g)),
+    // A champion is banned once per game: what the opponent actually did replaces our plan to ban it.
+    games: state.games.map((g) => (g.gameIndex === gameIndex
+      ? { ...g, opponentBans: next, priorityBans: g.priorityBans.filter((id) => !next.includes(id)) }
+      : g)),
   };
 }
 

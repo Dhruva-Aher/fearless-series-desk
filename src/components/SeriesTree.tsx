@@ -235,7 +235,7 @@ export function SeriesTree({
         />
         <ChampionPicker
           title={`Game ${active.gameIndex} observed opponent bans`}
-          meaning="Only bans they actually made. Feeds the ban watchlist."
+          meaning="Only bans they actually made. Removes the same champion from priority bans."
           max={MAX_PRIORITY_BANS}
           selected={active.opponentBans ?? []}
           spent={spentBefore}

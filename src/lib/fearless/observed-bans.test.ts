@@ -95,4 +95,37 @@ describe("a champion the opponent banned in this game", () => {
       expect(actual.testedDisruptions).toBe(expected.tested);
     }
   });
+
+  describe("banned by both teams", () => {
+    const planned = updateGamePlan(createReserveResiliencePlan(), 5, {
+      plannedPicks: ["gnar", "sejuani", "sylas", "varus", "bard"],
+      opponentPicks: ["gragas", "jarvaniv", "yone", "ziggs", "thresh"],
+    });
+
+    it("cannot happen in either order: the observed ban replaces our planned one", () => {
+      const plannedFirst = toggleObservedOpponentBan(toggleGameChampion(planned, 5, "priorityBans", "lux"), 5, "lux");
+      const observedFirst = toggleGameChampion(toggleObservedOpponentBan(planned, 5, "lux"), 5, "priorityBans", "lux");
+      for (const next of [plannedFirst, observedFirst]) {
+        expect(g5(next).opponentBans).toEqual(["lux"]);
+        expect(g5(next).priorityBans).toEqual([]);
+        expect(lockEligibility(next, 5).ok).toBe(true);
+      }
+    });
+
+    it("blocks validation and locking when stale state holds both", () => {
+      const stale = updateGamePlan(planned, 5, { priorityBans: ["lux"], opponentBans: ["lux"] });
+      expect(validateGamePlan(stale, 5).map((i) => i.kind)).toContain("duplicate");
+      expect(lockEligibility(stale, 5).ok).toBe(false);
+      expect(() => lockGame(stale, 5)).toThrow(/lux/i);
+      expect(() => lockGamePicks(stale, 5, g5(stale).plannedPicks, g5(stale).opponentPicks, ["lux"])).toThrow(/lux/i);
+    });
+
+    it("also reconciles on a locked game, without touching its picks", () => {
+      const locked = lockGame(toggleGameChampion(planned, 5, "priorityBans", "lux"), 5);
+      const next = toggleObservedOpponentBan(locked, 5, "lux");
+      expect(g5(next).priorityBans).toEqual([]);
+      expect(g5(next).plannedPicks).toEqual(g5(locked).plannedPicks);
+      expect(next.spentChampions).toEqual(locked.spentChampions);
+    });
+  });
 });

@@ -78,6 +78,7 @@ export function validateGamePlan(state: SeriesState, gameIndex: GameIndex): Plan
     { ids: game.plannedPicks, label: "C9 picks", max: PICKS_PER_TEAM },
     { ids: game.opponentPicks, label: "opponent picks", max: PICKS_PER_TEAM },
     { ids: game.priorityBans, label: "priority bans", max: MAX_PRIORITY_BANS },
+    { ids: game.opponentBans ?? [], label: "observed opponent bans", max: MAX_PRIORITY_BANS },
   ];
   for (const { ids, label, max } of lists) {
     for (const id of duplicates(ids)) {
@@ -109,6 +110,11 @@ export function validateGamePlan(state: SeriesState, gameIndex: GameIndex): Plan
   for (const id of new Set(game.plannedPicks)) {
     if (game.opponentPicks.includes(id)) {
       issues.push({ kind: "both-sides", championId: id, message: `${name(id)} cannot be picked by both teams.` });
+    }
+  }
+  for (const id of new Set(game.priorityBans)) {
+    if (game.opponentBans?.includes(id)) {
+      issues.push({ kind: "duplicate", championId: id, message: `${name(id)} is listed as banned by both teams; a champion can only be banned once.` });
     }
   }
   for (const id of gameBans(game)) {
