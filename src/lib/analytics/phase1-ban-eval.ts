@@ -504,6 +504,7 @@ function makeMetricsAccumulator(name: string) {
   const rows: Array<{
     seriesKey: string;
     gameIndex: number;
+    hasPriorSeriesGame: boolean;
     side: string;
     cov1: number;
     cov3: number;
@@ -517,6 +518,7 @@ function makeMetricsAccumulator(name: string) {
     record(
       seriesKey: string,
       gameIndex: number,
+      hasPriorSeriesGame: boolean,
       side: string,
       ranked: readonly string[],
       probs: ReadonlyMap<string, number>,
@@ -543,6 +545,7 @@ function makeMetricsAccumulator(name: string) {
       rows.push({
         seriesKey,
         gameIndex,
+        hasPriorSeriesGame,
         side,
         cov1: h1 / actual.size,
         cov3: h3 / actual.size,
@@ -553,7 +556,12 @@ function makeMetricsAccumulator(name: string) {
       });
     },
     getTop5Rows() {
-      return rows.map((r) => ({ seriesKey: r.seriesKey, gameIndex: r.gameIndex, value: r.cov5 }));
+      return rows.map((r) => ({
+        seriesKey: r.seriesKey,
+        gameIndex: r.gameIndex,
+        hasPriorSeriesGame: r.hasPriorSeriesGame,
+        value: r.cov5,
+      }));
     },
     finalize(): Phase1ModelMetrics {
       const n = Math.max(1, rows.length);
@@ -757,12 +765,13 @@ export function runPhase1BanEval(records: readonly RawLeagueGame[]): Phase1BanEv
           sEnsProb.set(c, Math.min(0.99, Math.max(0.001, ensVal)));
         }
 
-        accSheet.record(series.seriesKey, g.gameIndex, t.side, rankByScore(sSheetRank), sSheetProb, actual);
-        accOpp.record(series.seriesKey, g.gameIndex, t.side, rankByScore(sOppRank), sOppProb, actual);
-        accMeta30.record(series.seriesKey, g.gameIndex, t.side, rankByScore(sMeta30Rank), sMeta30Prob, actual);
-        accRecency.record(series.seriesKey, g.gameIndex, t.side, rankByScore(sRecencyRank), sRecencyProb, actual);
-        accLogReg.record(series.seriesKey, g.gameIndex, t.side, rankByScore(sLogRegRank), sLogRegProb, actual);
-        accEns.record(series.seriesKey, g.gameIndex, t.side, rankByScore(sEnsRank), sEnsProb, actual);
+        const hasPriorSeriesGame = priorGames.length > 0;
+        accSheet.record(series.seriesKey, g.gameIndex, hasPriorSeriesGame, t.side, rankByScore(sSheetRank), sSheetProb, actual);
+        accOpp.record(series.seriesKey, g.gameIndex, hasPriorSeriesGame, t.side, rankByScore(sOppRank), sOppProb, actual);
+        accMeta30.record(series.seriesKey, g.gameIndex, hasPriorSeriesGame, t.side, rankByScore(sMeta30Rank), sMeta30Prob, actual);
+        accRecency.record(series.seriesKey, g.gameIndex, hasPriorSeriesGame, t.side, rankByScore(sRecencyRank), sRecencyProb, actual);
+        accLogReg.record(series.seriesKey, g.gameIndex, hasPriorSeriesGame, t.side, rankByScore(sLogRegRank), sLogRegProb, actual);
+        accEns.record(series.seriesKey, g.gameIndex, hasPriorSeriesGame, t.side, rankByScore(sEnsRank), sEnsProb, actual);
       }
     }
     pendingQueue.push(series);
@@ -776,8 +785,8 @@ export function runPhase1BanEval(records: readonly RawLeagueGame[]): Phase1BanEv
   const pairDiff = (a: typeof ensRows, b: typeof ensRows) =>
     clusterBootstrapCI(a.map((r, i) => ({ seriesKey: r.seriesKey, value: r.value - b[i].value })));
 
-  const ensG25 = ensRows.filter((r) => r.gameIndex >= 2);
-  const sheetG25 = sheetRows.filter((r) => r.gameIndex >= 2);
+  const ensG25 = ensRows.filter((r) => r.gameIndex >= 2 && r.hasPriorSeriesGame);
+  const sheetG25 = sheetRows.filter((r) => r.gameIndex >= 2 && r.hasPriorSeriesGame);
   const g25Series = new Set(ensG25.map((r) => r.seriesKey)).size;
   const g25BanSheet = sheetG25.length === 0 ? 0 : sheetG25.reduce((s, r) => s + r.value, 0) / sheetG25.length;
   const g25Ens = ensG25.length === 0 ? 0 : ensG25.reduce((s, r) => s + r.value, 0) / ensG25.length;

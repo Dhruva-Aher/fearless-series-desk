@@ -1,6 +1,6 @@
 # Competitive validation report — Fearless Series Desk
 
-**Branch:** `competitive-engineering-pass` (branched from `study/league-wide-validation` at `1d99b31`; production `main` remains frozen at `caea389`).  
+**Status:** Merged to `main` (from `study/league-wide-validation` and `competitive-engineering-pass`).
 **Scope:** Independent, leakage-free benchmarks against real authorized GRID corpora. Raw data remains strictly local (gitignored).
 
 ## 1. Phase-one opponent ban prediction (`2025` train → `2026` held-out)
