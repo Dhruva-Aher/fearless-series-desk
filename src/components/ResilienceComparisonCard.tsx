@@ -19,6 +19,8 @@ import {
 import type { SeriesState } from "@/lib/types";
 import type { CounterfactualWorkerResponse } from "@/workers/counterfactual.worker";
 import { paretoFrontier } from "@/lib/strategy/pareto";
+import { COMPETITIVE_ROLES } from "@/lib/scenario/feasibility";
+import { computeMaxUncoveredRoleDeficit } from "@/lib/analytics/stress-utility-eval";
 import { ChampionMark } from "./ChampionMark";
 
 type TendencyRow = { championId: string; count: number; sampleSize: number };
@@ -195,16 +197,40 @@ export function ResilienceComparisonCard({
   const matchedThreatsCount = beforeThreatSets.filter((t) => t.hasEvidence).length;
   const paretoSwaps = useMemo(() => {
     if (!discovered || discovered.length === 0) return [];
-    const mapped = discovered.map((swap) => ({
-      id: `g${swap.gameIndex}-${swap.outgoingChampionId}-${swap.incomingChampionId}`,
-      breakingScenarios: swap.afterBroken,
-      changedSelections: 1,
-      worstCaseUncoveredRoles: swap.afterBroken === 0 ? 0 : 1,
-      remainingFlexibility: swap.afterTested - swap.afterBroken,
-      swap,
-    }));
+    const mapped = discovered.map((swap) => {
+      const targetIdx = (swap.state.activeGameIndex ?? 5) as 1 | 2 | 3 | 4 | 5;
+      const spentAfter = new Set(
+        swap.state.games
+          .filter((g) => g.gameIndex < targetIdx)
+          .flatMap((g) => [...g.plannedPicks, ...g.opponentPicks]),
+      );
+      const targetGame = swap.state.games.find((g) => g.gameIndex === targetIdx);
+      const afterStress = stressTestPlan(swap.state, pools, budget);
+      // Real exact bipartite-matching worst-case uncovered role deficit (never binary approximation).
+      const worstCaseUncoveredRoles = computeMaxUncoveredRoleDeficit(
+        pools.c9,
+        spentAfter,
+        targetIdx,
+        afterStress.breakingSets,
+        targetGame?.priorityBans ?? [],
+        targetGame?.opponentPicks ?? [],
+      );
+      // Real live unspent role-pool option depth across all 5 competitive roles.
+      const remainingFlexibility = COMPETITIVE_ROLES.reduce(
+        (sum, role) => sum + pools.c9[role].filter((id) => !spentAfter.has(id)).length,
+        0,
+      );
+      return {
+        id: `g${swap.gameIndex}-${swap.outgoingChampionId}-${swap.incomingChampionId}`,
+        breakingScenarios: swap.afterBroken,
+        changedSelections: 1,
+        worstCaseUncoveredRoles,
+        remainingFlexibility,
+        swap,
+      };
+    });
     return paretoFrontier(mapped);
-  }, [discovered]);
+  }, [discovered, pools, budget]);
 
   return (
     <section
@@ -271,10 +297,10 @@ export function ResilienceComparisonCard({
 
       <ol className="mt-3 grid gap-2 text-xs sm:grid-cols-4" aria-label="Coaching workflow steps">
         <li className="border border-line px-2.5 py-1.5">
-          <span className="font-semibold uppercase tracking-wider text-cyan-ink">1. Predict</span>
+          <span className="font-semibold uppercase tracking-wider text-cyan-ink">1. Tendencies</span>
           <p className="mt-0.5 text-muted">
             {opponentTendencies && opponentTendencies.topBans.length > 0
-              ? `${opponentTendencies.topBans.length} published ${opponentName} ban tendencies loaded (observed counts).`
+              ? `${opponentTendencies.topBans.length} published ${opponentName} ban counts loaded (offline ensemble benchmark is separate).`
               : `No repeated ${opponentName} ban table loaded for this scope.`}
           </p>
         </li>
