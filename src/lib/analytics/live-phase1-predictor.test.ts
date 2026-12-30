@@ -38,4 +38,11 @@ describe("live browser phase-one ban predictor", () => {
       expect(Number.isFinite(p.logisticScore)).toBe(true);
     }
   });
+
+  it("abstains with insufficient-evidence when no opponent ban or same-series evidence exists", () => {
+    const empty = createEmptySeries({ format: "Bo5", opponentId: "tl", patch: "15.22" });
+    const result = predictPhase1BansLive(empty, 5, { topBans: [], topPicks: [{ championId: "rumble", count: 5, sampleSize: 24 }] }, ["gnar", "bard", "sylas"], 5);
+    expect(result.status).toBe("insufficient-evidence");
+    expect(result.predictions).toEqual([]);
+  });
 });

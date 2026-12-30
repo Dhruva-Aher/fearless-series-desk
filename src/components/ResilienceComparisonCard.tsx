@@ -199,16 +199,18 @@ export function ResilienceComparisonCard({
   const openTargetGameIdx = (
     baselineState.games.find((g) => !(baselineState.lockedGames ?? []).includes(g.gameIndex))?.gameIndex ?? 5
   ) as 1 | 2 | 3 | 4 | 5;
+  // Evaluate live forecast on the CURRENT state (not frozen baselineState) so applying
+  // a swap like G1 Karma -> Bard immediately removes Bard from predicted G5 bans.
   const liveForecast = useMemo(
     () =>
       predictPhase1BansLive(
-        baselineState,
+        state,
         openTargetGameIdx,
         opponentTendencies,
         COMPETITIVE_ROLES.flatMap((r) => pools.c9[r]),
         5,
       ),
-    [baselineState, openTargetGameIdx, opponentTendencies, pools.c9],
+    [state, openTargetGameIdx, opponentTendencies, pools.c9],
   );
   const paretoSwaps = useMemo(() => {
     if (!discovered || discovered.length === 0) return [];
@@ -314,11 +316,15 @@ export function ResilienceComparisonCard({
 
       <ol className="mt-3 grid gap-2 text-xs sm:grid-cols-4" aria-label="Coaching workflow steps">
         <li className="border border-line px-2.5 py-1.5">
-          <span className="font-semibold uppercase tracking-wider text-cyan-ink">1. Predict (live model)</span>
+          <span className="font-semibold uppercase tracking-wider text-cyan-ink">
+            1. Predict {isModifiedFromBaseline ? "(repaired plan)" : "(live approx.)"}
+          </span>
           <p className="mt-0.5 text-ink">
-            {liveForecast.predictions.length > 0
-              ? `Top-5: ${liveForecast.predictions.map((p) => championName(p.championId)).join(", ")}.`
-              : `No live ban candidates for ${opponentName}.`}
+            {liveForecast.status === "insufficient-evidence"
+              ? `Waiting for ${opponentName} ban snapshot…`
+              : liveForecast.predictions.length > 0
+                ? `Top-5: ${liveForecast.predictions.map((p) => championName(p.championId)).join(", ")}.`
+                : `No live ban candidates for ${opponentName}.`}
           </p>
         </li>
         <li className="border border-line px-2.5 py-1.5">

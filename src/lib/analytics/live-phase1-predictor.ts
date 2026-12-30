@@ -17,6 +17,7 @@ export interface LivePhase1Prediction {
 }
 
 export interface LivePhase1PredictionResult {
+  status: "ready" | "insufficient-evidence";
   predictions: LivePhase1Prediction[];
   method: string;
   benchmarkNote: string;
@@ -49,13 +50,22 @@ export function predictPhase1BansLive(
 
   const banMap = new Map<string, LiveTendencyRow>();
   for (const row of opponentTendencies?.topBans ?? []) banMap.set(row.championId, row);
-  const pickMap = new Map<string, LiveTendencyRow>();
-  for (const row of opponentTendencies?.topPicks ?? []) pickMap.set(row.championId, row);
+
+  // If neither published opponent ban evidence nor same-series bans exist yet,
+  // abstain rather than emitting arbitrary alphabetical tie-breaks during loading.
+  if (banMap.size === 0 && sameSeriesBans.size === 0) {
+    return {
+      status: "insufficient-evidence",
+      predictions: [],
+      method: modelArtifact.method,
+      benchmarkNote: "Waiting for opponent tendency evidence (never emits unsupported alphabetical rankings).",
+      featureScopeNote: "Public browser approximation using live same-series bans + published opponent ban counts; offline 2025→2026 benchmark (63.54% G2–5) uses additional rolling meta and target-team history.",
+    };
+  }
 
   const universe = new Set<string>([
     ...candidatePoolIds,
     ...banMap.keys(),
-    ...pickMap.keys(),
     ...sameSeriesBans,
   ]);
   const w = modelArtifact.weights;
@@ -64,15 +74,15 @@ export function predictPhase1BansLive(
   for (const champ of universe) {
     if (!champ || spent.has(champ)) continue;
     const banRow = banMap.get(champ);
-    const pickRow = pickMap.get(champ);
     const oppBanC = banRow?.count ?? 0;
     const oppN = banRow?.sampleSize ?? 0;
     const oppRate = oppN > 0 ? oppBanC / (oppN + 4) : 0;
-    const targetPickRate = pickRow && pickRow.sampleSize > 0 ? pickRow.count / (pickRow.sampleSize + 4) : 0;
     const sameFlag = sameSeriesBans.has(champ) ? 1 : 0;
 
     // Matches the exact 19-feature order exported in src/lib/data/phase1-ban-model.json.
-    // Unavailable public features (7d/14d/30d global meta, side split, patch meta) are 0.
+    // IMPORTANT: opponentTendencies.topPicks belong to the OPPONENT (not the target team facing bans),
+    // so target-team familiarity features are strictly 0 here (never misattributed).
+    // Unavailable public features (7d/14d/30d global meta, side split, patch meta) are also 0.
     const feats = [
       1, // bias
       sameFlag, // sameSeriesOppBanned
@@ -85,14 +95,14 @@ export function predictPhase1BansLive(
       0, // meta30dRate (not public)
       0, // metaAllPriorRate (not public)
       0, // patchMetaRate (not public)
-      targetPickRate, // targetPickRate
-      targetPickRate, // targetRecencyPickRate
-      0, // targetInTop3 (requires full team history)
-      0, // targetInTop5 (requires full team history)
+      0, // targetPickRate (not public; never substitute opponent topPicks)
+      0, // targetRecencyPickRate (not public)
+      0, // targetInTop3 (not public)
+      0, // targetInTop5 (not public)
       0.5, // isBlue (neutral when side unfixed)
       (targetGameIndex - 1) / 4, // gameIndexNorm
       Math.log1p(oppBanC), // oppBanLogCount
-      Math.log1p(pickRow?.count ?? 0), // targetPickLogCount
+      0, // targetPickLogCount (not public)
     ];
 
     let z = 0;
@@ -100,7 +110,7 @@ export function predictPhase1BansLive(
     const logisticScore = sigmoid(z);
     const ensembleScore = Math.min(
       0.99,
-      Math.max(0.001, 0.45 * logisticScore + 0.25 * (0.55 * oppRate) + 0.18 * (sameFlag * 0.5) + 0.12 * targetPickRate),
+      Math.max(0.001, 0.45 * logisticScore + 0.25 * (0.55 * oppRate) + 0.18 * (sameFlag * 0.5)),
     );
 
     predictions.push({
@@ -116,9 +126,10 @@ export function predictPhase1BansLive(
   predictions.sort((a, b) => b.ensembleScore - a.ensembleScore || a.championId.localeCompare(b.championId));
 
   return {
+    status: "ready",
     predictions: predictions.slice(0, topK),
     method: modelArtifact.method,
-    benchmarkNote: `2025-trained weights (offline 2026 G2–5 Top-5: ${(modelArtifact.benchmarkG25.ensembleTop5 * 100).toFixed(2)}% vs ${(modelArtifact.benchmarkG25.banSheetTop5 * 100).toFixed(2)}% ban sheet, +${(modelArtifact.benchmarkG25.pairedDiffMean * 100).toFixed(2)} pp).`,
-    featureScopeNote: "Public browser mode uses live same-series bans + published opponent counts; rolling 7d/14d/30d league meta windows are unavailable publicly and set to 0.",
+    benchmarkNote: "Public browser approximation of the 2025-trained weights (offline 2026 G2–5 63.54% benchmark uses full meta & target-team features not public here).",
+    featureScopeNote: "Uses live same-series bans + published opponent ban counts only. Rolling 7d/14d/30d meta windows, side splits, and target-team pick familiarity are set to 0.",
   };
 }
