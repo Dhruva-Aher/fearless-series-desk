@@ -51,7 +51,7 @@ Full evidence and accurate tool attribution (Cursor, Grok Build, Antigravity/Gem
 
 The repository contains JetBrains project configuration under `.idea/`, Junie guidance in `.junie/guidelines.md`, and Air notes in `.air/README.md`. Those files support opening and running the project with JetBrains tools. They are not, by themselves, a session log.
 
-No committed Junie transcript, Air conversation, debugger screenshot, or IDE inspection result is present. Later interface work in this workspace is not attributed to Junie, Air, or a JetBrains IDE. See `docs/JUDGING_EVIDENCE.md` and `docs/AI_WORKFLOW_STORY.md`.
+A read-only Junie audit was run in WebStorm on 2026-12-29. It found a small-count leak in the public snapshot, which was then fixed after human review (`8f019ea`); the findings are summarized in [`docs/JETBRAINS_EVIDENCE.md`](docs/JETBRAINS_EVIDENCE.md). The full Junie transcript, an Air conversation, debugger screenshots and IDE inspection exports are not committed. Later interface work in this workspace is not attributed to Junie, Air, or a JetBrains IDE. See `docs/JUDGING_EVIDENCE.md` and `docs/AI_WORKFLOW_STORY.md`.
 
 ## Docs
 

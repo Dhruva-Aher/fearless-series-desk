@@ -8,7 +8,7 @@ import {
   RESERVE_RESILIENCE_REPAIR_ID,
 } from "@/lib/data/demo-plan";
 import { opponentBanWatchlist } from "@/lib/analytics/ban-watchlist";
-import type { RolePools } from "@/lib/scenario/feasibility";
+import { COMPETITIVE_ROLES, type RolePools } from "@/lib/scenario/feasibility";
 import { appliedRepair, sameRepair, setRepair, type RepairEdit } from "@/lib/strategy/apply-repair";
 import { computeExposure } from "@/lib/strategy/exposure";
 import { openTargetGame, rankRepairs, type RankedRepair } from "@/lib/strategy/rank-repairs";
@@ -235,14 +235,14 @@ export function ResilienceComparisonCard({
             Coach-configured flex exercise · Hypothetical pools · Not historical GRID rosters
           </p>
           <h2 className="mt-0.5 text-base font-semibold text-ink">
-            Earlier-game counterfactual: reserve {championName(RESERVE_RESILIENCE_ORIGINAL_ID)} in Game 1 (original locked plan stays immutable)
+            Can one Game 1 pick protect Game 5?
           </h2>
           <p className="mt-0.5 text-xs text-muted">
-            Verified against identical role pools, opponent pool, locked opponent picks, and budget ({budget}).
+            Before and after use the same role pools, opponent picks and budget ({budget}). Only the Game 1 pick changes.
             {searching
               ? ` Searching earlier-game counterfactuals off the main thread (budget-${budget})…`
               : discovered === null
-                ? " Click “Run counterfactual search” to discover earlier-game swaps in a background worker."
+                ? " Click “Run counterfactual search” to find other Game 1 picks."
                 : discovered.length > 0
                   ? ` Discovered ${discovered.length} beneficial earlier-game swap${discovered.length === 1 ? "" : "s"} (budget-${budget}; top: ${editLabel(discovered[0].edit)}, ${discovered[0].beforeBroken} → ${discovered[0].breakingScenarios}).`
                   : analysis.before.status === "already-impossible"
@@ -304,6 +304,20 @@ export function ResilienceComparisonCard({
         </p>
       ) : null}
 
+      {budget > 0 && analysis.before.status !== "already-impossible" ? (
+        <div className="mt-3 border-l-4 border-cyan bg-surface px-3 py-2" data-testid="plain-result">
+          <p className="text-sm font-semibold text-ink">
+            With {championName(RESERVE_RESILIENCE_ORIGINAL_ID)} used in Game 1, {analysis.before.breakingDisruptionCount} of {analysis.before.testedDisruptions} tested opponent responses leave no legal five-role lineup for Game {targetGame}.
+            {afterEdit ? ` With ${championName(afterEdit.incomingChampionId)} there instead: ${analysis.after.breakingDisruptionCount} of ${analysis.after.testedDisruptions}.` : ""}
+          </p>
+          {afterEdit && analysis.after.breakingDisruptionCount < analysis.before.breakingDisruptionCount ? (
+            <p className="mt-1 text-xs text-muted">
+              Coach takeaway: consider holding {championName(RESERVE_RESILIENCE_ORIGINAL_ID)} back in Game 1. In these hypothetical pools it can still cover {new Intl.ListFormat("en", { type: "disjunction" }).format(COMPETITIVE_ROLES.filter((role) => pools.c9[role].includes(RESERVE_RESILIENCE_ORIGINAL_ID)))} later.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
       <ol className="mt-3 grid gap-2 text-xs sm:grid-cols-4" aria-label="Coaching workflow steps">
         <li className="border border-line px-2.5 py-1.5">
           <span className="font-semibold uppercase tracking-wider text-cyan-ink">1. Ban watchlist</span>
@@ -332,11 +346,11 @@ export function ResilienceComparisonCard({
           <span className="font-semibold uppercase tracking-wider text-cyan-ink">3. Repair</span>
           <p className="mt-0.5 text-ink">
             {searching
-              ? "Searching off-thread…"
+              ? "Searching…"
               : discovered === null
-                ? "Ready to run Web Worker search."
+                ? "Ready to search earlier-game swaps."
                 : discovered.length > 0
-                  ? `${discovered.length} Pareto-efficient swap${discovered.length === 1 ? "" : "s"} found.`
+                  ? `${discovered.length} improving swap${discovered.length === 1 ? "" : "s"} found.`
                   : "No improving swap found."}
           </p>
         </li>
@@ -350,16 +364,9 @@ export function ResilienceComparisonCard({
         </li>
       </ol>
 
-      <p className="mt-2 text-xs text-muted">
-        {exposure.score === null
-          ? "Exposure score: unknown (no supported ban evidence). Unknown is not zero."
-          : `Exposure score ${exposure.score.toFixed(3)}${fatal.length > 0 ? `; a single ban breaks the plan: ${fatal.map((i) => championName(i.championId)).join(", ")}` : "; no watched ban breaks the plan alone"}${conditional.length > 0 ? `; only with a further action: ${conditional.map((i) => `${championName(i.championId)} (${i.followUpBreaks}/${i.followUpTested})`).join(", ")}` : ""}.`}
-        {" "}A heuristic weighting of observed ban counts and role consequences, not a probability. The watchlist has no validated accuracy on this app’s inputs.
-      </p>
-
       {discovered && discovered.length > 0 ? (
         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="font-semibold text-muted">Pareto-efficient alternatives (ranked):</span>
+          <span className="font-semibold text-muted">Improving swaps (ranked):</span>
           {discovered.slice(0, DISPLAY_LIMIT).map((repair) => {
             const isApplied = sameRepair(repair.edit, applied);
             return (
@@ -445,9 +452,18 @@ export function ResilienceComparisonCard({
         </div>
       </div>
 
-      <p className="mt-2 text-xs text-muted">
-        Historical evidence ({opponentName}): {evidenceLoading ? "loading" : matchedThreatsCount} of {beforeThreatSets.length} Game {targetGame} breaking scenario{beforeThreatSets.length === 1 ? "" : "s"} include{matchedThreatsCount === 1 ? "s" : ""} a threat in the published {opponentName} aggregate snapshot (observed counts, not calibrated probabilities). Missing entries mean no repeated entry in the snapshot — never zero risk.
-      </p>
+      <details className="mt-3 border border-line px-3 py-2">
+        <summary className="cursor-pointer text-xs font-semibold text-ink">Evidence and method (not probabilities)</summary>
+        <p className="mt-2 text-xs text-muted">
+          {exposure.score === null
+            ? "Exposure score: unknown (no supported ban evidence). Unknown is not zero."
+            : `Exposure score ${exposure.score.toFixed(3)}${fatal.length > 0 ? `; a single ban breaks the plan: ${fatal.map((i) => championName(i.championId)).join(", ")}` : "; no watched ban breaks the plan alone"}${conditional.length > 0 ? `; only with a further action: ${conditional.map((i) => `${championName(i.championId)} (${i.followUpBreaks}/${i.followUpTested})`).join(", ")}` : ""}.`}
+          {" "}A heuristic weighting of observed ban counts and role consequences, not a probability. The watchlist has no validated accuracy on this app’s inputs.
+        </p>
+        <p className="mt-2 text-xs text-muted">
+          Historical evidence ({opponentName}): {evidenceLoading ? "loading" : matchedThreatsCount} of {beforeThreatSets.length} Game {targetGame} breaking scenario{beforeThreatSets.length === 1 ? "" : "s"} include{matchedThreatsCount === 1 ? "s" : ""} a threat in the published {opponentName} aggregate snapshot (observed counts, not calibrated probabilities). Missing entries mean no repeated entry in the snapshot — never zero risk.
+        </p>
+      </details>
     </section>
   );
 }

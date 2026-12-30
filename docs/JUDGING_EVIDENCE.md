@@ -24,7 +24,7 @@ The run configurations were added as portable project configuration. Their prese
 
 ### Not present
 
-No Junie session log, JetBrains Air transcript, IDE screenshot, or timestamped agent conversation is committed. Claims about specific Junie edits should be limited to files that actually exist.
+A read-only Junie audit run in WebStorm on 2026-12-29 is summarized in `docs/JETBRAINS_EVIDENCE.md`. Its full session log is not committed, and neither is a JetBrains Air transcript, an IDE screenshot, or a timestamped agent conversation. Claims about specific Junie edits should be limited to files that actually exist.
 
 The December 2026 product-quality overhaul of the interface, public sandbox, and demonstration was performed in this Cursor workspace. That work is not attributed to Junie, JetBrains Air, or a JetBrains IDE.
 

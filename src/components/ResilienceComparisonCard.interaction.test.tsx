@@ -134,6 +134,13 @@ describe("resilience exercise, end to end", () => {
     }
   });
 
+  it("states the Game 1 to Game 5 consequence, with method detail collapsed", () => {
+    expect(text()).toContain("With Karma used in Game 1, 3 of 17 tested opponent responses leave no legal five-role lineup for Game 5.");
+    expect(text()).toContain("With Milio there instead: 0 of 17.");
+    expect(container.querySelector("details")?.textContent).toContain("Exposure score");
+    expect(container.querySelector("details")?.open).toBe(false);
+  });
+
   it("makes no comparison claim at budget zero", async () => {
     const budget = [...container.querySelectorAll("select")]
       .find((s) => [...s.options].some((o) => o.textContent === "No extra interference"))!;

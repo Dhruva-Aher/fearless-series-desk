@@ -75,7 +75,7 @@ We do **not** claim superiority over Fearless Forecast's `65.2%` across non-iden
    - League-wide standalone G1 jungle swap heuristic (`docs/LEAGUE_WIDE_VALIDATION.md`, `v2`): `0/168` strict pool-size increases (`149/168` 1-for-1 swaps), `0/168` unblocked expansions against fixed observed Game `g` actions, `25/168` invalidated opponent actions.
 3. **Pareto-efficient alternative selection:** implemented and tested in [`src/lib/strategy/pareto.ts`](../src/lib/strategy/pareto.ts).
 4. **JetBrains Strategy Inspector CLI + WebStorm run configuration:** [`scripts/strategy-inspect.ts`](../scripts/strategy-inspect.ts) and [`.idea/runConfigurations/strategy-inspect.xml`](../.idea/runConfigurations/strategy-inspect.xml) reuse the exact verified production engine (`stressTestPlan`, `discoverEarlierGameCounterfactuals`). Note: this is a **JetBrains-integrated CLI / run configuration**, not a packaged native IntelliJ plugin.
-5. **Authentic Junie independent audit:** logged verbatim in [`docs/JETBRAINS_EVIDENCE.md`](JETBRAINS_EVIDENCE.md) (discovered real public snapshot small-count leak fixed in `8f019ea`).
+5. **Authentic Junie independent audit:** summarized in [`docs/JETBRAINS_EVIDENCE.md`](JETBRAINS_EVIDENCE.md) (discovered real public snapshot small-count leak fixed in `8f019ea`).
 
 ## 4. Known limitations & next steps
 

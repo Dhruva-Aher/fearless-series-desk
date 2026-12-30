@@ -5,7 +5,7 @@ import type { SeriesState } from "@/lib/types";
 const STEPS = [
   "Load the Game 5 tradeoff and read the original Game 1 decision.",
   "Inspect the Game 5 vulnerability and run the stress test.",
-  "Preview a verified repair, or apply Kindred and compare the new Game 5 options.",
+  "Preview a repair, or apply Kindred and compare the new Game 5 options.",
   "Change an opponent action if you want a different interference.",
   "Complete Game 5 and lock the series.",
   "Print the coaching report.",

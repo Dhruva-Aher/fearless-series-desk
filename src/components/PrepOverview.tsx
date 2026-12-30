@@ -32,6 +32,7 @@ export function PrepOverview({
   decision,
   onDecision,
   onExploreTradeoff,
+  onExploreRepair,
   onOpenDraft,
   onOpenScouting,
   onOpenPlayers,
@@ -54,6 +55,7 @@ export function PrepOverview({
   decision: CoachingDecision;
   onDecision: () => void;
   onExploreTradeoff: () => void;
+  onExploreRepair?: () => void;
   onOpenDraft: () => void;
   onOpenScouting: () => void;
   onOpenPlayers: () => void;
@@ -120,6 +122,11 @@ export function PrepOverview({
               <button type="button" className="touch-target border border-line-strong px-3 py-1.5 text-sm font-semibold text-ink" onClick={exerciseActive ? onDecision : onExploreTradeoff}>
                 {exerciseActive ? "Open draft board" : "Explore Game 5 tradeoffs"}
               </button>
+              {!exerciseActive && onExploreRepair ? (
+                <button type="button" className="touch-target border border-cyan bg-cyan/10 px-3 py-1.5 text-sm font-semibold text-cyan-ink" onClick={onExploreRepair}>
+                  See how a Game 1 pick changes Game 5
+                </button>
+              ) : null}
             </div>
             <p className="mt-2 text-xs text-faint">
               {exerciseActive
