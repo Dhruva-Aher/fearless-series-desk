@@ -141,6 +141,10 @@ describe("resilience exercise, end to end", () => {
     expect(container.querySelector("details")?.open).toBe(false);
   });
 
+  it("does not repeat the opening banner once the exercise is loaded", () => {
+    expect(container.querySelector("#flagship-heading")).toBeNull();
+  });
+
   it("makes no comparison claim at budget zero", async () => {
     const budget = [...container.querySelectorAll("select")]
       .find((s) => [...s.options].some((o) => o.textContent === "No extra interference"))!;
