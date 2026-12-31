@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { championName } from "@/lib/data/champions";
+import { championName, registerChampionName } from "@/lib/data/champions";
 import {
   createReserveResiliencePlan,
   RESERVE_RESILIENCE_ORIGINAL_ID,
@@ -10,6 +10,9 @@ import {
 } from "@/lib/data/demo-plan";
 import { stressTestPlan } from "@/lib/strategy/stress";
 import { ChampionMark } from "./ChampionMark";
+
+// The banner renders before opponent data, which otherwise supplies this name.
+registerChampionName(RESERVE_RESILIENCE_REPAIR_ID, "Milio");
 
 const either = new Intl.ListFormat("en", { type: "disjunction" });
 

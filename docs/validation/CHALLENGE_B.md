@@ -41,8 +41,4 @@ This is a hypothetical exercise. The pools and picks are not real team data.
 
 2. Write one legal Game 5 lineup (top, jungle, mid, bot, support).
 
-3. Change exactly one of your picks in Games 1–4 so that fewer single bans can break Game 5. Write the game, the champion out and the champion in.
-
-4. How confident are you in your answers? (1 = guessing, 5 = certain)
-
-5. Would you use a tool like the one in this study to prepare a series? Why or why not?
+3. How confident are you in your answers? (1 = guessing, 5 = certain)
