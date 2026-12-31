@@ -11,6 +11,11 @@ describe("opening experience", () => {
     expect(html).toContain("Hypothetical coaching exercise");
   });
 
+  it("names the replacement properly before any opponent data has loaded", () => {
+    expect(html).toContain("Pick Milio instead.");
+    expect(html).not.toContain("milio|");
+  });
+
   it("shows the solver's before and after counts", () => {
     expect(html).toMatch(/Tested opponent responses\|+17\|+17\|/);
     expect(html).toMatch(/Leave no legal Game 5 lineup\|+3\|+0\|/);
