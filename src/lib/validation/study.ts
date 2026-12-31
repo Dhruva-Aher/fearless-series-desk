@@ -1,5 +1,5 @@
 /** Materials and scoring for the paper-versus-app coaching study, taken from the app's own exercises. */
-import { championName, resolveChampionId } from "@/lib/data/champions";
+import { championName, registerChampionNames, resolveChampionId } from "@/lib/data/champions";
 import {
   bo5TradeoffRolePools,
   createBo5TradeoffPlan,
@@ -11,6 +11,13 @@ import { assessComposition } from "@/lib/draft/composition";
 import { COMPETITIVE_ROLES, type RolePools } from "@/lib/scenario/feasibility";
 import { stressTestPlan } from "@/lib/strategy/stress";
 import type { SeriesState } from "@/lib/types";
+
+// The app gets these names from opponent data; the printed sheets and scorer need them without it.
+registerChampionNames({
+  ambessa: "Ambessa", cassiopeia: "Cassiopeia", jarvaniv: "Jarvan IV", kalista: "Kalista",
+  lucian: "Lucian", milio: "Milio", sion: "Sion", syndra: "Syndra", tahmkench: "Tahm Kench",
+  wukong: "Wukong", yone: "Yone",
+});
 
 export type ScenarioId = "A" | "B";
 type Pools = { c9: RolePools; opponent: RolePools };
@@ -105,10 +112,6 @@ ${poolLines(pools.opponent)}
 
 2. Write one legal Game 5 lineup (top, jungle, mid, bot, support).
 
-3. Change exactly one of your picks in Games 1–4 so that fewer single bans can break Game 5. Write the game, the champion out and the champion in.
-
-4. How confident are you in your answers? (1 = guessing, 5 = certain)
-
-5. Would you use a tool like the one in this study to prepare a series? Why or why not?
+${id === "A" ? "3. Change exactly one of your picks in Games 1–4 so that fewer single bans can break Game 5. Write the game, the champion out and the champion in.\n\n" : ""}${id === "A" ? 4 : 3}. How confident are you in your answers? (1 = guessing, 5 = certain)
 `;
 }

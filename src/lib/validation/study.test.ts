@@ -19,6 +19,35 @@ describe("coaching study materials", () => {
     expect(readFileSync(file, "utf8")).toBe(handout(id));
   });
 
+  it("asks for a swap only where one can actually reduce the breaking bans", () => {
+    const reducing = (id: "A" | "B") => {
+      const { state, pools } = studyScenario(id);
+      const incoming = [...new Set(Object.values(pools.c9).flat())];
+      return state.games.filter((g) => g.gameIndex < 5).some((g) =>
+        g.plannedPicks.some((out) => incoming.some((into) => {
+          const result = checkSwap(id, g.gameIndex, out, into);
+          return result.legal && result.after! < result.before;
+        })),
+      );
+    };
+    expect(reducing("A")).toBe(true);
+    expect(reducing("B")).toBe(false);
+    expect(handout("A")).toContain("Change exactly one of your picks");
+    expect(handout("B")).not.toContain("Change exactly one of your picks");
+  }, 60_000);
+
+  it("prints every champion by name and never asks about the tool before it is seen", () => {
+    for (const id of ["A", "B"] as const) {
+      // Champion lists are the numbered table rows and the role-pool lines.
+      const listed = handout(id).split("\n").filter((line) => /^(\| \d|- \w+: )/.test(line))
+        .flatMap((line) => line.replace(/^- \w+: |^\| \d \|/, "").split(/[,|]/));
+      expect(listed.map((n) => n.trim()).filter((n) => /^[a-z]/.test(n))).toEqual([]);
+      expect(handout(id)).not.toContain("Would you use");
+    }
+    expect(checkLineup("A", ["Gnar", "Sejuani", "Sylas", "Varus", "Milio"]).legal).toBe(true);
+    expect(checkSwap("A", 1, "karma", "milio").after).toBe(0);
+  });
+
   it("scores a proposed swap with the solver", () => {
     expect(checkSwap("A", 1, "Karma", "Milio")).toEqual({ legal: true, before: 3, after: 0 });
     expect(checkSwap("A", 1, "Karma", "Vi").legal).toBe(false);

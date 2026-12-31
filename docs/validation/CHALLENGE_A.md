@@ -14,10 +14,10 @@ This is a hypothetical exercise. The pools and picks are not real team data.
 
 | Game | Your picks | Opponent picks |
 |---|---|---|
-| 1 | K'Sante, Vi, Azir, Jinx, Karma | sion, Viego, Taliyah, Aphelios, Leona |
+| 1 | K'Sante, Vi, Azir, Jinx, Karma | Sion, Viego, Taliyah, Aphelios, Leona |
 | 2 | Renekton, Nocturne, Orianna, Kai'Sa, Rakan | Rumble, Poppy, Ryze, Jhin, Renata Glasc |
-| 3 | Jayce, Xin Zhao, Ahri, Xayah, Alistar | ambessa, wukong, syndra, Zeri, Lulu |
-| 4 | Ornn, Graves, Viktor, Ezreal, Nautilus | Aatrox, Skarner, cassiopeia, lucian, Rell |
+| 3 | Jayce, Xin Zhao, Ahri, Xayah, Alistar | Ambessa, Wukong, Syndra, Zeri, Lulu |
+| 4 | Ornn, Graves, Viktor, Ezreal, Nautilus | Aatrox, Skarner, Cassiopeia, Lucian, Rell |
 
 ## Your role pool
 
@@ -25,15 +25,15 @@ This is a hypothetical exercise. The pools and picks are not real team data.
 - jungle: Sejuani, Vi, Nocturne, Xin Zhao, Graves, Maokai
 - mid: Sylas, Azir, Orianna, Ahri, Viktor, Karma
 - bot: Varus, Jinx, Kai'Sa, Xayah, Ezreal, Karma
-- support: Bard, Rakan, Alistar, Nautilus, milio, Karma
+- support: Bard, Rakan, Alistar, Nautilus, Milio, Karma
 
 ## Opponent role pool
 
-- top: sion, Rumble, ambessa, Aatrox, Camille, Gragas
-- jungle: Skarner, Viego, Poppy, wukong, Lee Sin, jarvaniv
-- mid: Taliyah, Ryze, syndra, LeBlanc, cassiopeia, yone
-- bot: Aphelios, Jhin, Zeri, Ziggs, lucian, kalista
-- support: Leona, Renata Glasc, Lulu, Thresh, tahmkench, Rell
+- top: Sion, Rumble, Ambessa, Aatrox, Camille, Gragas
+- jungle: Skarner, Viego, Poppy, Wukong, Lee Sin, Jarvan IV
+- mid: Taliyah, Ryze, Syndra, LeBlanc, Cassiopeia, Yone
+- bot: Aphelios, Jhin, Zeri, Ziggs, Lucian, Kalista
+- support: Leona, Renata Glasc, Lulu, Thresh, Tahm Kench, Rell
 
 ## Questions about Game 5
 
@@ -44,5 +44,3 @@ This is a hypothetical exercise. The pools and picks are not real team data.
 3. Change exactly one of your picks in Games 1–4 so that fewer single bans can break Game 5. Write the game, the champion out and the champion in.
 
 4. How confident are you in your answers? (1 = guessing, 5 = certain)
-
-5. Would you use a tool like the one in this study to prepare a series? Why or why not?
