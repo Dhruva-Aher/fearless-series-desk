@@ -59,6 +59,8 @@ A read-only Junie audit was run in WebStorm on 2026-12-29. It found a small-coun
 - [Demo script](docs/DEMO_SCRIPT.md) — under-three-minute walkthrough
 - [Judging evidence](docs/JUDGING_EVIDENCE.md) — what can be verified
 - [Known limitations](docs/KNOWN_LIMITATIONS.md)
+- [Coaching study protocol](docs/validation/PROTOCOL.md) — paper versus desk; not yet run
+- [JetBrains screenshot checklist](docs/JETBRAINS_CAPTURE.md) — captures still to be taken
 - [AI workflow story](docs/AI_WORKFLOW_STORY.md) — bonus prize write-up
 
 ## License

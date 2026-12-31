@@ -1,6 +1,7 @@
 "use client";
 
 import { championName } from "@/lib/data/champions";
+import { FlagshipHero } from "./FlagshipHero";
 import { C9_POOL } from "@/lib/data/c9-pool";
 import type { ModelRanking } from "@/lib/analytics/models";
 import { championAvailability } from "@/lib/fearless/availability";
@@ -88,6 +89,7 @@ export function PrepOverview({
 
   return (
     <section className="space-y-3" aria-labelledby="prep-overview-heading">
+      {!exerciseActive && onExploreRepair ? <FlagshipHero onTry={onExploreRepair} /> : null}
       <header className="flex flex-wrap items-end justify-between gap-2 border-b border-line pb-2">
         <div>
           <p className="eyebrow">Match preparation</p>
@@ -122,11 +124,6 @@ export function PrepOverview({
               <button type="button" className="touch-target border border-line-strong px-3 py-1.5 text-sm font-semibold text-ink" onClick={exerciseActive ? onDecision : onExploreTradeoff}>
                 {exerciseActive ? "Open draft board" : "Explore Game 5 tradeoffs"}
               </button>
-              {!exerciseActive && onExploreRepair ? (
-                <button type="button" className="touch-target border border-cyan bg-cyan/10 px-3 py-1.5 text-sm font-semibold text-cyan-ink" onClick={onExploreRepair}>
-                  See how a Game 1 pick changes Game 5
-                </button>
-              ) : null}
             </div>
             <p className="mt-2 text-xs text-faint">
               {exerciseActive
