@@ -137,8 +137,8 @@ describe("resilience exercise, end to end", () => {
   it("states the Game 1 to Game 5 consequence, with method detail collapsed", () => {
     expect(text()).toContain("With Karma used in Game 1, 3 of 17 tested opponent responses leave no legal five-role lineup for Game 5.");
     expect(text()).toContain("With Milio there instead: 0 of 17.");
-    expect(container.querySelector("details")?.textContent).toContain("Exposure score");
-    expect(container.querySelector("details")?.open).toBe(false);
+    const evidence = [...container.querySelectorAll("details")].find((d) => d.textContent?.includes("Exposure score"));
+    expect(evidence?.open).toBe(false);
   });
 
   it("does not repeat the opening banner once the exercise is loaded", () => {
@@ -157,23 +157,41 @@ describe("resilience exercise, end to end", () => {
   });
 });
 
-describe("coach readiness", () => {
+// Each answer reruns the full search on the main thread here (no Worker in jsdom).
+describe("coach readiness", { timeout: 30_000 }, () => {
   afterEach(() => window.localStorage.clear());
+  const LABELS = ["Stage-ready", "Needs practice", "Can’t play"];
   const answer = (champion: string, label: string) =>
-    click(buttons(card()!.querySelector<HTMLElement>(`[aria-label^="Readiness for ${champion}"]`)!)[["Stage-ready", "Needs practice", "Can’t play"].indexOf(label)]);
+    click(buttons(card()!.querySelector<HTMLElement>(`[aria-label="Readiness for ${champion}"]`)!)[LABELS.indexOf(label)]);
+  const decision = () => card()!.querySelector('[data-testid="coach-decision"]')!.textContent ?? "";
 
-  it("skips a swap the coach cannot play, and lets them take it back", async () => {
+  it("needs both supports: ruling either out leaves no swap that helps", async () => {
     await click(cardButton("Run counterfactual search"));
-    await answer("Bard", "Can’t play");
-    expect(text()).toContain("Skipped G1 Karma → Bard");
-    expect(cardButton("Apply G1")!.textContent).toBe("Apply G1 Karma → Milio");
-    await click(cardButton("Reconsider"));
-    expect(cardButton("Apply G1")!.textContent).toBe("Apply G1 Karma → Bard");
+    for (const champion of ["Bard, support", "Milio, support"]) {
+      await answer(champion, "Can’t play");
+      expect(decision()).toContain("No tested change helps");
+      expect(cardButton("No improving swap found")!.disabled).toBe(true);
+      await answer(champion, "Can’t play");
+      expect(cardButton("Apply G1")!.textContent).toBe("Apply G1 Karma → Bard");
+    }
   });
 
-  it("will not offer the worked example once it is ruled out", async () => {
-    await answer("Milio", "Can’t play");
-    expect(text()).toContain("Don’t adopt this change");
-    expect(cardButton("Apply G1")!.disabled).toBe(true);
+  it("recommends practice, labelled conditional, then flags it if that falls through", async () => {
+    await click(cardButton("Run counterfactual search"));
+    await answer("Bard, support", "Needs practice");
+    expect(decision()).toMatch(/Conditional: G1 Karma → (Bard|Milio), and practise Bard support/);
+    expect(text()).toContain("once practised: 0 of 17");
+    expect(text()).not.toContain("0 of 0");
+    await click(cardButton("Apply G1"));
+    expect(text()).toContain("the counts below assume practice on Bard support");
+    expect(text()).toContain("0 breaking / 17 valid sets");
+    await answer("Bard, support", "Can’t play");
+    expect(text()).toContain("needs a champion you have marked as not playable now");
+    await click(cardButton("Restore G1 Karma"));
+    expect(text()).not.toContain("needs a champion you have marked");
+    await answer("Bard, support", "Needs practice");
+    await click(cardButton("Apply G1"));
+    await click(cardButton("Reset"));
+    expect(text()).not.toContain("the counts below assume practice");
   });
 });

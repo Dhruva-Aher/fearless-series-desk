@@ -32,3 +32,8 @@
 
 - Champion selection counts from 1 to 4 are withheld, so the deployed history models see those cells as unknown. The committed backtest summary was computed before this suppression and has not been recomputed.
 - Earlier commits of the public snapshot still contain the unsuppressed cells.
+- Readiness answers drive the resilience card only. The draft board, stress panel and report still use the full configured pools.
+- Practice is searched exactly up to two champion-roles, over at most the first eight marked "needs practice". It says nothing about how long practice takes or whether it will succeed.
+- The preparation decision is verified mathematically (independent brute-force comparison), not against real matches or real coaches.
+- The readiness list covers champion-roles whose loss alone would worsen the recommendation. Two substitutes that only matter together are not listed.
+- On this machine the comparison takes about 1 s for the worked example at one opponent action, and about 27 s at two actions with eight practice items. It runs in a worker, so the page stays usable.

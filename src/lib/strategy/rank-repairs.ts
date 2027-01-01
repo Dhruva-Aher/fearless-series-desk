@@ -5,7 +5,7 @@ import { COMPETITIVE_ROLES, type RolePools } from "@/lib/scenario/feasibility";
 import { setRepair, type RepairEdit } from "@/lib/strategy/apply-repair";
 import { computeExposure } from "@/lib/strategy/exposure";
 import { paretoFrontier, type MultiObjectiveCandidate } from "@/lib/strategy/pareto";
-import { discoverEarlierGameCounterfactuals, stressTestPlan } from "@/lib/strategy/stress";
+import { compareMatchedDisruptions, discoverEarlierGameCounterfactuals, stressTestPlan } from "@/lib/strategy/stress";
 import type { SeriesState } from "@/lib/types";
 
 export interface RankedRepair extends MultiObjectiveCandidate {
@@ -42,6 +42,7 @@ export function rankRepairs(
   tendencies?: { topBans: readonly BanTendencyRow[] },
 ): RankedRepair[] {
   const target = openTargetGame(state);
+  const current = stressTestPlan(state, pools, budget);
   const ranked: RankedRepair[] = [];
   for (const swap of discoverEarlierGameCounterfactuals(state, pools, budget, Number.MAX_SAFE_INTEGER)) {
     const edit: RepairEdit = {
@@ -50,6 +51,15 @@ export function rankRepairs(
       incomingChampionId: swap.incomingChampionId,
     };
     if (setRepair(state, state, edit, pools).problems.length > 0) continue;
+    // Fewer breaking responses is not enough: more of today's responses must be
+    // covered, not merely made impossible for the opponent.
+    const matched = compareMatchedDisruptions(
+      swap.state,
+      current.evaluatedSets,
+      pools,
+      stressTestPlan(swap.state, pools, budget),
+    );
+    if (matched.matchedSurvived <= current.survivedDisruptions) continue;
     const spent = new Set(
       swap.state.games.filter((g) => g.gameIndex < target).flatMap((g) => [...g.plannedPicks, ...g.opponentPicks]),
     );
