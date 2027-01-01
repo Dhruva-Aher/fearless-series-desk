@@ -138,7 +138,7 @@ try {
   for (const [width, height] of [[1440, 900], [1280, 800], [1024, 768], [768, 1024], [390, 844], [375, 812]]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 768 });
     await open();
-    assert.equal(await js(`document.documentElement.scrollWidth - innerWidth`), 0, `horizontal overflow at ${width}`);
+    assert.equal(await js(`document.documentElement.scrollWidth - document.documentElement.clientWidth`), 0, `horizontal overflow at ${width}`);
   }
   step("no horizontal overflow at six sizes");
 
