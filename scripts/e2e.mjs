@@ -163,5 +163,11 @@ try {
   });
   app.kill();
   socket?.close();
-  rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+  // Chrome's helper processes can still be writing here. Leftovers in the temp
+  // directory are harmless, and must not replace the test's own result.
+  try {
+    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch (error) {
+    console.warn(`Could not remove ${profile}: ${error.code}`);
+  }
 }
