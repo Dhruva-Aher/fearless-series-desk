@@ -14,7 +14,9 @@ The pools in this exercise are hypothetical coaching assumptions, not Cloud9 or 
 2. Read the **Before** panel at budget one: 3 of 17 valid opponent actions break the plan (Gnar, Sylas or Varus banned).
 3. Click **Run counterfactual search**. Two Game 1 swaps remove all three breaks: Karma → Bard and Karma → Milio.
 4. Click **Apply G1 Karma → Bard**. The verify step reads 3 → 0 breaks, 16/16 matched scenarios surviving (one original action is no longer legal).
-5. Click **Switch to G1 Karma → Milio**, then **Restore G1 Karma**. Later-game edits are kept; a swap that would reuse a champion you placed later is refused with the reason.
+5. Under **Can your players do it**, mark **Bard, support** as **Can’t play**. The desk says no tested change helps: either swap needs a support who can play both Bard and Milio. Change the mark to **Needs practice** and the recommendation becomes conditional (Karma → Bard plus Bard practice, 0 of 17 breaking). Clear the mark.
+6. Click **Print coaching handoff** for the one-page summary.
+7. Click **Switch to G1 Karma → Milio**, then **Restore G1 Karma**. Later-game edits are kept; a swap that would reuse a champion you placed later is refused with the reason.
 6. Set the budget to two and search again. Total breaking scenarios go from 50 to 11. Of those, breaks that need exactly two actions go from 47 to 11.
 
 The ban watchlist lists published Team Liquid ban counts, plus any opponent bans you record under **Draft → observed opponent bans**. It is not a validated forecast: do not quote an accuracy figure for it, and do not present the offline 63.54% benchmark as this screen's performance. The exposure score is a heuristic ordering aid, not a risk probability.

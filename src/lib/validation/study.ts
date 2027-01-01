@@ -33,7 +33,7 @@ const earlierPicks = (state: SeriesState) =>
 
 /** Champions whose single Game 5 ban leaves no legal five-role lineup. */
 export function breakingBans(state: SeriesState, pools: Pools): string[] {
-  return stressTestPlan(state, pools, 1).breakingSets
+  return stressTestPlan(state, pools, 1, { suggestRepairs: false }).breakingSets
     .flatMap((set) => set.disruptions.filter((d) => d.kind === "ban").map((d) => d.championId))
     .sort();
 }
@@ -70,7 +70,7 @@ export function checkSwap(id: ScenarioId, gameIndex: number, outgoing: string, i
       g === game ? { ...g, plannedPicks: g.plannedPicks.map((c) => (c === from ? to : c)) } : g,
     ),
   });
-  const result = stressTestPlan(next, pools, 1);
+  const result = stressTestPlan(next, pools, 1, { suggestRepairs: false });
   const legal = result.status !== "already-impossible";
   return { legal, before, after: legal ? result.breakingDisruptionCount : null };
 }

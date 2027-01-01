@@ -43,7 +43,7 @@ export function FlagshipHero({ onTry }: { onTry: () => void }) {
       </h2>
       <p className="mt-2 max-w-2xl text-sm text-ink">
         Spend {original} in Game 1 and a single Game 5 ban on {either.format(threats)} leaves no legal lineup.
-        Pick {repair} instead.
+        Pick {repair} instead. That holds only if your support can also play {championName("bard")}.
       </p>
       <div className="mt-3 flex flex-wrap items-end gap-4">
         <table className="w-full max-w-md border-collapse text-sm tabular-nums">

@@ -131,3 +131,47 @@ describe("SeriesDesk scouting filter state", () => {
     expect(selectOpponent()?.value).toBe("redline");
   });
 });
+describe("SeriesDesk readiness", () => {
+  afterEach(() => {
+    window.localStorage.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it("applies a coach's answer to the stress panel as well as the card", { timeout: 30_000 }, async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 503, json: async () => ({}) } as Response));
+    vi.stubGlobal("confirm", () => true);
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const button = (label: string, scope: ParentNode = container) =>
+      [...scope.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(label));
+    const click = async (target: HTMLButtonElement | undefined) => {
+      expect(target).toBeDefined();
+      await act(async () => {
+        target!.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    };
+    const stressPanel = () => container.querySelector("#stress-heading")!.closest("section")!.textContent ?? "";
+
+    await act(async () => root.render(createElement(SeriesDesk)));
+    await click(button("Compare resilience repair (TL)"));
+    const card = () => container.querySelector('section[aria-label="Resilience-improving coaching comparison"]')!;
+    await click(button("Run counterfactual search", card()));
+    const before = stressPanel();
+    expect(container.querySelector('[data-testid="readiness-note"]')).toBeNull();
+
+    const group = card().querySelector('[aria-label="Readiness for Bard, support"]')!;
+    await click(button("Can’t play", group));
+    expect(container.querySelector('[data-testid="readiness-note"]')?.textContent).toBe("Readiness applied: excluding Bard support.");
+    expect(stressPanel()).not.toBe(before);
+
+    await click(button("✓ Can’t play", card().querySelector('[aria-label="Readiness for Bard, support"]')!));
+    expect(container.querySelector('[data-testid="readiness-note"]')).toBeNull();
+    expect(stressPanel()).toBe(before);
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+});

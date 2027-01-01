@@ -4,6 +4,16 @@
 
 Modular Fearless draft organizer for Cloud9 LoL coaching: opponent pick/ban tendencies with sample sizes, G1–G5 series tree, C9 pool stress, and a printable series one-pager.
 
+## Can your players actually do it?
+
+In the Game 5 exercise, mark each champion-role as stage-ready, needs practice or can't play. The answers change the role pools the solver matches against, and the desk compares keeping the plan, changing an earlier pick, practising up to two champion-roles, or both. Every option is scored on the same opponent responses, plus any the change makes newly possible. Unanswered means unconfirmed, not ready.
+
+The worked example shows why it matters: Karma → Milio (or Bard) protects Game 5 only if the support can play **both** Bard and Milio.
+
+A draft simulator shows what is legal now. This desk also asks whether a plan still works after the opponent's next ban and after your own players' limits, and what to change if it does not.
+
+Checked on every pull request: type check, lint, unit and interaction tests, build, and a browser run of the demo above against the production build (`npm run e2e`, needs a local Chrome).
+
 ## Quick start
 
 ```bash

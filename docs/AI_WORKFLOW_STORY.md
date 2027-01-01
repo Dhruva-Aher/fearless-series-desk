@@ -38,7 +38,7 @@ Human gates that the product still enforces:
 - Junie guidance is committed at `.junie/guidelines.md`.
 - Air notes are committed at `.air/README.md`.
 
-A read-only Junie audit in WebStorm (2026-12-29) found a small-count leak that was fixed after human review; it is summarized in `docs/JETBRAINS_EVIDENCE.md`. No committed artifact holds the Junie transcript, an Air conversation, a debugger session, or an IDE inspection export. This document does not attribute later Cursor workspace edits to those tools.
+A read-only Junie audit in WebStorm (2026-12-29) found a small-count leak that was fixed after human review; it is summarized in `docs/JETBRAINS_EVIDENCE.md`. Two cropped WebStorm run screenshots (2026-12-31) are committed. No committed artifact holds the Junie transcript, an Air conversation, a debugger session, or an IDE inspection export. This document does not attribute later Cursor workspace edits to those tools.
 
 The later completion and outlook corrections were made in this Cursor workspace:
 
@@ -54,3 +54,20 @@ The later completion and outlook corrections were made in this Cursor workspace:
 3. Run the `dev` configuration and open Overview.
 4. Click **Explore Game 5 tradeoffs**, apply Kindred, undo, and print the report.
 5. If an authorized Junie or Air session is recorded later, attach that session's own transcript. Do not recreate it from this summary.
+
+## The Junie finding, end to end
+
+- Problem: the public app must not let a reader reconstruct restricted match records from small counts.
+- Tool: Junie in WebStorm, asked for a read-only audit (2026-12-29).
+- Defect found: `toPublicBacktestSummary` and two other paths still published counts below five, and the existing tests did not look there.
+- Human decision: suppress them rather than argue they were harmless.
+- Correction: commit `8f019ea`.
+- Evidence: `src/lib/data/scout-snapshot.test.ts` checks those paths, and `docs/JETBRAINS_EVIDENCE.md` records the findings.
+
+## Readiness and preparation decision (2027-01-01)
+
+Written with Claude Code, not with Junie or Air. Checks that changed the design:
+
+- A brute-force reference that shares no matching, disruption or ranking code with the engine agrees with it on 1,000 seeded drafts.
+- Running the production build in a browser showed the background search never answered; unit tests had not, because they run without a worker.
+- Reviewing outputs showed that a swap could "remove" a breaking ban only by making it impossible, and that responses created by a swap were not being counted. Both are now scored and tested.

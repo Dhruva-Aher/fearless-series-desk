@@ -34,7 +34,9 @@ For a desk task, load the exercise out of the participant's sight: **See how a G
 
 On paper, give no help beyond the rules on the sheet. Start the stopwatch when the sheet is turned over, and stop at 10 minutes; mark unfinished answers as timed out.
 
-After both challenges, ask: *Would you use a tool like this to prepare a series? Why or why not?*
+**Readiness check (desk task on challenge A only).** After the timed part, and with the exercise still open, read out: *"Your support cannot play Bard. Does picking Milio instead of Karma in Game 1 still protect Game 5? Why?"* Allow 3 minutes; they may use the readiness controls. Correct: **no**, and the reason names that Karma is then the only support left for Game 5 while another role may also need it. Record `readiness_answer` (correct/incorrect), `readiness_seconds` and `named_remaining_risk` (yes/no). Ask it last for that participant's challenge A, because it reveals how the swap works.
+
+After that, ask how useful the recommendation was for preparing a series (1–5) and record `usefulness_1_5`. Then ask: *Would you use a tool like this to prepare a series? Why or why not?*
 
 ## Scoring
 

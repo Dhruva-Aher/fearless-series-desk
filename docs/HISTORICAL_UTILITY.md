@@ -72,3 +72,7 @@ With only `3/44` initially feasible decisions and `0/3` repairs surviving the co
 ## Honest conclusion
 
 **The corrected `v3` evaluation does not establish historical coaching utility or a statistically reliable survival advantage.** With `28.2%` unknown lane roles in the GRID end-state corpus, only `3/44` (`6.8%`) between-game decisions (and `0/44` pre-series decisions) even start with feasible plans under strictly pre-series observed pools, and `0/3` pre-observation repairs survived the full observed 10-action opponent set. Explicit Riot lane labels or coach-configured pools are required before drawing quantitative historical utility conclusions.
+
+## Re-run, 2027-01-01
+
+`npm run stress:utility` and `scripts/run-league-wide-validation.ts` reproduce the figures above on the local corpus: 3 of 44 between-game decisions initially feasible (0 of 44 pre-series), 0 of 3 repairs surviving the full observed set, and 0 of 168 heuristic swaps enlarging the pool. Coach readiness has no historical counterpart in the feed, so the preparation decision is not evaluated here.

@@ -1,25 +1,31 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { championName } from "@/lib/data/champions";
 import {
   createReserveResiliencePlan,
   RESERVE_RESILIENCE_ORIGINAL_ID,
   RESERVE_RESILIENCE_REPAIR_ID,
 } from "@/lib/data/demo-plan";
+import { establishedPicks, type Decision } from "@/lib/coaching/preparation";
+import { effectivePools } from "@/lib/coaching/readiness";
+import { useReadiness, type CoachReadiness } from "@/lib/coaching/use-readiness";
 import { opponentBanWatchlist } from "@/lib/analytics/ban-watchlist";
 import { COMPETITIVE_ROLES, type RolePools } from "@/lib/scenario/feasibility";
 import { appliedRepair, sameRepair, setRepair, type RepairEdit } from "@/lib/strategy/apply-repair";
 import { computeExposure } from "@/lib/strategy/exposure";
-import { openTargetGame, rankRepairs, type RankedRepair } from "@/lib/strategy/rank-repairs";
-import { compareMatchedDisruptions, disruptionSetKey, stressTestPlan } from "@/lib/strategy/stress";
+import { openTargetGame, type RankedRepair } from "@/lib/strategy/rank-repairs";
+import { compareMatchedDisruptions, disruptionSetKey, evaluatePlanFeasibility, stressTestPlan } from "@/lib/strategy/stress";
 import type { SeriesState } from "@/lib/types";
-import type { CounterfactualWorkerResponse } from "@/workers/counterfactual.worker";
+import { searchRepairs, type CounterfactualWorkerResponse } from "@/lib/coaching/search";
 import { ChampionMark } from "./ChampionMark";
+import { CoachDecision } from "./CoachDecision";
 
 type TendencyRow = { championId: string; count: number; sampleSize: number };
 
 const DISPLAY_LIMIT = 5;
+
+const editKey = (edit: RepairEdit) => `${edit.gameIndex}:${edit.outgoingChampionId}:${edit.incomingChampionId}`;
 
 function editLabel(edit: RepairEdit): string {
   return `G${edit.gameIndex} ${championName(edit.outgoingChampionId)} → ${championName(edit.incomingChampionId)}`;
@@ -28,7 +34,7 @@ function editLabel(edit: RepairEdit): string {
 export function ResilienceComparisonCard({
   state,
   baselineState: providedBaseline,
-  pools,
+  pools: configuredPools,
   budget,
   opponentName,
   opponentTendencies,
@@ -37,6 +43,7 @@ export function ResilienceComparisonCard({
   onUndo,
   canUndo = false,
   onReset,
+  coach,
 }: {
   state: SeriesState;
   /** Immutable original locked draft reference; defaults to the original Karma plan. */
@@ -50,6 +57,8 @@ export function ResilienceComparisonCard({
   onUndo?: () => void;
   canUndo?: boolean;
   onReset: () => void;
+  /** Shared with the rest of the desk; the card keeps its own when rendered alone. */
+  coach?: CoachReadiness;
 }) {
   const baselineState = useMemo(
     () => providedBaseline ?? createReserveResiliencePlan(RESERVE_RESILIENCE_ORIGINAL_ID, state.opponentId),
@@ -64,6 +73,18 @@ export function ResilienceComparisonCard({
   const tendencies = useMemo(
     () => (opponentTendencies ? { topBans: opponentTendencies.topBans } : undefined),
     [opponentTendencies],
+  );
+
+  const ownReadiness = useReadiness(configuredPools.c9);
+  const { record: readiness, answered: hasAnswers, assumed, setAssumed, update } = coach ?? ownReadiness;
+  // The pools a given draft may use: readiness never re-judges champions it
+  // leaves in earlier games, only what is swapped in, freed or still to pick.
+  const poolsFor = useCallback(
+    (draft: SeriesState, practising: readonly string[]) => ({
+      c9: effectivePools(configuredPools.c9, readiness, new Set(practising), establishedPicks(originalState, draft)),
+      opponent: configuredPools.opponent,
+    }),
+    [configuredPools, readiness, originalState],
   );
 
   // Every input of the search. A change drops cached results and stops the worker.
@@ -81,12 +102,13 @@ export function ResilienceComparisonCard({
           ob: g.opponentBans ?? [],
         })),
         bans: tendencies?.topBans ?? [],
-        pools,
+        pools: configuredPools,
+        readiness,
       }),
-    [originalState, budget, pools, tendencies],
+    [originalState, budget, configuredPools, tendencies, readiness],
   );
 
-  const [cache, setCache] = useState<{ key: string; repairs: RankedRepair[] } | null>(null);
+  const [cache, setCache] = useState<{ key: string; repairs: RankedRepair[]; decision: Decision | null } | null>(null);
   const [searching, setSearching] = useState(false);
   const [rejection, setRejection] = useState<string | null>(null);
   const workerRef = useRef<Worker | null>(null);
@@ -109,53 +131,75 @@ export function ResilienceComparisonCard({
     }
   }, [searchKey]);
 
-  const discovered = cache?.key === searchKey ? cache.repairs : null;
+  const result = cache?.key === searchKey ? cache : null;
+  const decision = result?.decision ?? null;
 
   const defaultRepair: RepairEdit = {
     gameIndex: 1,
     outgoingChampionId: RESERVE_RESILIENCE_ORIGINAL_ID,
     incomingChampionId: RESERVE_RESILIENCE_REPAIR_ID,
   };
-  // One primary recommendation: the top ranked search result, or the worked
-  // example until a search has run.
-  const primary = discovered === null ? defaultRepair : (discovered[0]?.edit ?? null);
+  // Swaps the coach's answers rule out are not offered.
+  const ready = decision ? new Set(decision.readySwaps.map(editKey)) : null;
+  const discovered = result ? result.repairs.filter((r) => !ready || ready.has(editKey(r.edit))) : null;
+  // One primary recommendation: the best option found, or the worked example
+  // until a search has run.
+  const best = decision?.best ?? null;
+  const primary = discovered === null ? defaultRepair : best ? best.edit : (discovered[0]?.edit ?? null);
+  const prepared = best?.prepared ?? [];
+  const preparedKeys = prepared.map((c) => c.key);
+  const needsPreparation = preparedKeys.some((key) => !assumed.includes(key));
   const shown = applied ?? primary;
-  const preview = shown && !applied ? setRepair(state, baselineState, shown, pools) : null;
+  const drafted = shown && !applied ? setRepair(state, baselineState, shown) : null;
+  const preview = shown && drafted ? setRepair(state, baselineState, shown, poolsFor(drafted.state, preparedKeys)) : null;
   const afterState = applied ? state : preview && preview.problems.length === 0 ? preview.state : originalState;
   const afterEdit = applied ?? (preview && preview.problems.length === 0 ? shown : null);
-  const primaryProblems = primary && !sameRepair(primary, applied)
-    ? setRepair(state, baselineState, primary, pools).problems
-    : [];
+  const problemsWith = (edit: RepairEdit, practising: readonly string[]) =>
+    setRepair(state, baselineState, edit, poolsFor(setRepair(state, baselineState, edit).state, practising)).problems;
+  const primaryProblems = primary && !sameRepair(primary, applied) ? problemsWith(primary, preparedKeys) : [];
+  const appliedUnplayable = applied !== null && !evaluatePlanFeasibility(state, poolsFor(state, assumed)).feasible;
 
-  const apply = (edit: RepairEdit | null) => {
-    const result = setRepair(state, baselineState, edit, pools);
+  const apply = (edit: RepairEdit | null, practising: string[] = []) => {
+    // Restoring must always work, so it is checked against the full pools.
+    const usable = edit
+      ? poolsFor(setRepair(state, baselineState, edit).state, practising)
+      : configuredPools;
+    const result = setRepair(state, baselineState, edit, usable);
     if (result.problems.length > 0) {
       setRejection(result.problems.join(" "));
       return;
     }
     setRejection(null);
+    setAssumed(practising);
     onApply(result.state);
   };
 
+  // A conditional preview is only meaningful with the practice it depends on.
+  const viewKeys = !applied && preview && afterEdit ? preparedKeys : assumed;
+  const viewKeyText = viewKeys.join();
   const analysis = useMemo(() => {
-    const before = stressTestPlan(originalState, pools, budget);
-    const after = stressTestPlan(afterState, pools, budget);
-    const matched = compareMatchedDisruptions(afterState, before.evaluatedSets, pools, after);
+    const afterPools = poolsFor(afterState, viewKeys);
+    const before = stressTestPlan(originalState, poolsFor(originalState, assumed), budget);
+    const after = stressTestPlan(afterState, afterPools, budget);
+    const matched = compareMatchedDisruptions(afterState, before.evaluatedSets, afterPools, after);
     const afterKeys = new Set(after.breakingSets.map((s) => disruptionSetKey(s.disruptions)));
     const beforeKeys = new Set(before.breakingSets.map((s) => disruptionSetKey(s.disruptions)));
     const removed = before.breakingSets.filter((s) => !afterKeys.has(disruptionSetKey(s.disruptions)));
     const added = after.breakingSets.filter((s) => !beforeKeys.has(disruptionSetKey(s.disruptions)));
     return { before, after, matched, removed, added };
-  }, [originalState, afterState, pools, budget]);
+  }, [originalState, afterState, poolsFor, assumed, viewKeyText, budget]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const searchNow = () =>
-    setCache({ key: searchKey, repairs: rankRepairs(originalState, pools, budget, tendencies) });
-
-  const runSearchInWorker = () => {
+  const runSearch = () => {
     const nextId = requestIdRef.current + 1;
     requestIdRef.current = nextId;
+    const request = { requestId: nextId, state: originalState, pools: configuredPools, budget, tendencies, readiness };
+    const searchHere = () => {
+      const { repairs, decision } = searchRepairs(request);
+      setCache({ key: searchKey, repairs, decision });
+      setSearching(false);
+    };
     if (typeof Worker === "undefined") {
-      searchNow();
+      searchHere();
       return;
     }
     workerRef.current?.terminate();
@@ -165,7 +209,7 @@ export function ResilienceComparisonCard({
       workerRef.current = worker;
       worker.onmessage = (event: MessageEvent<CounterfactualWorkerResponse>) => {
         if (event.data.requestId !== requestIdRef.current) return;
-        setCache({ key: searchKey, repairs: event.data.repairs });
+        setCache({ key: searchKey, repairs: event.data.repairs, decision: event.data.decision });
         setSearching(false);
         worker.terminate();
         if (workerRef.current === worker) workerRef.current = null;
@@ -177,30 +221,36 @@ export function ResilienceComparisonCard({
         worker.terminate();
         if (workerRef.current === worker) workerRef.current = null;
       };
-      worker.postMessage({ requestId: nextId, state: originalState, pools, budget, tendencies });
+      worker.postMessage(request);
     } catch {
-      searchNow();
-      setSearching(false);
+      searchHere();
     }
   };
+
+  // A recorded answer must change the recommendation without another click.
+  // Declared after the effect that cancels the previous search.
+  useEffect(() => {
+    if (hasAnswers) runSearch();
+  }, [searchKey, hasAnswers]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const watchlist = useMemo(
     () => opponentBanWatchlist(state, targetGame, tendencies),
     [state, targetGame, tendencies],
   );
   const exposure = useMemo(
-    () => computeExposure(afterState, pools, targetGame, opponentBanWatchlist(afterState, targetGame, tendencies)),
-    [afterState, pools, targetGame, tendencies],
+    () => computeExposure(afterState, poolsFor(afterState, viewKeys), targetGame, opponentBanWatchlist(afterState, targetGame, tendencies)),
+    [afterState, poolsFor, viewKeyText, targetGame, tendencies], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const fatal = exposure.items.filter((i) => i.kind === "fatal");
   const conditional = exposure.items.filter((i) => i.kind === "conditional" && i.impact > 0);
 
-  const primaryIsApplied = primary !== null && sameRepair(primary, applied);
+  const primaryIsApplied = primary !== null && sameRepair(primary, applied) && !needsPreparation;
+  const practiceLabel = prepared.map((c) => `${championName(c.championId)} ${c.role}`).join(" + ");
   const primaryLabel = !primary
-    ? "No improving swap found"
+    ? practiceLabel ? `Plan on practising ${practiceLabel}` : "No improving swap found"
     : primaryIsApplied
       ? `Applied: ${editLabel(primary)}`
-      : `${applied ? "Switch to" : "Apply"} ${editLabel(primary)}`;
+      : `${applied ? "Switch to" : "Apply"} ${editLabel(primary)}${practiceLabel ? ` (practise ${practiceLabel})` : ""}`;
 
   const beforeThreatSets = analysis.before.breakingSets.map((s) => {
     const key = disruptionSetKey(s.disruptions);
@@ -247,23 +297,26 @@ export function ResilienceComparisonCard({
                   ? ` Discovered ${discovered.length} beneficial earlier-game swap${discovered.length === 1 ? "" : "s"} (budget-${budget}; top: ${editLabel(discovered[0].edit)}, ${discovered[0].beforeBroken} → ${discovered[0].breakingScenarios}).`
                   : analysis.before.status === "already-impossible"
                     ? " The current draft is already infeasible, so there is nothing to repair by search."
-                    : ` No automatic single-pick swap reduced breaking scenarios under budget-${budget}.`}
+                    : practiceLabel
+                      ? " No swap helps without practice; see the conditional option below."
+                      : ` No automatic single-pick swap reduced breaking scenarios under budget-${budget}.`}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
             className="touch-target border border-line-strong px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-40"
-            disabled={searching}
-            onClick={runSearchInWorker}
+            // Results searched before the opponent data lands would be discarded when it does.
+            disabled={searching || evidenceLoading}
+            onClick={runSearch}
           >
             {searching ? `Searching (b=${budget})…` : `Run counterfactual search (b=${budget})`}
           </button>
           <button
             type="button"
             className="touch-target bg-cyan px-3 py-1.5 text-xs font-semibold text-paper disabled:opacity-40"
-            disabled={!primary || primaryIsApplied || primaryProblems.length > 0}
-            onClick={() => primary && apply(primary)}
+            disabled={searching || (!primary && !needsPreparation) || primaryIsApplied || primaryProblems.length > 0}
+            onClick={() => apply(primary, preparedKeys)}
           >
             {primaryLabel}
           </button>
@@ -280,7 +333,7 @@ export function ResilienceComparisonCard({
               type="button"
               className="touch-target border border-line-strong px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-40"
               disabled={!canUndo}
-              onClick={onUndo}
+              onClick={() => { setAssumed([]); onUndo(); }}
             >
               Undo last plan change
             </button>
@@ -288,12 +341,23 @@ export function ResilienceComparisonCard({
           <button
             type="button"
             className="touch-target border border-line-strong px-3 py-1.5 text-xs font-semibold text-ink"
-            onClick={onReset}
+            onClick={() => { setAssumed([]); onReset(); }}
           >
             Reset
           </button>
         </div>
       </div>
+
+      {appliedUnplayable ? (
+        <p role="alert" className="mt-2 border border-danger px-2.5 py-1.5 text-xs font-semibold text-ink">
+          The applied plan needs a champion you have marked as not playable now. Restore G1 {championName(RESERVE_RESILIENCE_ORIGINAL_ID)} or change that answer.
+        </p>
+      ) : null}
+      {assumed.length > 0 ? (
+        <p className="mt-2 border border-warn px-2.5 py-1.5 text-xs font-semibold text-ink">
+          Conditional: the counts below assume practice on {assumed.map((key) => { const [id, role] = key.split(":"); return `${championName(id)} ${role}`; }).join(" and ")}.
+        </p>
+      ) : null}
 
       {rejection || primaryProblems.length > 0 || restored.problems.length > 0 ? (
         <p role="alert" className="mt-2 border border-line-strong px-2.5 py-1.5 text-xs font-semibold text-ink">
@@ -308,14 +372,30 @@ export function ResilienceComparisonCard({
         <div className="mt-3 border-l-4 border-cyan bg-surface px-3 py-2" data-testid="plain-result">
           <p className="text-sm font-semibold text-ink">
             With {championName(RESERVE_RESILIENCE_ORIGINAL_ID)} used in Game 1, {analysis.before.breakingDisruptionCount} of {analysis.before.testedDisruptions} tested opponent responses leave no legal five-role lineup for Game {targetGame}.
-            {afterEdit ? ` With ${championName(afterEdit.incomingChampionId)} there instead: ${analysis.after.breakingDisruptionCount} of ${analysis.after.testedDisruptions}.` : ""}
+            {afterEdit ? ` With ${championName(afterEdit.incomingChampionId)} there instead${!applied && needsPreparation ? ", once practised" : ""}: ${analysis.after.breakingDisruptionCount} of ${analysis.after.testedDisruptions}.` : ""}
           </p>
           {afterEdit && analysis.after.breakingDisruptionCount < analysis.before.breakingDisruptionCount ? (
             <p className="mt-1 text-xs text-muted">
-              Coach takeaway: consider holding {championName(RESERVE_RESILIENCE_ORIGINAL_ID)} back in Game 1. In these hypothetical pools it can still cover {new Intl.ListFormat("en", { type: "disjunction" }).format(COMPETITIVE_ROLES.filter((role) => pools.c9[role].includes(RESERVE_RESILIENCE_ORIGINAL_ID)))} later.
+              Coach takeaway: consider holding {championName(RESERVE_RESILIENCE_ORIGINAL_ID)} back in Game 1. In these hypothetical pools it can still cover {new Intl.ListFormat("en", { type: "disjunction" }).format(COMPETITIVE_ROLES.filter((role) => configuredPools.c9[role].includes(RESERVE_RESILIENCE_ORIGINAL_ID)))} later.
             </p>
           ) : null}
         </div>
+      ) : null}
+
+      <CoachDecision
+        decision={decision}
+        pools={configuredPools.c9}
+        shown={shown}
+        record={readiness}
+        targetGame={targetGame}
+        searching={searching}
+        onChange={update}
+      />
+
+      {decision && analysis.before.testedDisruptions !== decision.universe.length ? (
+        <p className="mt-2 text-xs text-muted">
+          The comparison counts {decision.universe.length} responses and the figures below count {analysis.before.testedDisruptions}: a ban on a champion your players cannot use today is left out below.
+        </p>
       ) : null}
 
       <ol className="mt-3 grid gap-2 text-xs sm:grid-cols-4" aria-label="Coaching workflow steps">
@@ -351,7 +431,9 @@ export function ResilienceComparisonCard({
                 ? "Ready to search earlier-game swaps."
                 : discovered.length > 0
                   ? `${discovered.length} improving swap${discovered.length === 1 ? "" : "s"} found.`
-                  : "No improving swap found."}
+                  : practiceLabel
+                    ? "No swap works without practice."
+                    : "No improving swap found."}
           </p>
         </li>
         <li className="border border-line px-2.5 py-1.5">
@@ -398,7 +480,9 @@ export function ResilienceComparisonCard({
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-muted">Before · G1 Karma</p>
                 <p className="text-sm font-semibold text-ink">
-                  {analysis.before.breakingDisruptionCount} breaking / {analysis.before.testedDisruptions} valid sets
+                  {analysis.before.status === "already-impossible"
+                    ? "Already broken: no legal lineup"
+                    : `${analysis.before.breakingDisruptionCount} breaking / ${analysis.before.testedDisruptions} valid sets`}
                 </p>
               </div>
             </div>
@@ -430,7 +514,9 @@ export function ResilienceComparisonCard({
                   {afterEdit ? `After · ${editLabel(afterEdit)} (${applied ? "applied" : "preview"})` : "After · no repair selected"}
                 </p>
                 <p className="text-sm font-semibold text-ink">
-                  {analysis.after.breakingDisruptionCount} breaking / {analysis.after.testedDisruptions} valid sets
+                  {analysis.after.status === "already-impossible"
+                    ? "Already broken: no legal lineup"
+                    : `${analysis.after.breakingDisruptionCount} breaking / ${analysis.after.testedDisruptions} valid sets`}
                 </p>
               </div>
             </div>

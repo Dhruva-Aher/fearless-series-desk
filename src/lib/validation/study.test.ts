@@ -19,19 +19,25 @@ describe("coaching study materials", () => {
     expect(readFileSync(file, "utf8")).toBe(handout(id));
   });
 
-  it("asks for a swap only where one can actually reduce the breaking bans", () => {
-    const reducing = (id: "A" | "B") => {
+  it("asks for a swap only where one can actually reduce the breaking bans", async () => {
+    const reducing = async (id: "A" | "B") => {
       const { state, pools } = studyScenario(id);
       const incoming = [...new Set(Object.values(pools.c9).flat())];
-      return state.games.filter((g) => g.gameIndex < 5).some((g) =>
-        g.plannedPicks.some((out) => incoming.some((into) => {
-          const result = checkSwap(id, g.gameIndex, out, into);
-          return result.legal && result.after! < result.before;
-        })),
-      );
+      for (const g of state.games.filter((game) => game.gameIndex < 5)) {
+        for (const out of g.plannedPicks) {
+          // Yield so the test runner's worker can answer its parent during this long search.
+          await new Promise((resolve) => setImmediate(resolve));
+          const better = incoming.some((into) => {
+            const result = checkSwap(id, g.gameIndex, out, into);
+            return result.legal && result.after! < result.before;
+          });
+          if (better) return true;
+        }
+      }
+      return false;
     };
-    expect(reducing("A")).toBe(true);
-    expect(reducing("B")).toBe(false);
+    expect(await reducing("A")).toBe(true);
+    expect(await reducing("B")).toBe(false);
     expect(handout("A")).toContain("Change exactly one of your picks");
     expect(handout("B")).not.toContain("Change exactly one of your picks");
   }, 60_000);

@@ -22,6 +22,10 @@ import { championRestriction, createEmptySeries, hasPlanContent } from "@/lib/fe
 import { applyChampionSelection } from "@/lib/fearless/actions";
 import { applyChampionScenario, championRolePools, illustrativeC9RolePools } from "@/lib/scenario/simulate";
 import { rolePoolsCoverAllRoles } from "@/lib/scenario/feasibility";
+import { establishedPicks } from "@/lib/coaching/preparation";
+import { describeReadiness, effectivePools } from "@/lib/coaching/readiness";
+import { useReadiness } from "@/lib/coaching/use-readiness";
+import { ReadinessNote } from "./ReadinessNote";
 import { championName } from "@/lib/data/champions";
 import type { SeriesFormat, SeriesState } from "@/lib/types";
 import { DemoGuide } from "./DemoGuide";
@@ -269,6 +273,7 @@ export function SeriesDesk() {
     setPatch("all");
     setStressBudget(1);
     openWorkspace("overview");
+    coach.setAssumed([]);
     const next = createReserveResiliencePlan(undefined, "tl");
     setState(next);
     setScenarioOrigin(next);
@@ -304,7 +309,7 @@ export function SeriesDesk() {
       : state.games[0].plannedPicks.includes(BO5_TRADEOFF_ALTERNATE_ID)
         ? `Kindred is planned in Game 1. Game 5 jungle if this plan holds: ${demoComparison.alternative.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}. Keeping Sejuani leaves Game 5 jungle ${demoComparison.keep.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}.`
         : `Keep Sejuani or use Kindred. Game 5 jungle if Sejuani stays: ${demoComparison.keep.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}. Game 5 jungle if Kindred is used: ${demoComparison.alternative.terminalResilience?.roles.find((role) => role.role === "jungle")?.options.map(championName).join(", ") || "none"}.`;
-  const lockPools = useMemo(() => {
+  const configuredLockPools = useMemo(() => {
     if (resilienceDemo) return reserveResilienceRolePools();
     if (tradeoffDemo) return bo5TradeoffRolePools();
     const observedOpponent = championRolePools([
@@ -317,6 +322,21 @@ export function SeriesDesk() {
       label: "Illustrative C9 tags. Opponent roles stay unknown unless every role has observed evidence.",
     };
   }, [resilienceDemo, tradeoffDemo, state.games, opponentObservedPickIds]);
+  const configuredPools = useMemo(
+    () => ({ c9: configuredLockPools.c9, opponent: configuredLockPools.opponent }),
+    [configuredLockPools],
+  );
+  // The coach's answers restrict every view that plans with these pools, not only the card.
+  const coach = useReadiness(configuredPools.c9);
+  const lockPools = useMemo(() => {
+    if (Object.keys(coach.record).length === 0) return configuredLockPools;
+    const established = establishedPicks(scenarioOrigin ?? state, state);
+    return {
+      ...configuredLockPools,
+      c9: effectivePools(configuredLockPools.c9, coach.record, new Set(coach.assumed), established),
+    };
+  }, [configuredLockPools, coach.record, coach.assumed, scenarioOrigin, state]);
+  const readinessNote = describeReadiness(coach.record, coach.assumed);
   const stressPools = useMemo(() => ({ c9: lockPools.c9, opponent: lockPools.opponent }), [lockPools]);
   const stressResult = useMemo(() => stressTestPlan(state, stressPools, stressBudget), [state, stressPools, stressBudget]);
   const selectClass =
@@ -523,7 +543,8 @@ export function SeriesDesk() {
             key={seriesKey}
             state={state}
             baselineState={scenarioOrigin}
-            pools={stressPools}
+            pools={configuredPools}
+            coach={coach}
             budget={stressBudget}
             opponentName={opponentName}
             opponentTendencies={pack ? { topBans: pack.topBans, topPicks: pack.topPicks } : undefined}
@@ -531,6 +552,7 @@ export function SeriesDesk() {
             onApply={commitPlan}
             onUndo={() => {
               if (!undoState) return;
+              coach.setAssumed([]);
               setState(undoState);
               setUndoState(null);
               setCompletionNote(null);
@@ -586,6 +608,7 @@ export function SeriesDesk() {
                 disabled={!undoState}
                 onClick={() => {
                   if (!undoState) return;
+                  coach.setAssumed([]);
                   setState(undoState);
                   setUndoState(null);
                   setCompletionNote(null);
@@ -683,6 +706,7 @@ export function SeriesDesk() {
             exerciseActive={tradeoffDemo}
             exerciseOutlook={exerciseCall}
           />
+          <ReadinessNote text={readinessNote} />
           <SeriesStressPanel
             state={state}
             pools={stressPools}
@@ -696,12 +720,14 @@ export function SeriesDesk() {
             onBudgetChange={setStressBudget}
             onRestore={() => {
               if (!scenarioOrigin) return;
+              coach.setAssumed([]);
               setState(scenarioOrigin);
               setUndoState(null);
               setCompletionNote(null);
             }}
             onUndo={() => {
               if (!undoState) return;
+              coach.setAssumed([]);
               setState(undoState);
               setUndoState(null);
               setCompletionNote(null);
@@ -710,6 +736,7 @@ export function SeriesDesk() {
         </div>
 
         <div hidden={workspace !== "draft"} className="space-y-4">
+          <ReadinessNote text={readinessNote} />
           <SeriesTree
             key={seriesKey}
             state={state}
@@ -777,6 +804,7 @@ export function SeriesDesk() {
               onApply={commitPlan}
               onUndo={() => {
                 if (!undoState) return;
+                coach.setAssumed([]);
                 setState(undoState);
                 setUndoState(null);
                 setCompletionNote(null);
@@ -813,6 +841,7 @@ export function SeriesDesk() {
               stressPools={stressPools}
               stressBudget={stressBudget}
               stressResult={stressResult}
+              readinessNote={readinessNote}
               recommendation={tradeoffDemo && exerciseCall ? exerciseCall : decision.headline}
               recommendationDetail={tradeoffDemo ? "Hypothetical Game 5 exercise. Survival counts are not win probabilities." : decision.explanation}
             />
@@ -835,6 +864,7 @@ export function SeriesDesk() {
           stressPools={stressPools}
           stressBudget={stressBudget}
           stressResult={stressResult}
+          readinessNote={readinessNote}
           recommendation={tradeoffDemo && exerciseCall ? exerciseCall : decision.headline}
           recommendationDetail={tradeoffDemo ? "Hypothetical Game 5 exercise. Survival counts are not win probabilities." : decision.explanation}
           sheetId="series-one-pager-print"
