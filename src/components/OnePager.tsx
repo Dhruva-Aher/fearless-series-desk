@@ -103,6 +103,7 @@ export function OnePager({
   stressPools,
   stressBudget = 1,
   stressResult,
+  readinessNote = null,
   recommendation,
   recommendationDetail,
   sheetId = "series-one-pager",
@@ -120,6 +121,8 @@ export function OnePager({
   stressPools?: { c9: RolePools; opponent: RolePools | null };
   stressBudget?: 0 | 1 | 2;
   stressResult?: ReturnType<typeof stressTestPlan>;
+  /** Which coach answers restricted the pools, if any. */
+  readinessNote?: string | null;
   recommendation?: string;
   recommendationDetail?: string;
   sheetId?: string;
@@ -219,6 +222,7 @@ export function OnePager({
               {stress.opponentFeasibilityScope === "unavailable" ? " · opponent pools unavailable" : ""}
               {stress.bounded ? " · bounded search, not exhaustive" : ""}. Scenario count, not a win probability.
             </p>
+            {readinessNote ? <p className="mt-1 text-sm font-semibold">{readinessNote}</p> : null}
           </div>
           <div>
             <h3 className="text-sm font-semibold">Game-by-game plan</h3>

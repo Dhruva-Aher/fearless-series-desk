@@ -1,4 +1,5 @@
 import type { BanTendencyRow } from "@/lib/analytics/ban-watchlist";
+import { withFeasibilityMemo } from "@/lib/draft/joint-feasibility";
 import { decidePreparation, type Decision } from "@/lib/coaching/preparation";
 import type { ReadinessRecord } from "@/lib/coaching/readiness";
 import { rankRepairs, type RankedRepair } from "@/lib/strategy/rank-repairs";
@@ -29,7 +30,9 @@ export function searchRepairs({
   tendencies,
   readiness = {},
 }: CounterfactualWorkerRequest): CounterfactualWorkerResponse {
-  const repairs = rankRepairs(state, pools, budget, tendencies);
-  const decision = decidePreparation(state, pools, readiness, budget, repairs.map((r) => r.edit));
-  return { requestId, repairs, decision };
+  return withFeasibilityMemo(() => {
+    const repairs = rankRepairs(state, pools, budget, tendencies);
+    const decision = decidePreparation(state, pools, readiness, budget, repairs.map((r) => r.edit));
+    return { requestId, repairs, decision };
+  });
 }

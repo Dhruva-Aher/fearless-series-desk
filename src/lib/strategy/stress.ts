@@ -583,12 +583,15 @@ export function stressTestPlan(
   state: SeriesState,
   pools: { c9: RolePools; opponent: RolePools | null },
   budget: 0 | 1 | 2 = 1,
+  /** Searches that only count responses skip repair suggestions, which dominate the run time. */
+  { suggestRepairs = true }: { suggestRepairs?: boolean } = {},
 ): StressResult {
+  const repairsWanted = suggestRepairs ? repairsFor : () => [];
   const projected = projectedLaterGames(state).length > 0;
   const opponentFeasibilityScope: "checked" | "unavailable" = pools.opponent ? "checked" : "unavailable";
   const baseline = evaluatePlanFeasibility(state, pools);
   if (!baseline.feasible) {
-    const alreadyRepairs = repairsFor(state, state, pools, []);
+    const alreadyRepairs = repairsWanted(state, state, pools, []);
     return {
       feasible: false,
       status: "already-impossible",
@@ -814,13 +817,13 @@ export function stressTestPlan(
     };
   }
 
-  let repairs = brokenState ? repairsFor(state, brokenState, pools, breaking) : [];
+  let repairs = brokenState ? repairsWanted(state, brokenState, pools, breaking) : [];
   let candidateRepairs: StressRepair[] = repairs;
   if (budgetOneBreaks.length > 0) {
     const ranked = budgetOneBreaks
       .map((item) => ({
         ...item,
-        repairs: repairsFor(state, item.broken, pools, item.disruptions),
+        repairs: repairsWanted(state, item.broken, pools, item.disruptions),
       }))
       .sort((a, b) => {
         const aRank = a.repairs.some((repair) => repair.survivesSameDisruption)
@@ -1048,7 +1051,7 @@ export function discoverEarlierGameCounterfactuals(
   budget: 0 | 1 | 2 = 1,
   maxResults = 5,
 ): CounterfactualSwap[] {
-  const before = stressTestPlan(state, pools, budget);
+  const before = stressTestPlan(state, pools, budget, { suggestRepairs: false });
   if (!before.feasible || before.breakingDisruptionCount === 0) return [];
 
   const target = openGame(state);
@@ -1076,7 +1079,7 @@ export function discoverEarlierGameCounterfactuals(
           ),
         };
         if (!evaluatePlanFeasibility(candidateState, pools).feasible) continue;
-        const after = stressTestPlan(candidateState, pools, budget);
+        const after = stressTestPlan(candidateState, pools, budget, { suggestRepairs: false });
         if (!after.feasible || after.breakingDisruptionCount >= before.breakingDisruptionCount) continue;
         found.push({
           gameIndex: game.gameIndex,

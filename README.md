@@ -10,6 +10,10 @@ In the Game 5 exercise, mark each champion-role as stage-ready, needs practice o
 
 The worked example shows why it matters: Karma → Milio (or Bard) protects Game 5 only if the support can play **both** Bard and Milio.
 
+A draft simulator shows what is legal now. This desk also asks whether a plan still works after the opponent's next ban and after your own players' limits, and what to change if it does not.
+
+Checked on every pull request: type check, lint, unit and interaction tests, build, and a browser run of the demo above against the production build (`npm run e2e`, needs a local Chrome).
+
 ## Quick start
 
 ```bash

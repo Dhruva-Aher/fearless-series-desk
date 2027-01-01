@@ -42,7 +42,8 @@ export function rankRepairs(
   tendencies?: { topBans: readonly BanTendencyRow[] },
 ): RankedRepair[] {
   const target = openTargetGame(state);
-  const current = stressTestPlan(state, pools, budget);
+  const count = (s: SeriesState) => stressTestPlan(s, pools, budget, { suggestRepairs: false });
+  const current = count(state);
   const ranked: RankedRepair[] = [];
   for (const swap of discoverEarlierGameCounterfactuals(state, pools, budget, Number.MAX_SAFE_INTEGER)) {
     const edit: RepairEdit = {
@@ -53,12 +54,8 @@ export function rankRepairs(
     if (setRepair(state, state, edit, pools).problems.length > 0) continue;
     // Fewer breaking responses is not enough: more of today's responses must be
     // covered, not merely made impossible for the opponent.
-    const matched = compareMatchedDisruptions(
-      swap.state,
-      current.evaluatedSets,
-      pools,
-      stressTestPlan(swap.state, pools, budget),
-    );
+    const after = count(swap.state);
+    const matched = compareMatchedDisruptions(swap.state, current.evaluatedSets, pools, after);
     if (matched.matchedSurvived <= current.survivedDisruptions) continue;
     const spent = new Set(
       swap.state.games.filter((g) => g.gameIndex < target).flatMap((g) => [...g.plannedPicks, ...g.opponentPicks]),
@@ -75,7 +72,7 @@ export function rankRepairs(
         pools.c9,
         spent,
         target,
-        stressTestPlan(swap.state, pools, budget).breakingSets,
+        after.breakingSets,
         game ? gameBans(game) : [],
         game?.opponentPicks ?? [],
       ),

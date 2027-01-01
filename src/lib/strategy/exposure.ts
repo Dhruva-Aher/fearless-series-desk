@@ -48,7 +48,7 @@ export function computeExposure(
       score += entry.weight;
       continue;
     }
-    const next = outcome === "valid-survives" ? stressTestPlan(banned, pools, 1) : null;
+    const next = outcome === "valid-survives" ? stressTestPlan(banned, pools, 1, { suggestRepairs: false }) : null;
     const tested = next?.testedDisruptions ?? 0;
     const broken = next?.breakingDisruptionCount ?? 0;
     const impact = tested > 0 ? broken / tested : 0;

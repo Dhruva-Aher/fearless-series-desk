@@ -164,6 +164,30 @@ function sharedRoleWitness(
  * treated as proof that the opponent cannot finish.
  */
 export function evaluateJointFeasibility(input: JointFeasibilityInput): JointFeasibilityResult {
+  if (!memo) return solveJointFeasibility(input);
+  const key = JSON.stringify(input);
+  let result = memo.get(key);
+  if (!result) memo.set(key, (result = solveJointFeasibility(input)));
+  return result;
+}
+
+let memo: Map<string, JointFeasibilityResult> | null = null;
+
+/**
+ * Reuse answers for identical questions while `run` is on the stack. A search
+ * asks the same ones thousands of times; nothing is kept afterwards.
+ */
+export function withFeasibilityMemo<T>(run: () => T): T {
+  if (memo) return run();
+  memo = new Map();
+  try {
+    return run();
+  } finally {
+    memo = null;
+  }
+}
+
+function solveJointFeasibility(input: JointFeasibilityInput): JointFeasibilityResult {
   const label = input.label ?? "This game";
   const c9Picks = unique(input.c9Picks);
   const opponentPicks = unique(input.opponentPicks);

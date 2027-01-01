@@ -7,6 +7,8 @@ import type { CompetitiveRole, SeriesState } from "@/lib/types";
 import { decidePreparation, exposure, type Decision } from "./preparation";
 import { referenceDecision } from "./preparation-reference.test-helper";
 import type { Readiness } from "./readiness";
+import { rankRepairs } from "@/lib/strategy/rank-repairs";
+import { searchRepairs } from "./search";
 
 const ROLES: readonly CompetitiveRole[] = ["top", "jungle", "mid", "bot", "support"];
 const IDS = [
@@ -100,9 +102,11 @@ function agree(actual: Decision | null, expected: ReturnType<typeof referenceDec
 }
 
 describe("preparation decision against an independent brute-force reference", () => {
-  it("agrees on 1,000 seeded drafts", { timeout: 300_000 }, () => {
+  it("agrees on 1,000 seeded drafts", { timeout: 300_000 }, async () => {
     const seen = { fixtures: 0, swap: 0, practice: 0, unfieldable: 0, noBetter: 0, introduced: 0, void: 0 };
     for (let seed = 1; seen.fixtures < 1000; seed += 1) {
+      // Let the test runner's worker answer its parent during this long loop.
+      if (seed % 25 === 0) await new Promise((resolve) => setImmediate(resolve));
       const { state, pools, answers } = fixture(seed);
       const expected = referenceDecision(state, pools, answers);
       const actual = decidePreparation(state, pools, answers, 1);
@@ -150,5 +154,16 @@ describe("the worked Game 5 example", () => {
 
   it("asks the coach to confirm what the recommendation depends on", () => {
     expect(decide({}).unconfirmed.map((c) => c.key)).toEqual(expect.arrayContaining(["bard:support", "milio:support"]));
+  });
+});
+
+describe("the search's cache", () => {
+  it("does not change any result", () => {
+    const state = createReserveResiliencePlan();
+    const pools = reserveResilienceRolePools();
+    const readiness = { "bard:support": "practice", "milio:support": "practice" } as const;
+    const repairs = rankRepairs(state, pools, 1);
+    const decision = decidePreparation(state, pools, readiness, 1, repairs.map((r) => r.edit));
+    expect(searchRepairs({ requestId: 1, state, pools, budget: 1, readiness })).toEqual({ requestId: 1, repairs, decision });
   });
 });

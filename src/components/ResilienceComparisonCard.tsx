@@ -8,13 +8,8 @@ import {
   RESERVE_RESILIENCE_REPAIR_ID,
 } from "@/lib/data/demo-plan";
 import { establishedPicks, type Decision } from "@/lib/coaching/preparation";
-import {
-  effectivePools,
-  loadReadiness,
-  poolFingerprint,
-  saveReadiness,
-  type ReadinessRecord,
-} from "@/lib/coaching/readiness";
+import { effectivePools } from "@/lib/coaching/readiness";
+import { useReadiness, type CoachReadiness } from "@/lib/coaching/use-readiness";
 import { opponentBanWatchlist } from "@/lib/analytics/ban-watchlist";
 import { COMPETITIVE_ROLES, type RolePools } from "@/lib/scenario/feasibility";
 import { appliedRepair, sameRepair, setRepair, type RepairEdit } from "@/lib/strategy/apply-repair";
@@ -48,6 +43,7 @@ export function ResilienceComparisonCard({
   onUndo,
   canUndo = false,
   onReset,
+  coach,
 }: {
   state: SeriesState;
   /** Immutable original locked draft reference; defaults to the original Karma plan. */
@@ -61,6 +57,8 @@ export function ResilienceComparisonCard({
   onUndo?: () => void;
   canUndo?: boolean;
   onReset: () => void;
+  /** Shared with the rest of the desk; the card keeps its own when rendered alone. */
+  coach?: CoachReadiness;
 }) {
   const baselineState = useMemo(
     () => providedBaseline ?? createReserveResiliencePlan(RESERVE_RESILIENCE_ORIGINAL_ID, state.opponentId),
@@ -77,19 +75,8 @@ export function ResilienceComparisonCard({
     [opponentTendencies],
   );
 
-  const fingerprint = poolFingerprint(configuredPools.c9);
-  const [answers, setAnswers] = useState<{ fingerprint: string; record: ReadinessRecord }>({ fingerprint: "", record: {} });
-  useEffect(() => {
-    setAnswers({ fingerprint, record: loadReadiness(window.localStorage, fingerprint) });
-  }, [fingerprint]);
-  // Answers given for other pools are never carried across.
-  const readiness = useMemo(() => (answers.fingerprint === fingerprint ? answers.record : {}), [answers, fingerprint]);
-  // Once the coach has answered anything, results follow the answers, including
-  // taking the last one back.
-  const [answered, setAnswered] = useState(false);
-  const hasAnswers = answered || Object.keys(readiness).length > 0;
-  // "Needs practice" champion-roles the applied plan is counting on.
-  const [assumed, setAssumed] = useState<string[]>([]);
+  const ownReadiness = useReadiness(configuredPools.c9);
+  const { record: readiness, answered: hasAnswers, assumed, setAssumed, update } = coach ?? ownReadiness;
   // The pools a given draft may use: readiness never re-judges champions it
   // leaves in earlier games, only what is swapped in, freed or still to pick.
   const poolsFor = useCallback(
@@ -319,7 +306,8 @@ export function ResilienceComparisonCard({
           <button
             type="button"
             className="touch-target border border-line-strong px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-40"
-            disabled={searching}
+            // Results searched before the opponent data lands would be discarded when it does.
+            disabled={searching || evidenceLoading}
             onClick={runSearch}
           >
             {searching ? `Searching (b=${budget})…` : `Run counterfactual search (b=${budget})`}
@@ -401,12 +389,7 @@ export function ResilienceComparisonCard({
         record={readiness}
         targetGame={targetGame}
         searching={searching}
-        onChange={(record) => {
-          setAnswered(true);
-          setAnswers({ fingerprint, record });
-          setAssumed((keys) => keys.filter((key) => record[key] === "practice"));
-          saveReadiness(window.localStorage, fingerprint, record);
-        }}
+        onChange={update}
       />
 
       {decision && analysis.before.testedDisruptions !== decision.universe.length ? (

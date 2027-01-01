@@ -1,3 +1,4 @@
+import { championName } from "@/lib/data/champions";
 import { COMPETITIVE_ROLES, type RolePools } from "@/lib/scenario/feasibility";
 import type { CompetitiveRole } from "@/lib/types";
 
@@ -39,6 +40,20 @@ export function effectivePools(
     bot: usable("bot"),
     support: usable("support"),
   };
+}
+
+/** One sentence saying which answers are shaping the results, or null if none are. */
+export function describeReadiness(record: ReadinessRecord, assumed: readonly string[]): string | null {
+  const named = (keys: readonly string[]) =>
+    keys.map((key) => { const [championId, role] = key.split(":"); return `${championName(championId)} ${role}`; }).join(", ");
+  const answered = Object.keys(record).sort();
+  const excluded = answered.filter((key) => record[key] === "unplayable" || (record[key] === "practice" && !assumed.includes(key)));
+  const practising = answered.filter((key) => record[key] === "practice" && assumed.includes(key));
+  const parts = [
+    excluded.length ? `Readiness applied: excluding ${named(excluded)}.` : "",
+    practising.length ? `Conditional on practice: ${named(practising)}.` : "",
+  ].filter(Boolean);
+  return parts.length ? parts.join(" ") : null;
 }
 
 /** Answers belong to the role pools they were given for. */

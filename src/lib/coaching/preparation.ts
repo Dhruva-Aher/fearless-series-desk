@@ -145,7 +145,7 @@ export function decidePreparation(
   budget: 0 | 1 | 2,
   preferred: readonly RepairEdit[] = [],
 ): Decision | null {
-  const universe = stressTestPlan(original, configured, budget).evaluatedSets;
+  const universe = stressTestPlan(original, configured, budget, { suggestRepairs: false }).evaluatedSets;
   if (universe.length === 0) return null;
 
   const practice = championRoles(configured.c9).filter((c) => record[c.key] === "practice");
@@ -163,7 +163,7 @@ export function decidePreparation(
   // The opponent's options depend on the draft, not on readiness.
   const known = new Set(universe.map((set) => disruptionSetKey(set)));
   const newlyPossible = edits.map(({ edit, state }) =>
-    edit ? stressTestPlan(state, configured, budget).evaluatedSets.filter((set) => !known.has(disruptionSetKey(set))) : [],
+    edit ? stressTestPlan(state, configured, budget, { suggestRepairs: false }).evaluatedSets.filter((set) => !known.has(disruptionSetKey(set))) : [],
   );
 
   const options: PlanOption[] = [];

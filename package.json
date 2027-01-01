@@ -10,6 +10,7 @@
     "build": "next build",
     "lint": "eslint .",
     "test": "vitest run",
+    "e2e": "node scripts/e2e.mjs",
     "test:draft": "vitest run src/lib/draft src/lib/fearless src/lib/scenario src/lib/coaching src/lib/data/tradeoff-comparison.test.ts src/lib/data/demo-plan.test.ts src/components/Game5Demo.interaction.test.tsx",
     "typecheck": "tsc --noEmit",
     "test:watch": "vitest",
