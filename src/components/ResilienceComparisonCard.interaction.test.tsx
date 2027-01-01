@@ -156,3 +156,24 @@ describe("resilience exercise, end to end", () => {
     expect(text()).not.toContain("removes 0");
   });
 });
+
+describe("coach readiness", () => {
+  afterEach(() => window.localStorage.clear());
+  const answer = (champion: string, label: string) =>
+    click(buttons(card()!.querySelector<HTMLElement>(`[aria-label^="Readiness for ${champion}"]`)!)[["Stage-ready", "Needs practice", "Can’t play"].indexOf(label)]);
+
+  it("skips a swap the coach cannot play, and lets them take it back", async () => {
+    await click(cardButton("Run counterfactual search"));
+    await answer("Bard", "Can’t play");
+    expect(text()).toContain("Skipped G1 Karma → Bard");
+    expect(cardButton("Apply G1")!.textContent).toBe("Apply G1 Karma → Milio");
+    await click(cardButton("Reconsider"));
+    expect(cardButton("Apply G1")!.textContent).toBe("Apply G1 Karma → Bard");
+  });
+
+  it("will not offer the worked example once it is ruled out", async () => {
+    await answer("Milio", "Can’t play");
+    expect(text()).toContain("Don’t adopt this change");
+    expect(cardButton("Apply G1")!.disabled).toBe(true);
+  });
+});

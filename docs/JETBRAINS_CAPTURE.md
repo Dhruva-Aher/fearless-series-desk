@@ -1,6 +1,6 @@
 # JetBrains screenshot checklist
 
-**Status: no screenshots captured yet.** Take each one from a real run in WebStorm. Do not edit or recreate output. Save them to `docs/jetbrains/` and list them in [JETBRAINS_EVIDENCE.md](JETBRAINS_EVIDENCE.md) with the date and commit.
+**Status: steps 2 and 3 captured on 2026-12-31 (see JETBRAINS_EVIDENCE.md). Steps 1, 4 and 5 are still open.** Take each one from a real run in WebStorm. Do not edit or recreate output. Save them to `docs/jetbrains/` and list them in [JETBRAINS_EVIDENCE.md](JETBRAINS_EVIDENCE.md) with the date and commit.
 
 Before capturing, close the Database tool window and any tab showing `.local-cache`, `.env` or GRID files.
 

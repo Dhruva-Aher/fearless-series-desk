@@ -27,6 +27,18 @@ Executed inside **WebStorm** using **Junie** (read-only audit; no files edited b
   - Added `sanitizePublicBacktestNode` and `< MIN_PUBLIC_GAMES` suppression for `seriesCount`/`opponentSeriesCount` in `src/lib/data/scout-snapshot.ts`.
   - Extended `findSmallCounts` and API-payload assertions in `src/lib/data/scout-snapshot.test.ts` across `backtestSummary`, `fly`, `dig`, `sen`, and `t100`.
 
+## WebStorm run screenshots (2026-12-31)
+
+Captured on branch `fix/champion-name-first-paint` and cropped to the Run tool window. Nothing inside the window was edited.
+
+`strategy-inspect`: 17 valid responses, 14 survived, 3 breaking, with the Bard and Milio swaps.
+
+![strategy-inspect output in WebStorm](jetbrains/cropped/inspector-output.png)
+
+`strategy-verify`: 14 test files, 109 tests passed. This is the solver subset, not the full suite.
+
+![strategy-verify results in WebStorm](jetbrains/cropped/verification-suite.png)
+
 ## Earlier passes (not attributed to Junie)
 
 - Earlier terminal passes used Cursor and Grok Build.

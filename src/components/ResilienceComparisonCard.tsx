@@ -7,6 +7,13 @@ import {
   RESERVE_RESILIENCE_ORIGINAL_ID,
   RESERVE_RESILIENCE_REPAIR_ID,
 } from "@/lib/data/demo-plan";
+import {
+  loadReadiness,
+  readinessChecks,
+  readinessVerdict,
+  saveReadiness,
+  type ReadinessRecord,
+} from "@/lib/coaching/readiness";
 import { opponentBanWatchlist } from "@/lib/analytics/ban-watchlist";
 import { COMPETITIVE_ROLES, type RolePools } from "@/lib/scenario/feasibility";
 import { appliedRepair, sameRepair, setRepair, type RepairEdit } from "@/lib/strategy/apply-repair";
@@ -16,6 +23,7 @@ import { compareMatchedDisruptions, disruptionSetKey, stressTestPlan } from "@/l
 import type { SeriesState } from "@/lib/types";
 import type { CounterfactualWorkerResponse } from "@/workers/counterfactual.worker";
 import { ChampionMark } from "./ChampionMark";
+import { RepairReadiness } from "./RepairReadiness";
 
 type TendencyRow = { championId: string; count: number; sampleSize: number };
 
@@ -116,10 +124,21 @@ export function ResilienceComparisonCard({
     outgoingChampionId: RESERVE_RESILIENCE_ORIGINAL_ID,
     incomingChampionId: RESERVE_RESILIENCE_REPAIR_ID,
   };
-  // One primary recommendation: the top ranked search result, or the worked
-  // example until a search has run.
-  const primary = discovered === null ? defaultRepair : (discovered[0]?.edit ?? null);
+  const [readiness, setReadiness] = useState<ReadinessRecord>({});
+  useEffect(() => {
+    setReadiness(loadReadiness(window.localStorage));
+  }, []);
+  const playable = (edit: RepairEdit) => readinessVerdict(readinessChecks(edit, pools.c9), readiness) !== "unplayable";
+
+  // One primary recommendation: the top ranked search result the coach has not
+  // ruled out, or the worked example until a search has run.
+  const primary = discovered === null ? defaultRepair : (discovered.find((r) => playable(r.edit))?.edit ?? null);
   const shown = applied ?? primary;
+  const ruledOut = (discovered ?? []).filter((r) => !playable(r.edit) && !sameRepair(r.edit, shown));
+  const updateReadiness = (next: ReadinessRecord) => {
+    setReadiness(next);
+    saveReadiness(window.localStorage, next);
+  };
   const preview = shown && !applied ? setRepair(state, baselineState, shown, pools) : null;
   const afterState = applied ? state : preview && preview.problems.length === 0 ? preview.state : originalState;
   const afterEdit = applied ?? (preview && preview.problems.length === 0 ? shown : null);
@@ -197,7 +216,7 @@ export function ResilienceComparisonCard({
 
   const primaryIsApplied = primary !== null && sameRepair(primary, applied);
   const primaryLabel = !primary
-    ? "No improving swap found"
+    ? discovered?.length ? "Every improving swap is ruled out" : "No improving swap found"
     : primaryIsApplied
       ? `Applied: ${editLabel(primary)}`
       : `${applied ? "Switch to" : "Apply"} ${editLabel(primary)}`;
@@ -262,7 +281,7 @@ export function ResilienceComparisonCard({
           <button
             type="button"
             className="touch-target bg-cyan px-3 py-1.5 text-xs font-semibold text-paper disabled:opacity-40"
-            disabled={!primary || primaryIsApplied || primaryProblems.length > 0}
+            disabled={!primary || !playable(primary) || primaryIsApplied || primaryProblems.length > 0}
             onClick={() => primary && apply(primary)}
           >
             {primaryLabel}
@@ -317,6 +336,32 @@ export function ResilienceComparisonCard({
           ) : null}
         </div>
       ) : null}
+
+      {shown ? (
+        <RepairReadiness
+          checks={readinessChecks(shown, pools.c9)}
+          record={readiness}
+          onChange={updateReadiness}
+        />
+      ) : null}
+
+      {ruledOut.map((repair) => (
+        <p key={repair.id} className="mt-2 text-xs text-muted">
+          Skipped {editLabel(repair.edit)}: you marked a champion it needs as unplayable.{" "}
+          <button
+            type="button"
+            className="touch-target font-semibold text-cyan-ink underline"
+            onClick={() => {
+              const keys = new Set(readinessChecks(repair.edit, pools.c9).map((c) => c.key));
+              updateReadiness(Object.fromEntries(
+                Object.entries(readiness).filter(([key, value]) => value !== "unplayable" || !keys.has(key)),
+              ));
+            }}
+          >
+            Reconsider
+          </button>
+        </p>
+      ))}
 
       <ol className="mt-3 grid gap-2 text-xs sm:grid-cols-4" aria-label="Coaching workflow steps">
         <li className="border border-line px-2.5 py-1.5">
